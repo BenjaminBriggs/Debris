@@ -1,0 +1,52 @@
+#extend("layout"):
+#export("title"):Overview#endexport
+#export("body"):
+<h1>Overview</h1>
+
+<section class="tiles">
+    <div class="tile">
+        <span class="tile-value">#(totalReports)</span>
+        <span class="tile-label">Total diagnostics</span>
+    </div>
+    <div class="tile">
+        <span class="tile-value">#(last30Days)</span>
+        <span class="tile-label">Last 30 days</span>
+    </div>
+</section>
+
+<section class="card">
+    <h2>Diagnostics per day (30 days)</h2>
+    #unsafeHTML(perDayChart)
+</section>
+
+<section class="card">
+    <h2>By kind</h2>
+    #unsafeHTML(kindChart)
+</section>
+
+<section class="card">
+    <h2>Top crash groups</h2>
+    #if(count(topGroups) == 0):
+    <p class="empty">No crash groups yet.</p>
+    #else:
+    <table>
+        <thead>
+            <tr><th>Group</th><th>Kind</th><th>Count</th><th>Versions</th><th>First seen</th><th>Last seen</th></tr>
+        </thead>
+        <tbody>
+            #for(group in topGroups):
+            <tr>
+                <td><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
+                <td><span class="badge">#(group.kind)</span></td>
+                <td>#(group.count)</td>
+                <td>#(group.versions)</td>
+                <td>#(group.firstSeen)</td>
+                <td>#(group.lastSeen)</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    #endif
+</section>
+#endexport
+#endextend

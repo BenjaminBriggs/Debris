@@ -1,0 +1,50 @@
+#extend("layout"):
+#export("title"):#(summary)#endexport
+#export("body"):
+<h1>#(summary)</h1>
+<p class="badge">#(kind)</p>
+
+<section class="card">
+    <h2>Details</h2>
+    <table class="detail">
+        <tr><th>App version</th><td>#(appVersion) (#(buildNumber))</td></tr>
+        <tr><th>OS</th><td>#(osVersion)</td></tr>
+        <tr><th>Device</th><td>#(deviceModel)</td></tr>
+        <tr><th>Received</th><td>#(receivedOn)</td></tr>
+        <tr><th>Window</th><td>#(windowStart) &ndash; #(windowEnd)</td></tr>
+        #if(terminationReason != ""):
+        <tr><th>Termination</th><td>#(terminationReason)</td></tr>
+        #endif
+        #if(virtualMemoryRegionInfo != ""):
+        <tr><th>VM region</th><td>#(virtualMemoryRegionInfo)</td></tr>
+        #endif
+        #if(signature != ""):
+        <tr><th>Group</th><td><a href="/dashboard/groups/#(signature)">#(signature)</a></td></tr>
+        #endif
+    </table>
+</section>
+
+<section class="card">
+    <h2>Call stacks</h2>
+    <p class="hint">Frames are unsymbolicated (binary + offset). Symbolicate with your dSYMs
+    using the binary UUID shown on hover.</p>
+    #for(thread in threads):
+    <details #if(thread.attributed):open class="attributed"#endif>
+        <summary>#(thread.title)</summary>
+        <ol class="stack">
+            #for(frame in thread.frames):
+            <li style="padding-left: #(frame.indent)px" title="#(frame.binaryUUID)"><code>#(frame.text)</code></li>
+            #endfor
+        </ol>
+    </details>
+    #endfor
+</section>
+
+<section class="card">
+    <details>
+        <summary>Raw diagnostic JSON</summary>
+        <pre class="raw">#(rawJSON)</pre>
+    </details>
+</section>
+#endexport
+#endextend

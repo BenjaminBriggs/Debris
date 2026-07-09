@@ -1,0 +1,31 @@
+#extend("layout"):
+#export("title"):Apps#endexport
+#export("body"):
+<h1>Apps</h1>
+<p class="hint">Register apps with <code>swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</code>.
+Download each app&rsquo;s <code>DebrisConfig.plist</code> and bundle it with the app.</p>
+
+<section class="card">
+    #if(count(apps) == 0):
+    <p class="empty">No apps registered yet.</p>
+    #else:
+    <table>
+        <thead>
+            <tr><th>Name</th><th>Bundle ID</th><th>Diagnostics</th><th>Registered</th><th>Config</th></tr>
+        </thead>
+        <tbody>
+            #for(app in apps):
+            <tr>
+                <td>#(app.name)</td>
+                <td><code>#(app.bundleID)</code></td>
+                <td>#(app.reportCount)</td>
+                <td>#(app.createdOn)</td>
+                <td><a href="/dashboard/apps/#(app.id)/config.plist">DebrisConfig.plist</a></td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    #endif
+</section>
+#endexport
+#endextend

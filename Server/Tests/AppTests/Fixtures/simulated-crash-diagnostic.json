@@ -1,0 +1,73 @@
+{
+  "callStackTree": {
+    "callStacks": [
+      {
+        "threadAttributed": true,
+        "callStackRootFrames": [
+          {
+            "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+            "offsetIntoBinaryTextSegment": 123,
+            "sampleCount": 1,
+            "binaryName": "DemoApp",
+            "address": 74565,
+            "subFrames": [
+              {
+                "binaryUUID": "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77",
+                "offsetIntoBinaryTextSegment": 456,
+                "sampleCount": 1,
+                "binaryName": "DemoApp",
+                "address": 74896,
+                "subFrames": [
+                  {
+                    "binaryUUID": "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44",
+                    "offsetIntoBinaryTextSegment": 789,
+                    "sampleCount": 1,
+                    "binaryName": "UIKitCore",
+                    "address": 6091840,
+                    "subFrames": [
+                      {
+                        "binaryUUID": "D6E7F8A9-1122-3344-5566-77889900AABB",
+                        "offsetIntoBinaryTextSegment": 1024,
+                        "sampleCount": 1,
+                        "binaryName": "libdyld.dylib",
+                        "address": 7000000
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "threadAttributed": false,
+        "callStackRootFrames": [
+          {
+            "binaryUUID": "AA11BB22-CC33-4455-6677-8899AABBCCDD",
+            "offsetIntoBinaryTextSegment": 2048,
+            "sampleCount": 1,
+            "binaryName": "libsystem_pthread.dylib",
+            "address": 8000000
+          }
+        ]
+      }
+    ],
+    "callStackPerThread": true
+  },
+  "diagnosticMetaData": {
+    "appBuildVersion": "42",
+    "appVersion": "1.2.0",
+    "regionFormat": "GB",
+    "exceptionType": 1,
+    "terminationReason": "Namespace SIGNAL, Code 0xb",
+    "exceptionCode": 0,
+    "signal": 11,
+    "deviceType": "iPhone15,3",
+    "osVersion": "iPhone OS 18.5 (22F76)",
+    "bundleIdentifier": "com.example.demo",
+    "platformArchitecture": "arm64",
+    "virtualMemoryRegionInfo": "0 is not in any region.  Bytes before following region: 4000000000"
+  },
+  "version": "1.0.0"
+}

@@ -1,0 +1,59 @@
+#extend("layout"):
+#export("title"):Crashes#endexport
+#export("body"):
+<h1>Crashes</h1>
+
+<form method="get" action="/dashboard/crashes" class="filters">
+    <label>Kind
+        <select name="kind">
+            <option value="">All</option>
+            #for(kind in kinds):
+            <option value="#(kind)" #if(kind == selectedKind):selected#endif>#(kind)</option>
+            #endfor
+        </select>
+    </label>
+    <label>Version
+        <select name="version">
+            <option value="">All</option>
+            #for(version in versions):
+            <option value="#(version)" #if(version == selectedVersion):selected#endif>#(version)</option>
+            #endfor
+        </select>
+    </label>
+    <button type="submit">Filter</button>
+</form>
+
+<section class="card">
+    #if(count(crashes) == 0):
+    <p class="empty">No diagnostics match.</p>
+    #else:
+    <table>
+        <thead>
+            <tr><th>Summary</th><th>Kind</th><th>Version</th><th>OS</th><th>Device</th><th>Received</th></tr>
+        </thead>
+        <tbody>
+            #for(crash in crashes):
+            <tr>
+                <td><a href="/dashboard/crashes/#(crash.id)">#(crash.summary)</a></td>
+                <td><span class="badge">#(crash.kind)</span></td>
+                <td>#(crash.appVersion)</td>
+                <td>#(crash.osVersion)</td>
+                <td>#(crash.deviceModel)</td>
+                <td>#(crash.receivedOn)</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    #endif
+    <nav class="pagination">
+        #if(hasPrevious):
+        <a href="/dashboard/crashes?page=#(page - 1)#(filterQuery)">&larr; Newer</a>
+        #endif
+        <span>Page #(page)</span>
+        #if(hasNext):
+        <a href="/dashboard/crashes?page=#(page + 1)#(filterQuery)">Older &rarr;</a>
+        #endif
+    </nav>
+</section>
+#endexport
+#endextend

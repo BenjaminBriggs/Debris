@@ -1,0 +1,60 @@
+services:
+  app:
+    build:
+      # Parent directory so the ../Debris path dependency is in the context.
+      context: ..
+      dockerfile: DebrisServer/Dockerfile
+    container_name: debris-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://admin:admin123@postgres:5432/debris
+      DASHBOARD_PASSWORD: debris-dev-password
+      PUBLIC_BASE_URL: http://localhost:8080
+      LOG_LEVEL: info
+    ports:
+      - '8080:8080'
+
+  postgres:
+    image: postgres:17
+    container_name: debris-postgres
+    environment:
+      POSTGRES_DB: debris
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+    ports:
+      # Published so the fast inner loop works too: native `swift run` /
+      # `swift test` against localhost:5433 (Swift has no hot reload in a
+      # container; the app service is for full-environment parity).
+      # Host port 5433 because Bunting's postgres already claims 5432.
+      - '5433:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U admin -d debris']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  pgadmin:
+    image: dpage/pgadmin4:9
+    container_name: debris-pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin123
+    ports:
+      # 5051 because Bunting's pgadmin claims 5050.
+      - '5051:80' # open http://localhost:5051
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./pgadmin/servers.json:/pgadmin4/servers.json
+
+volumes:
+  postgres_data:
+  pgadmin_data:

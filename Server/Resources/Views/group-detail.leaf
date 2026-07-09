@@ -1,0 +1,37 @@
+#extend("layout"):
+#export("title"):#(title)#endexport
+#export("body"):
+<h1>#(title)</h1>
+<p class="hint">Group <code>#(signature)</code> &middot; #(count) occurrences</p>
+
+<section class="card">
+    <h2>By app version</h2>
+    #unsafeHTML(versionChart)
+</section>
+
+<section class="card">
+    <h2>By OS version</h2>
+    #unsafeHTML(osChart)
+</section>
+
+<section class="card">
+    <h2>Recent occurrences</h2>
+    <table>
+        <thead>
+            <tr><th>Summary</th><th>Version</th><th>OS</th><th>Device</th><th>Received</th></tr>
+        </thead>
+        <tbody>
+            #for(crash in crashes):
+            <tr>
+                <td><a href="/dashboard/crashes/#(crash.id)">#(crash.summary)</a></td>
+                <td>#(crash.appVersion)</td>
+                <td>#(crash.osVersion)</td>
+                <td>#(crash.deviceModel)</td>
+                <td>#(crash.receivedOn)</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+</section>
+#endexport
+#endextend

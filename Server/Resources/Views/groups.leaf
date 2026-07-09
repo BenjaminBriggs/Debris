@@ -1,0 +1,30 @@
+#extend("layout"):
+#export("title"):Crash groups#endexport
+#export("body"):
+<h1>Crash groups</h1>
+
+<section class="card">
+    #if(count(groups) == 0):
+    <p class="empty">No crash groups yet.</p>
+    #else:
+    <table>
+        <thead>
+            <tr><th>Group</th><th>Kind</th><th>Count</th><th>Versions</th><th>First seen</th><th>Last seen</th></tr>
+        </thead>
+        <tbody>
+            #for(group in groups):
+            <tr>
+                <td><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
+                <td><span class="badge">#(group.kind)</span></td>
+                <td>#(group.count)</td>
+                <td>#(group.versions)</td>
+                <td>#(group.firstSeen)</td>
+                <td>#(group.lastSeen)</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    #endif
+</section>
+#endexport
+#endextend

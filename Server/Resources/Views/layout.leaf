@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>#import("title") — Debris</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <header>
+        <nav>
+            <span class="brand">Debris</span>
+            <a href="/dashboard">Overview</a>
+            <a href="/dashboard/crashes">Crashes</a>
+            <a href="/dashboard/groups">Groups</a>
+            <a href="/dashboard/apps">Apps</a>
+            <form method="post" action="/dashboard/logout" class="logout">
+                <button type="submit">Log out</button>
+            </form>
+        </nav>
+    </header>
+    <main>
+        #import("body")
+    </main>
+</body>
+</html>

@@ -19,9 +19,11 @@ struct ContentView: View {
             .padding()
             .onAppear {
                 DebrisReporter.shared.addBreadcrumb("Main content shown")
-            }
-            .onAppear {
-                DebrisReporter.shared.capture("None Fatel Error")
+                DebrisReporter.shared.capture(
+                    "Example non-fatal",
+                    key: "example-non-fatal",
+                    context: ["screen": "ContentView"]
+                )
             }
     }
 }

@@ -1,0 +1,40 @@
+import Fluent
+import Vapor
+
+/// Triage state for one crash group within one app. Groups themselves are
+/// derived from `crash_reports GROUP BY signature`; this table only overlays
+/// state, so deleting a row reopens the group. `updated_on` is day-coarse.
+final class GroupStateModel: Model, @unchecked Sendable {
+    static let schema = "group_states"
+
+    @ID(key: .id)
+    var id: UUID?
+
+    @Parent(key: "app_id")
+    var app: AppModel
+
+    @Field(key: "signature")
+    var signature: String
+
+    @Field(key: "state")
+    var state: String
+
+    /// The app version the fix shipped in. When nil the group is resolved for
+    /// good: no later version can flip it to regressed.
+    @OptionalField(key: "resolved_in_app_version")
+    var resolvedInAppVersion: String?
+
+    @OptionalField(key: "notes")
+    var notes: String?
+
+    @Field(key: "updated_on")
+    var updatedOn: Date
+
+    init() {}
+}
+
+enum GroupState: String {
+    case resolved
+    case ignored
+    case regressed
+}

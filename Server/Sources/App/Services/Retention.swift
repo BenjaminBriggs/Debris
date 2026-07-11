@@ -1,0 +1,157 @@
+import Fluent
+import SQLKit
+import Vapor
+
+/// Crash-report retention. The purge itself is one DELETE statement, shared by
+/// the manual `purge` command and the boot/24h scheduler below.
+enum Retention {
+    static let defaultMonths = 6
+    static let daysPerMonth = 30
+    static let monthsRange = 1...24
+    static let interval: Duration = .seconds(24 * 60 * 60)
+
+    /// Parses `RETENTION_MONTHS` (1 month = 30 days). Unset or unparseable
+    /// falls back to the default (6 months); numeric values outside 1...24
+    /// clamp to the nearest bound. There is no disable value — retention
+    /// always runs. Callers that have a raw value should use the logging
+    /// overload so a fallback or clamp is warned about.
+    static func months(fromEnvironment raw: String?) -> Int {
+        guard let raw else { return defaultMonths }
+        guard let months = Int(raw.trimmingCharacters(in: .whitespaces)) else {
+            return defaultMonths
+        }
+        return Swift.min(Swift.max(months, monthsRange.lowerBound), monthsRange.upperBound)
+    }
+
+    /// Same parse, but warns when a set `RETENTION_MONTHS` was clamped or
+    /// fell back to the default.
+    static func months(fromEnvironment raw: String?, logger: Logger) -> Int {
+        let months = months(fromEnvironment: raw)
+        if let raw, Int(raw.trimmingCharacters(in: .whitespaces)) != months {
+            logger.warning(
+                "RETENTION_MONTHS=\(raw) is unparseable or outside \(monthsRange.lowerBound)...\(monthsRange.upperBound); using \(months) months"
+            )
+        }
+        return months
+    }
+
+    /// Deletes reports received more than `days` days ago and returns how many
+    /// rows were removed — a single statement (DELETE in a CTE, then COUNT),
+    /// not a count() scan followed by a delete() scan.
+    @discardableResult
+    static func purgeReports(olderThanDays days: Int, on database: any Database) async throws -> Int {
+        try await purge(table: "crash_reports", olderThanDays: days, on: database)
+    }
+
+    /// Same cutoff for daily metric reports — the retention promise covers
+    /// both tables.
+    @discardableResult
+    static func purgeMetricsReports(olderThanDays days: Int, on database: any Database) async throws -> Int {
+        try await purge(table: "metrics_reports", olderThanDays: days, on: database)
+    }
+
+    /// `table` is a compile-time constant from the two callers above, never
+    /// user input.
+    private static func purge(
+        table: String, olderThanDays days: Int, on database: any Database
+    ) async throws -> Int {
+        let cutoff = Calendar(identifier: .gregorian)
+            .date(byAdding: .day, value: -days, to: Date())!
+        guard let sql = database as? SQLDatabase else {
+            throw Abort(.internalServerError, reason: "Retention requires a SQL database")
+        }
+        struct CountRow: Decodable { let count: Int }
+        let row = try await sql.raw(
+            """
+            WITH deleted AS (
+                DELETE FROM \(ident: table) WHERE received_on < \(bind: cutoff) RETURNING 1
+            )
+            SELECT COUNT(*)::INT AS count FROM deleted
+            """
+        ).first(decoding: CountRow.self)
+        return row?.count ?? 0
+    }
+
+    /// Deletes dashboard sessions whose stored expiry has passed and returns
+    /// how many rows were removed. Every session carries an expiry (an hour
+    /// for pre-login OIDC-flow sessions, seven days once authenticated); rows
+    /// without one predate the TTL and are stale by definition. Without this,
+    /// each anonymous hit to /dashboard/login would grow `_fluent_sessions`
+    /// forever.
+    @discardableResult
+    static func purgeExpiredSessions(on database: any Database) async throws -> Int {
+        guard let sql = database as? SQLDatabase else {
+            throw Abort(.internalServerError, reason: "Retention requires a SQL database")
+        }
+        struct CountRow: Decodable { let count: Int }
+        let row = try await sql.raw(
+            """
+            WITH deleted AS (
+                DELETE FROM _fluent_sessions
+                WHERE COALESCE((data ->> \(bind: DashboardAuthMiddleware.expiresKey))::double precision, 0)
+                    < \(bind: Date().timeIntervalSince1970)
+                RETURNING 1
+            )
+            SELECT COUNT(*)::INT AS count FROM deleted
+            """
+        ).first(decoding: CountRow.self)
+        return row?.count ?? 0
+    }
+}
+
+/// Runs the retention purges once at boot and then every 24 hours, logging
+/// each run's deleted counts. Registered from configure.swift (skipped in the
+/// test environment). The window comes from `RETENTION_MONTHS` (default 6;
+/// clamped to 1...24, unparseable values fall back with a warning) — there is
+/// no disable value. Expired sessions are purged on the same schedule so
+/// anonymous login-flow sessions cannot accumulate without bound.
+final class RetentionScheduler: LifecycleHandler, @unchecked Sendable {
+    private var task: Task<Void, Never>?
+
+    func didBootAsync(_ application: Application) async throws {
+        let months = Retention.months(
+            fromEnvironment: Environment.get("RETENTION_MONTHS"), logger: application.logger
+        )
+        let days = months * Retention.daysPerMonth
+        let database = application.db
+        let logger = application.logger
+        task = Task.detached {
+            while Task.isCancelled == false {
+                do {
+                    let deleted = try await Retention.purgeReports(olderThanDays: days, on: database)
+                    logger.info(
+                        "Retention purge removed \(deleted) reports older than \(months) months (\(days) days)"
+                    )
+                } catch {
+                    logger.error("Retention purge failed: \(String(reflecting: error))")
+                }
+                do {
+                    let deleted = try await Retention.purgeMetricsReports(
+                        olderThanDays: days, on: database
+                    )
+                    logger.info(
+                        "Retention purge removed \(deleted) metric reports older than \(months) months (\(days) days)"
+                    )
+                } catch {
+                    logger.error("Metrics retention purge failed: \(String(reflecting: error))")
+                }
+                do {
+                    let deleted = try await Retention.purgeExpiredSessions(on: database)
+                    logger.info("Session purge removed \(deleted) expired dashboard sessions")
+                } catch {
+                    logger.error("Session purge failed: \(String(reflecting: error))")
+                }
+                do {
+                    try await Task.sleep(for: Retention.interval)
+                } catch {
+                    break
+                }
+            }
+        }
+    }
+
+    func shutdownAsync(_ application: Application) async {
+        task?.cancel()
+        task = nil
+    }
+}

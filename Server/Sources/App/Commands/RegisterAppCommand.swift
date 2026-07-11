@@ -17,9 +17,16 @@ struct RegisterAppCommand: AsyncCommand {
             context.console.error("Usage: register-app --name <name> --bundle-id <bundle id>")
             return
         }
-        let app = AppModel(name: name, bundleID: bundleID)
-        try await app.create(on: context.application.db)
-        context.console.print("Registered \(name) (\(bundleID))")
+        let app: AppModel
+        do {
+            app = try await AppRegistration.register(
+                name: name, bundleID: bundleID, on: context.application.db
+            )
+        } catch let error as AppRegistrationError {
+            context.console.error(error.message)
+            return
+        }
+        context.console.print("Registered \(app.name) (\(app.bundleID))")
         context.console.print("API key: \(app.apiKey)")
         context.console.print("Download DebrisConfig.plist from the dashboard's app page.")
     }
@@ -46,8 +53,7 @@ struct RotateKeyCommand: AsyncCommand {
             context.console.error("No app registered with bundle ID \(bundleID)")
             return
         }
-        app.apiKey = AppModel.generateAPIKey()
-        try await app.save(on: context.application.db)
+        try await AppRegistration.rotateKey(for: app, on: context.application.db)
         context.console.print("New API key: \(app.apiKey)")
         context.console.print("Re-download DebrisConfig.plist; the old key no longer works.")
     }
@@ -55,22 +61,42 @@ struct RotateKeyCommand: AsyncCommand {
 
 struct PurgeCommand: AsyncCommand {
     struct Signature: CommandSignature {
-        @Option(name: "older-than-days", help: "Delete reports received more than N days ago")
+        @Option(
+            name: "older-than-days",
+            help: "Override the RETENTION_MONTHS window: delete reports received more than N days ago"
+        )
         var olderThanDays: Int?
     }
 
-    var help: String { "Deletes crash reports older than the retention window" }
+    var help: String {
+        "Deletes crash and metric reports older than the retention window (RETENTION_MONTHS, default 6 months)"
+    }
 
     func run(using context: CommandContext, signature: Signature) async throws {
-        let days = signature.olderThanDays ?? 90
-        let cutoff = Calendar(identifier: .gregorian)
-            .date(byAdding: .day, value: -days, to: Date())!
-        let count = try await CrashReportModel.query(on: context.application.db)
-            .filter(\.$receivedOn < cutoff)
-            .count()
-        try await CrashReportModel.query(on: context.application.db)
-            .filter(\.$receivedOn < cutoff)
-            .delete()
-        context.console.print("Purged \(count) reports older than \(days) days")
+        let days: Int
+        if let override = signature.olderThanDays {
+            // A zero or negative override would put the cutoff at or after
+            // today and irreversibly delete every report (received_on is
+            // day-coarse). Retention has no disable value — refuse outright
+            // rather than clamp to a window the operator never asked for.
+            guard override >= 1 else {
+                context.console.error(
+                    "--older-than-days must be at least 1 (got \(override)); nothing was purged"
+                )
+                return
+            }
+            days = override
+        } else {
+            let months = Retention.months(
+                fromEnvironment: Environment.get("RETENTION_MONTHS"),
+                logger: context.application.logger
+            )
+            days = months * Retention.daysPerMonth
+        }
+        let count = try await Retention.purgeReports(olderThanDays: days, on: context.application.db)
+        let metrics = try await Retention.purgeMetricsReports(
+            olderThanDays: days, on: context.application.db
+        )
+        context.console.print("Purged \(count) reports and \(metrics) metric reports older than \(days) days")
     }
 }

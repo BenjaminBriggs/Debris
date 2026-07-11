@@ -1,0 +1,46 @@
+#extend("layout"):
+#export("title"):Versions — #(appName)#endexport
+#export("body"):
+<h1>Versions — #(appName)</h1>
+
+<section class="card">
+    <h2>Reports by version</h2>
+    #unsafeHTML(versionChart)
+</section>
+
+<section class="card">
+    #if(count(versions) == 0):
+    <p class="empty">No reports yet.</p>
+    #else:
+    <table>
+        <thead>
+            <tr><th>Version</th><th>Build</th><th>Crashes</th><th>Hangs</th><th>Groups</th><th>New groups</th><th>First seen</th><th>Last seen</th></tr>
+        </thead>
+        <tbody>
+            #for(v in versions):
+            <tr>
+                <td><a href="#(v.crashesLink)">#(v.appVersion)</a></td>
+                <td>#(v.buildNumber)</td>
+                <td>#(v.crashes)</td>
+                <td>#(v.hangs)</td>
+                <td>#(v.groups)</td>
+                <td>#(v.newGroups)</td>
+                <td>#(v.firstSeen)</td>
+                <td>#(v.lastSeen)</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    #endif
+    <nav class="pagination">
+        #if(hasPrevious):
+        <a href="/dashboard/apps/#(appID)/versions?page=#(page - 1)">&larr; Prev</a>
+        #endif
+        <span>Page #(page)</span>
+        #if(hasNext):
+        <a href="/dashboard/apps/#(appID)/versions?page=#(page + 1)">Next &rarr;</a>
+        #endif
+    </nav>
+</section>
+#endexport
+#endextend

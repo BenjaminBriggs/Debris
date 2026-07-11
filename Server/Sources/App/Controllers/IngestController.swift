@@ -1,11 +1,14 @@
 import DebrisModels
 import Fluent
 import FluentPostgresDriver
+import SQLKit
 import Vapor
 
 struct IngestController: RouteCollection {
     static let maxReportsPerBatch = 50
     static let maxDiagnosticsPerReport = 100
+    static let maxBreadcrumbsPerDiagnostic = 100
+    static let maxBreadcrumbMessageLength = 500
 
     func boot(routes: RoutesBuilder) throws {
         let api = routes.grouped("api", "v1")
@@ -24,17 +27,32 @@ struct IngestController: RouteCollection {
             throw Abort(.unauthorized)
         }
 
-        let submission: CrashReportSubmission
+        var body = req.body.data ?? ByteBuffer()
+        let data = body.readData(length: body.readableBytes) ?? Data()
+
+        // Probe the schema version before the full decode. Old wire formats
+        // (e.g. v1's raw MetricKit callStackTree) do not decode as the current
+        // CrashReportSubmission, so checking the version afterwards would turn
+        // every outdated-client submission into a generic 400. The probe keeps
+        // the contract: any recognizable-but-unsupported version is a 422.
+        struct SchemaVersionProbe: Decodable {
+            let schemaVersion: Int
+        }
+        let probe: SchemaVersionProbe
         do {
-            var body = req.body.data ?? ByteBuffer()
-            let data = body.readData(length: body.readableBytes) ?? Data()
-            submission = try CrashReportCoding.decoder().decode(CrashReportSubmission.self, from: data)
+            probe = try CrashReportCoding.decoder().decode(SchemaVersionProbe.self, from: data)
         } catch {
             throw Abort(.badRequest, reason: "Body is not a valid CrashReportSubmission")
         }
+        guard probe.schemaVersion == CrashReportSchema.current else {
+            throw Abort(.unprocessableEntity, reason: "Unsupported schemaVersion \(probe.schemaVersion)")
+        }
 
-        guard submission.schemaVersion == CrashReportSchema.current else {
-            throw Abort(.unprocessableEntity, reason: "Unsupported schemaVersion \(submission.schemaVersion)")
+        let submission: CrashReportSubmission
+        do {
+            submission = try CrashReportCoding.decoder().decode(CrashReportSubmission.self, from: data)
+        } catch {
+            throw Abort(.badRequest, reason: "Body is not a valid CrashReportSubmission")
         }
         guard submission.reports.isEmpty == false else {
             throw Abort(.unprocessableEntity, reason: "Empty batch")
@@ -45,30 +63,183 @@ struct IngestController: RouteCollection {
         guard submission.reports.allSatisfy({ $0.diagnostics.count <= Self.maxDiagnosticsPerReport }) else {
             throw Abort(.unprocessableEntity, reason: "Report exceeds \(Self.maxDiagnosticsPerReport) diagnostics")
         }
+        guard submission.reports.allSatisfy(Self.breadcrumbsWithinLimits) else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Diagnostic exceeds \(Self.maxBreadcrumbsPerDiagnostic) breadcrumbs "
+                    + "or \(Self.maxBreadcrumbMessageLength) chars per message"
+            )
+        }
         // The key only permits submitting reports for its own bundle ID.
         guard submission.reports.allSatisfy({ $0.appBundleID == app.bundleID }) else {
             throw Abort(.forbidden, reason: "Bundle ID does not match API key")
         }
 
-        var accepted = 0
-        var duplicates = 0
-        for report in submission.reports {
-            for (index, diagnostic) in report.diagnostics.enumerated() {
-                let model = CrashReportModel(
-                    report: report, diagnostic: diagnostic, index: index, appID: app.id
-                )
-                do {
-                    try await model.create(on: req.db)
-                    accepted += 1
-                } catch let error as DatabaseError where error.isConstraintFailure {
-                    // Client retry of a batch whose 202 was lost — idempotent.
-                    duplicates += 1
-                }
+        let models = submission.reports.flatMap { report in
+            report.diagnostics.enumerated().map { index, diagnostic in
+                CrashReportModel(report: report, diagnostic: diagnostic, index: index, appID: app.id)
             }
         }
+
+        // Transactional multi-row inserts. `ON CONFLICT DO NOTHING` keeps a
+        // retried batch idempotent without aborting the transaction the way a
+        // caught constraint violation would; RETURNING id counts the rows that
+        // were actually new, so duplicates = total − accepted. Chunked because
+        // the Postgres wire protocol caps one statement at 65,535 bind
+        // parameters — a full batch can carry more rows than that allows.
+        var accepted = 0
+        if models.isEmpty == false {
+            accepted = try await req.db.transaction { database in
+                guard let sql = database as? SQLDatabase else {
+                    throw Abort(.internalServerError)
+                }
+                var newRows = 0
+                for start in stride(from: 0, to: models.count, by: Self.insertChunkRows) {
+                    let chunk = models[start..<min(start + Self.insertChunkRows, models.count)]
+                    var insert = sql.insert(into: "crash_reports").columns(Self.insertColumns)
+                    for model in chunk {
+                        insert = insert.values(try Self.insertRow(for: model))
+                    }
+                    let inserted = try await insert
+                        .ignoringConflicts(with: ["client_report_id", "diagnostic_index"])
+                        .returning("id")
+                        .all()
+                    newRows += inserted.count
+                }
+                try await Self.flipRegressions(sql: sql, appID: app.id, models: models)
+                return newRows
+            }
+        }
+        let duplicates = models.count - accepted
 
         let response = Response(status: .accepted)
         try response.content.encode(IngestResponse(accepted: accepted, duplicates: duplicates))
         return response
+    }
+
+    // MARK: - Regression detection
+
+    /// Flips `resolved` group states back to `regressed` when the batch
+    /// contains a report whose version is strictly newer than the version the
+    /// group was resolved in. Runs inside the ingest transaction and adds at
+    /// most two queries per batch: one batched lookup, one batched update.
+    /// Duplicate reports participate harmlessly — a retried batch either finds
+    /// the state already regressed or the version not newer.
+    static func flipRegressions(
+        sql: SQLDatabase, appID: UUID?, models: [CrashReportModel]
+    ) async throws {
+        guard let appID else { return }
+        let signatures = Set(models.compactMap(\.signature))
+        guard signatures.isEmpty == false else { return }
+
+        struct ResolvedRow: Codable {
+            let signature: String
+            let resolvedInAppVersion: String?
+
+            enum CodingKeys: String, CodingKey {
+                case signature
+                case resolvedInAppVersion = "resolved_in_app_version"
+            }
+        }
+        let resolved = try await sql.raw(
+            """
+            SELECT signature, resolved_in_app_version
+            FROM group_states
+            WHERE app_id = \(bind: appID) AND state = 'resolved'
+              AND signature IN (\(binds: Array(signatures)))
+            """
+        ).all(decoding: ResolvedRow.self)
+
+        var flipped: [String] = []
+        for row in resolved {
+            // Resolved without a version means resolved for good: no later
+            // version can flip it back to regressed.
+            guard let resolvedIn = row.resolvedInAppVersion else { continue }
+            let incoming = models
+                .filter { $0.signature == row.signature }
+                .map(\.appVersion)
+            guard let maxIncoming = incoming.max(by: {
+                AppVersion.compare($0, $1) == .orderedAscending
+            }) else { continue }
+            if AppVersion.isNewer(maxIncoming, than: resolvedIn) {
+                flipped.append(row.signature)
+            }
+        }
+        guard flipped.isEmpty == false else { return }
+
+        try await sql.raw(
+            """
+            UPDATE group_states
+            SET state = 'regressed', updated_on = CURRENT_DATE
+            WHERE app_id = \(bind: appID) AND state = 'resolved'
+              AND signature IN (\(binds: flipped))
+            """
+        ).run()
+    }
+
+    // MARK: - Validation
+
+    private static func breadcrumbsWithinLimits(_ report: CrashReport) -> Bool {
+        report.diagnostics.allSatisfy { diagnostic in
+            guard let crumbs = diagnostic.breadcrumbs else { return true }
+            return crumbs.count <= maxBreadcrumbsPerDiagnostic
+                && crumbs.allSatisfy { $0.message.count <= maxBreadcrumbMessageLength }
+        }
+    }
+
+    // MARK: - Raw insert
+
+    private static let insertColumns = [
+        "id", "client_report_id", "diagnostic_index", "app_id", "kind",
+        "app_version", "build_number", "os_version", "device_model",
+        "signal", "exception_type", "exception_code", "termination_reason",
+        "hang_duration_s", "signature", "window_start", "window_end", "received_on",
+        "call_stack_tree", "diagnostic_raw", "breadcrumbs",
+        "termination_category", "is_testflight_app", "platform", "low_power_mode",
+    ]
+
+    /// Rows per INSERT statement. Each row binds at most one parameter per
+    /// column, and one Postgres Bind message carries at most 65,535 parameters
+    /// (a UInt16 count on the wire — exceeding it traps inside PostgresNIO).
+    static let insertChunkRows = 65_535 / insertColumns.count
+
+    private static func insertRow(for model: CrashReportModel) throws -> [any SQLExpression] {
+        let encoder = JSONEncoder()
+        func json(_ value: some Encodable) throws -> String {
+            String(decoding: try encoder.encode(value), as: UTF8.self)
+        }
+        func optional(_ value: (any Encodable & Sendable)?) -> any SQLExpression {
+            value.map { SQLBind($0) } ?? SQLLiteral.null
+        }
+        let breadcrumbs: any SQLExpression = try model.breadcrumbs
+            .map { SQLJSONB(json: try json($0)) } ?? SQLLiteral.null
+
+        return [
+            SQLBind(UUID()),
+            SQLBind(model.clientReportID),
+            SQLBind(model.diagnosticIndex),
+            SQLBind(model.$app.id),
+            SQLBind(model.kind),
+            SQLBind(model.appVersion),
+            SQLBind(model.buildNumber),
+            SQLBind(model.osVersion),
+            SQLBind(model.deviceModel),
+            optional(model.signal),
+            optional(model.exceptionType),
+            optional(model.exceptionCode),
+            optional(model.terminationReason),
+            optional(model.hangDurationSeconds),
+            optional(model.signature),
+            SQLBind(model.windowStart),
+            SQLBind(model.windowEnd),
+            SQLBind(model.receivedOn),
+            SQLJSONB(json: try json(model.callStackTree)),
+            SQLJSONB(json: try json(model.diagnosticRaw)),
+            breadcrumbs,
+            optional(model.terminationCategory),
+            optional(model.isTestFlightApp),
+            optional(model.platform),
+            optional(model.lowPowerModeEnabled),
+        ]
     }
 }

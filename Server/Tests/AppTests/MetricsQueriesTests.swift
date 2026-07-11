@@ -1,0 +1,185 @@
+import DebrisModels
+import Fluent
+import XCTVapor
+
+@testable import App
+
+final class MetricsQueriesTests: XCTestCase {
+    var app: Application!
+    var registeredApp: AppModel!
+
+    override func setUp() async throws {
+        app = try await Application.make(.testing)
+        try await configure(app)
+        try await app.autoRevert()
+        try await app.autoMigrate()
+
+        registeredApp = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registeredApp.create(on: app.db)
+    }
+
+    override func tearDown() async throws {
+        try await app.asyncShutdown()
+        app = nil
+    }
+
+    @discardableResult
+    func seed(_ report: MetricsReport, daysAgo: Int = 0) async throws -> MetricsReportModel {
+        let model = MetricsReportModel(report: report, appID: registeredApp.id!)
+        model.receivedOn = Calendar(identifier: .gregorian)
+            .startOfDay(for: Calendar(identifier: .gregorian)
+                .date(byAdding: .day, value: -daysAgo, to: Date())!)
+        try await model.create(on: app.db)
+        return model
+    }
+
+    // MARK: - Histogram merging (pure)
+
+    func testMergeSumsOverlappingBucketsAndUnionsDisjointOnes() {
+        let merged = MetricsQueries.merge([
+            HistogramPayload(buckets: [
+                .init(lower: 0.0, upper: 0.5, count: 3),
+                .init(lower: 0.5, upper: 1.0, count: 1),
+            ]),
+            HistogramPayload(buckets: [
+                .init(lower: 0.5, upper: 1.0, count: 4),
+                .init(lower: 2.0, upper: 4.0, count: 7),
+            ]),
+        ])
+        XCTAssertEqual(merged, HistogramPayload(buckets: [
+            .init(lower: 0.0, upper: 0.5, count: 3),
+            .init(lower: 0.5, upper: 1.0, count: 5),
+            .init(lower: 2.0, upper: 4.0, count: 7),
+        ]))
+    }
+
+    func testMergeOrdersBucketsByLowerBound() {
+        let merged = MetricsQueries.merge([
+            HistogramPayload(buckets: [
+                .init(lower: 4.0, upper: 8.0, count: 1),
+                .init(lower: 0.0, upper: 1.0, count: 1),
+                .init(lower: 1.0, upper: 4.0, count: 1),
+            ])
+        ])
+        XCTAssertEqual(merged?.buckets.map(\.lower), [0.0, 1.0, 4.0])
+    }
+
+    func testMergeOfNothingIsNil() {
+        XCTAssertNil(MetricsQueries.merge([]))
+    }
+
+    // MARK: - Merged histograms (DB)
+
+    func testMergedHistogramsSumAcrossReportsAndSkipAbsentFamilies() async throws {
+        // Two reports with hangTime; neither has extendedLaunch buckets from a
+        // third empty-family report.
+        var first = TestFixtures.metricsPayload()
+        first.extendedLaunch = nil
+        var second = TestFixtures.metricsPayload()
+        second.extendedLaunch = nil
+        second.timeToFirstDraw = nil
+        second.hangTime = HistogramPayload(buckets: [
+            .init(lower: 0.25, upper: 0.5, count: 8),
+            .init(lower: 1.0, upper: 2.0, count: 1),
+        ])
+        try await seed(TestFixtures.metricsReport(metrics: first))
+        try await seed(TestFixtures.metricsReport(metrics: second))
+
+        let merged = try await MetricsQueries.mergedHistograms(
+            on: app.db, appID: registeredApp.id!
+        )
+        XCTAssertEqual(merged.hangTime, HistogramPayload(buckets: [
+            .init(lower: 0.25, upper: 0.5, count: 20),
+            .init(lower: 0.5, upper: 1.0, count: 3),
+            .init(lower: 1.0, upper: 2.0, count: 1),
+        ]))
+        XCTAssertNil(merged.extendedLaunch)
+        // A single-report family passes through unchanged.
+        XCTAssertEqual(merged.timeToFirstDraw, first.timeToFirstDraw)
+    }
+
+    func testMergedHistogramsExcludeReportsOutsideWindow() async throws {
+        try await seed(TestFixtures.metricsReport(), daysAgo: 60)
+        let merged = try await MetricsQueries.mergedHistograms(
+            on: app.db, appID: registeredApp.id!, days: 30
+        )
+        XCTAssertNil(merged.hangTime)
+    }
+
+    // MARK: - Termination sums and crash-free rate
+
+    func testTerminationSumsAndCrashFreeRate() async throws {
+        try await seed(TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(fgNormal: 90, fgMemoryLimit: 2, fgAbnormal: 6)
+        ))
+        try await seed(TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(fgNormal: 6, fgMemoryLimit: 1, fgAbnormal: 2)
+        ))
+
+        let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(sums.foreground.normalTerminationCount, 96)
+        XCTAssertEqual(sums.foreground.memoryLimitTerminationCount, 3)
+        XCTAssertEqual(sums.foreground.abnormalTerminationCount, 8)
+        XCTAssertEqual(sums.foreground.watchdogTerminationCount, 2)
+        XCTAssertEqual(sums.background.normalTerminationCount, 40)
+        XCTAssertEqual(sums.background.memoryLimitTerminationCount, 6)
+        XCTAssertEqual(sums.background.taskTimeoutTerminationCount, 2)
+        // 96 / (96 + 8): foreground counts only.
+        XCTAssertEqual(sums.crashFreeRate!, 96.0 / 104.0, accuracy: 0.0001)
+    }
+
+    func testCrashFreeRateNilWhenNoDenominator() async throws {
+        // No reports at all.
+        let empty = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
+        XCTAssertNil(empty.crashFreeRate)
+
+        // A report whose payload carries no termination families.
+        try await seed(TestFixtures.metricsReport(metrics: MetricsPayload(
+            hangTime: HistogramPayload(buckets: [.init(lower: 0, upper: 1, count: 1)])
+        )))
+        let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
+        XCTAssertNil(sums.crashFreeRate)
+        XCTAssertEqual(sums.foreground.normalTerminationCount, 0)
+    }
+
+    func testTerminationSumsSurviveInt64WideStoredValues() async throws {
+        // Seeded directly, bypassing the ingest range check — simulates rows
+        // stored before the check existed. 3e9 breaks a per-row ::int cast and
+        // the 5e9 sum breaks an ::int on the result; both must aggregate via
+        // bigint instead of 500ing the metrics page.
+        try await seed(TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(fgNormal: 3_000_000_000, fgAbnormal: 0)
+        ))
+        try await seed(TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(fgNormal: 2_000_000_000, fgAbnormal: 0)
+        ))
+
+        let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(sums.foreground.normalTerminationCount, 5_000_000_000)
+    }
+
+    func testVersionFilterScopesSumsAndHistograms() async throws {
+        try await seed(TestFixtures.metricsReport(
+            appVersion: "1.0.0",
+            metrics: TestFixtures.metricsPayload(fgNormal: 10, fgMemoryLimit: 0, fgAbnormal: 10)
+        ))
+        try await seed(TestFixtures.metricsReport(
+            appVersion: "2.0.0",
+            metrics: TestFixtures.metricsPayload(fgNormal: 99, fgMemoryLimit: 0, fgAbnormal: 1)
+        ))
+
+        let v2 = try await MetricsQueries.terminationSums(
+            on: app.db, appID: registeredApp.id!, version: "2.0.0"
+        )
+        XCTAssertEqual(v2.foreground.normalTerminationCount, 99)
+        XCTAssertEqual(v2.crashFreeRate!, 0.99, accuracy: 0.0001)
+
+        let v1Histograms = try await MetricsQueries.mergedHistograms(
+            on: app.db, appID: registeredApp.id!, version: "1.0.0"
+        )
+        XCTAssertEqual(v1Histograms.hangTime, TestFixtures.metricsPayload().hangTime)
+
+        let versions = try await MetricsQueries.versions(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(Set(versions), ["1.0.0", "2.0.0"])
+    }
+}

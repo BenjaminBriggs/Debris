@@ -2,8 +2,27 @@
 #export("title"):Apps#endexport
 #export("body"):
 <h1>Apps</h1>
-<p class="hint">Register apps with <code>swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</code>.
-Download each app&rsquo;s <code>DebrisConfig.plist</code> and bundle it with the app.</p>
+<p class="hint">Register apps below, then download each app&rsquo;s
+<code>DebrisConfig.plist</code> and bundle it with the app.</p>
+
+<section class="card">
+    <h2>Register an app</h2>
+    #if(formError != ""):
+    <p class="error">#(formError)</p>
+    #endif
+    <form method="post" action="/dashboard/apps" class="create-app">
+        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+        <label>Name
+            <input type="text" name="name" value="#(formName)">
+        </label>
+        <label>Bundle ID
+            <input type="text" name="bundleID" value="#(formBundleID)">
+        </label>
+        <button type="submit">Register</button>
+    </form>
+    <p class="hint">Scripted setups can use the CLI instead:
+    <code>swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</code>.</p>
+</section>
 
 <section class="card">
     #if(count(apps) == 0):
@@ -11,7 +30,7 @@ Download each app&rsquo;s <code>DebrisConfig.plist</code> and bundle it with the
     #else:
     <table>
         <thead>
-            <tr><th>Name</th><th>Bundle ID</th><th>Diagnostics</th><th>Registered</th><th>Config</th></tr>
+            <tr><th>Name</th><th>Bundle ID</th><th>Diagnostics</th><th>Versions</th><th>Metrics</th><th>Registered</th><th>Config</th></tr>
         </thead>
         <tbody>
             #for(app in apps):
@@ -19,8 +38,38 @@ Download each app&rsquo;s <code>DebrisConfig.plist</code> and bundle it with the
                 <td>#(app.name)</td>
                 <td><code>#(app.bundleID)</code></td>
                 <td>#(app.reportCount)</td>
+                <td><a href="/dashboard/apps/#(app.id)/versions">Versions</a></td>
+                <td><a href="/dashboard/apps/#(app.id)/metrics">Metrics</a></td>
                 <td>#(app.createdOn)</td>
-                <td><a href="/dashboard/apps/#(app.id)/config.plist">DebrisConfig.plist</a></td>
+                <td>
+                    <a href="/dashboard/apps/#(app.id)/config.plist">DebrisConfig.plist</a>
+                    <form method="post" action="/dashboard/apps/#(app.id)/rotate-key" class="rotate-key">
+                        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                        <button type="submit">Rotate key</button>
+                        <span class="error">Rotating takes effect immediately: the old key
+                        stops working and builds need the re-downloaded plist.</span>
+                    </form>
+                </td>
+            </tr>
+            <tr class="symbol-maps">
+                <td colspan="7">
+                    #if(count(app.symbolMaps) == 0):
+                    <p class="empty">No symbol maps uploaded. Run <code>debris-symbols &lt;dSYMs&gt;
+                    --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt;
+                    --api-key &lt;key&gt;</code> to symbolicate crash detail.</p>
+                    #else:
+                    <table class="symbol-maps">
+                        <thead>
+                            <tr><th>Symbol maps</th><th>Binaries</th><th>Uploaded</th></tr>
+                        </thead>
+                        <tbody>
+                            #for(map in app.symbolMaps):
+                            <tr><td>#(map.version)</td><td>#(map.binaries)</td><td>#(map.uploadedOn)</td></tr>
+                            #endfor
+                        </tbody>
+                    </table>
+                    #endif
+                </td>
             </tr>
             #endfor
         </tbody>

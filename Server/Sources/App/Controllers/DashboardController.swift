@@ -1,14 +1,25 @@
 import DebrisModels
 import Fluent
+import SQLKit
 import Vapor
 
 struct DashboardController: RouteCollection {
     static let pageSize = 50
+    /// Largest page for which `page * pageSize + 1` still fits in Int, so the
+    /// offset arithmetic below can never overflow (and trap) on a crafted
+    /// `?page=` value.
+    static let maxPage = (Int.max - 1) / pageSize
+
+    /// The `page` query parameter, clamped to 1...maxPage. Unparseable values
+    /// (including integers wider than Int) fall back to page 1.
+    private func pageNumber(_ req: Request) -> Int {
+        min(max((try? req.query.get(Int.self, at: "page")) ?? 1, 1), Self.maxPage)
+    }
 
     func boot(routes: RoutesBuilder) throws {
         let dashboard = routes.grouped(SecurityHeadersMiddleware()).grouped("dashboard")
         dashboard.get("login", use: loginPage)
-        dashboard.post("login", use: login)
+        dashboard.get("auth", "callback", use: authCallback)
         dashboard.post("logout", use: logout)
 
         let authed = dashboard.grouped(DashboardAuthMiddleware())
@@ -17,55 +28,223 @@ struct DashboardController: RouteCollection {
         authed.get("crashes", ":id", use: crashDetail)
         authed.get("groups", use: groups)
         authed.get("groups", ":signature", use: groupDetail)
+        authed.post("groups", ":signature", "state", use: groupTriage)
         authed.get("apps", use: apps)
+        authed.post("apps", use: createApp)
+        authed.post("apps", ":id", "rotate-key", use: rotateKey)
         authed.get("apps", ":id", "config.plist", use: configPlist)
+        authed.get("apps", ":id", "versions", use: appVersions)
+        authed.get("apps", ":id", "metrics", use: appMetrics)
+        authed.get("versions", use: versionsRedirect)
     }
 
-    // MARK: - Auth
+    // MARK: - Auth (OIDC authorization-code flow with PKCE)
 
-    struct LoginContext: Codable {
-        var failed = false
+    struct AuthMessageContext: Codable {
+        let heading: String
+        let message: String
     }
 
+    static func redirectURI() -> String {
+        let base = Environment.get("PUBLIC_BASE_URL") ?? "http://localhost:8080"
+        return base + "/dashboard/auth/callback"
+    }
+
+    /// Starts the OIDC flow: stores state/nonce/PKCE-verifier in the session and
+    /// redirects to the provider's authorization endpoint. Renders a plain error
+    /// page (no session) when auth is not configured.
     @Sendable
-    func loginPage(_ req: Request) async throws -> View {
-        try await req.view.render("login", LoginContext())
+    func loginPage(_ req: Request) async throws -> Response {
+        guard let config = OIDCConfig.fromEnvironment() else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "Dashboard authentication is not configured."
+            )
+        }
+        let metadata = try await req.application.oidcClient.metadata(req, issuer: config.issuer)
+
+        let state = randomURLSafeToken()
+        let nonce = randomURLSafeToken()
+        let verifier = PKCE.verifier()
+        req.session.data[DashboardAuthMiddleware.stateKey] = state
+        req.session.data[DashboardAuthMiddleware.nonceKey] = nonce
+        req.session.data[DashboardAuthMiddleware.verifierKey] = verifier
+        req.session.data[DashboardAuthMiddleware.expiresKey] =
+            DashboardAuthMiddleware.expiryValue(lifetime: DashboardAuthMiddleware.loginLifetime)
+
+        guard var components = URLComponents(string: metadata.authorizationEndpoint) else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "The identity provider returned an invalid authorization endpoint."
+            )
+        }
+        components.queryItems = [
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "client_id", value: config.clientID),
+            URLQueryItem(name: "redirect_uri", value: Self.redirectURI()),
+            URLQueryItem(name: "scope", value: "openid email"),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "nonce", value: nonce),
+            URLQueryItem(name: "code_challenge", value: PKCE.challenge(for: verifier)),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+        ]
+        guard let url = components.url else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "Could not build the authorization request."
+            )
+        }
+        return req.redirect(to: url.absoluteString)
     }
 
+    /// Handles the provider redirect: verifies state, exchanges the code, and
+    /// validates the id_token before creating an authenticated session.
     @Sendable
-    func login(_ req: Request) async throws -> Response {
-        struct Form: Content {
-            let password: String
+    func authCallback(_ req: Request) async throws -> Response {
+        guard let config = OIDCConfig.fromEnvironment() else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "Dashboard authentication is not configured."
+            )
         }
-        let expected = Environment.get("DASHBOARD_PASSWORD") ?? ""
-        let form = try req.content.decode(Form.self)
-        guard expected.isEmpty == false, constantTimeEquals(form.password, expected) else {
-            // Explicitly typed: overload resolution between the async and
-            // EventLoopFuture render() variants differs across toolchains.
-            let rendered: EventLoopFuture<View> = req.view.render("login", LoginContext(failed: true))
-            let view = try await rendered.get()
-            let response = Response(status: .unauthorized, body: .init(buffer: view.data))
-            response.headers.contentType = .html
-            return response
+        if let providerError = try? req.query.get(String.self, at: "error") {
+            return try await authMessage(
+                req, status: .unauthorized, heading: "Sign-in failed", message: providerError
+            )
         }
+        guard
+            let code = try? req.query.get(String.self, at: "code"),
+            let state = try? req.query.get(String.self, at: "state")
+        else {
+            return try await authMessage(
+                req, status: .badRequest, heading: "Sign-in failed",
+                message: "Missing authorization code or state."
+            )
+        }
+        guard
+            let expectedState = req.session.data[DashboardAuthMiddleware.stateKey],
+            expectedState.isEmpty == false, state == expectedState,
+            let nonce = req.session.data[DashboardAuthMiddleware.nonceKey],
+            let verifier = req.session.data[DashboardAuthMiddleware.verifierKey],
+            DashboardAuthMiddleware.isExpired(req.session.data) == false
+        else {
+            return try await authMessage(
+                req, status: .forbidden, heading: "Sign-in failed",
+                message: "Invalid or expired sign-in request. Please try again."
+            )
+        }
+
+        let metadata = try await req.application.oidcClient.metadata(req, issuer: config.issuer)
+        let tokenResponse: OIDCTokenResponse
+        do {
+            tokenResponse = try await req.application.oidcClient.exchange(
+                req, tokenEndpoint: metadata.tokenEndpoint, code: code,
+                redirectURI: Self.redirectURI(), verifier: verifier, config: config
+            )
+        } catch {
+            return try await authMessage(
+                req, status: .unauthorized, heading: "Sign-in failed",
+                message: "Could not complete the token exchange."
+            )
+        }
+
+        let email: String
+        do {
+            let claims = try decodeIDTokenClaims(tokenResponse.idToken)
+            email = try validateIDToken(claims, config: config, expectedNonce: nonce)
+        } catch IDTokenValidationError.emailNotAllowed {
+            return try await authMessage(
+                req, status: .forbidden, heading: "Access denied",
+                message: "This account is not permitted to access this dashboard."
+            )
+        } catch {
+            return try await authMessage(
+                req, status: .unauthorized, heading: "Sign-in failed",
+                message: "The identity token failed validation."
+            )
+        }
+
+        // Session fixation: clearing the ID makes the sessions middleware mint a
+        // fresh session (and cookie) for the authenticated session, discarding
+        // the pre-login one that held the transient state/nonce/verifier.
+        req.session.id = nil
+        req.session.data = .init()
         req.session.data[DashboardAuthMiddleware.sessionKey] = "true"
+        req.session.data[DashboardAuthMiddleware.emailKey] = email
+        req.session.data[DashboardAuthMiddleware.expiresKey] =
+            DashboardAuthMiddleware.expiryValue(lifetime: DashboardAuthMiddleware.sessionLifetime)
         return req.redirect(to: "/dashboard")
     }
 
     @Sendable
     func logout(_ req: Request) async throws -> Response {
+        // POST-only and CSRF-token-checked, on top of the SameSite=Lax cookie.
+        struct Form: Content {
+            let csrfToken: String?
+        }
+        let form = try? req.content.decode(Form.self)
+        guard req.isValidCSRF(form?.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
         req.session.destroy()
         return req.redirect(to: "/dashboard/login")
     }
 
+    private func authMessage(
+        _ req: Request, status: HTTPStatus, heading: String, message: String
+    ) async throws -> Response {
+        // Explicitly typed: overload resolution between the async and
+        // EventLoopFuture render() variants differs across toolchains.
+        let rendered: EventLoopFuture<View> = req.view.render(
+            "login", AuthMessageContext(heading: heading, message: message)
+        )
+        let view = try await rendered.get()
+        let response = Response(status: status, body: .init(buffer: view.data))
+        response.headers.contentType = .html
+        return response
+    }
+
     // MARK: - Overview
 
+    /// One app's 30-day health line: crash-free rates and session counts split
+    /// by channel (beta and production never blend), plus supporting counts.
+    /// Empty rate strings render as an em dash with a quiet caption.
+    struct AppHealthRow: Codable {
+        let id: String
+        let name: String
+        let prodRate: String
+        let prodSessions: Int
+        let betaRate: String
+        let betaSessions: Int
+        let crashes: Int
+        let ooms: Int
+        let openGroups: Int
+    }
+
+    /// The latest version (by last-seen) of one app, with that version's own
+    /// 30-day figures. Rates are per-version metric sums — attribution is
+    /// approximate, as on the metrics page.
+    struct LatestReleaseRow: Codable {
+        let appID: String
+        let appName: String
+        let version: String
+        let prodRate: String
+        let betaRate: String
+        let crashes: Int
+        let ooms: Int
+        let regressed: Int
+    }
+
     struct OverviewContext: Codable {
-        let totalReports: Int
-        let last30Days: Int
+        let appRows: [AppHealthRow]
+        let releaseRows: [LatestReleaseRow]
+        let page: Int
+        let hasNext: Bool
+        let hasPrevious: Bool
         let perDayChart: String
-        let kindChart: String
         let topGroups: [GroupRow]
+        let email: String
+        let csrfToken: String
     }
 
     struct GroupRow: Codable {
@@ -77,21 +256,119 @@ struct DashboardController: RouteCollection {
         let firstSeen: String
         let lastSeen: String
         let title: String
+        let state: String
     }
 
     @Sendable
     func overview(_ req: Request) async throws -> View {
+        let page = pageNumber(req)
+        let apps = try await AppModel.query(on: req.db)
+            .sort(\.$name)
+            .sort(\.$id)
+            .range(((page - 1) * Self.pageSize)..<(page * Self.pageSize + 1))
+            .all()
+        let pageApps = apps.prefix(Self.pageSize)
+
+        // One grouped query per stat family across all apps (countsByApp
+        // pattern) — never a query per app row.
+        let channelSums = try await MetricsQueries.channelSums(on: req.db)
+        let crashCounts = try await StatsQueries.crashOOMCounts(on: req.db)
+        let openGroups = try await StatsQueries.openGroupCounts(on: req.db)
+        let latestVersions = try await StatsQueries.latestVersions(on: req.db)
+        let regressedCounts = try await StatsQueries.regressedCounts(on: req.db)
         let perDay = try await StatsQueries.crashesPerDay(on: req.db)
-        let byKind = try await StatsQueries.countsByKind(on: req.db)
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10)
-        let total = try await CrashReportModel.query(on: req.db).count()
+
+        struct Channel {
+            var normal = 0
+            var abnormal = 0
+            var sessions: Int { normal + abnormal }
+            var rate: String {
+                MetricsQueries.crashFreeRate(normal: normal, abnormal: abnormal)
+                    .map { String(format: "%.2f%%", $0 * 100) } ?? ""
+            }
+        }
+        struct Aggregate {
+            var production = Channel()
+            var testFlight = Channel()
+            var crashes = 0
+            var ooms = 0
+        }
+        func versionKey(_ appID: UUID, _ version: String) -> String {
+            "\(appID.uuidString)\u{0}\(version)"
+        }
+
+        var byApp: [UUID: Aggregate] = [:]
+        var byVersion: [String: Aggregate] = [:]
+        for row in channelSums {
+            func add(_ aggregate: inout Aggregate) {
+                if row.isTestFlight {
+                    aggregate.testFlight.normal += row.normal
+                    aggregate.testFlight.abnormal += row.abnormal
+                } else {
+                    aggregate.production.normal += row.normal
+                    aggregate.production.abnormal += row.abnormal
+                }
+            }
+            add(&byApp[row.appID, default: Aggregate()])
+            // A version-less metric report counts toward the app, no version.
+            if let version = row.appVersion {
+                add(&byVersion[versionKey(row.appID, version), default: Aggregate()])
+            }
+        }
+        for row in crashCounts {
+            byApp[row.appID, default: Aggregate()].crashes += row.crashes
+            byApp[row.appID, default: Aggregate()].ooms += row.ooms
+            let key = versionKey(row.appID, row.appVersion)
+            byVersion[key, default: Aggregate()].crashes += row.crashes
+            byVersion[key, default: Aggregate()].ooms += row.ooms
+        }
+        let regressedByVersion = Dictionary(
+            uniqueKeysWithValues: regressedCounts.map {
+                (versionKey($0.appID, $0.appVersion), $0.count)
+            }
+        )
+
+        let appRows = pageApps.map { model -> AppHealthRow in
+            let aggregate = model.id.flatMap { byApp[$0] } ?? Aggregate()
+            return AppHealthRow(
+                id: model.id?.uuidString ?? "",
+                name: model.name,
+                prodRate: aggregate.production.rate,
+                prodSessions: aggregate.production.sessions,
+                betaRate: aggregate.testFlight.rate,
+                betaSessions: aggregate.testFlight.sessions,
+                crashes: aggregate.crashes,
+                ooms: aggregate.ooms,
+                openGroups: model.id.flatMap { openGroups[$0] } ?? 0
+            )
+        }
+        let releaseRows = pageApps.compactMap { model -> LatestReleaseRow? in
+            guard let id = model.id, let version = latestVersions[id] else { return nil }
+            let key = versionKey(id, version)
+            let aggregate = byVersion[key] ?? Aggregate()
+            return LatestReleaseRow(
+                appID: id.uuidString,
+                appName: model.name,
+                version: version,
+                prodRate: aggregate.production.rate,
+                betaRate: aggregate.testFlight.rate,
+                crashes: aggregate.crashes,
+                ooms: aggregate.ooms,
+                regressed: regressedByVersion[key] ?? 0
+            )
+        }
 
         let context = OverviewContext(
-            totalReports: total,
-            last30Days: perDay.reduce(0) { $0 + $1.count },
+            appRows: appRows,
+            releaseRows: releaseRows,
+            page: page,
+            hasNext: apps.count > Self.pageSize,
+            hasPrevious: page > 1,
             perDayChart: SVGChart.columns(paddedDays(perDay, days: 30)),
-            kindChart: SVGChart.rows(byKind.map { .init(label: $0.label, count: $0.count) }),
-            topGroups: try await groupRows(groupSummaries, on: req.db)
+            topGroups: try await groupRows(groupSummaries, on: req.db),
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
         )
         return try await req.view.render("dashboard", context)
     }
@@ -118,13 +395,27 @@ struct DashboardController: RouteCollection {
         let versions: [String]
         let selectedKind: String
         let selectedVersion: String
+        let selectedChannel: String
+        let email: String
+        let csrfToken: String
+    }
+
+    /// The crashes list's TestFlight filter. `production` deliberately includes
+    /// reports that carry no channel flag (NULL = unknown) — the same
+    /// "unknown counts as production" choice the overview footnotes.
+    enum ChannelFilter: String {
+        case all = ""
+        case production
+        case testflight
     }
 
     @Sendable
     func crashes(_ req: Request) async throws -> View {
-        let page = max((try? req.query.get(Int.self, at: "page")) ?? 1, 1)
+        let page = pageNumber(req)
         let kind = (try? req.query.get(String.self, at: "kind")) ?? ""
         let version = (try? req.query.get(String.self, at: "version")) ?? ""
+        let channelParam = (try? req.query.get(String.self, at: "channel")) ?? ""
+        let channel = ChannelFilter(rawValue: channelParam) ?? .all
 
         var query = CrashReportModel.query(on: req.db)
         if kind.isEmpty == false {
@@ -133,15 +424,29 @@ struct DashboardController: RouteCollection {
         if version.isEmpty == false {
             query = query.filter(\.$appVersion == version)
         }
+        switch channel {
+        case .all:
+            break
+        case .testflight:
+            query = query.filter(\.$isTestFlightApp == true)
+        case .production:
+            query = query.group(.or) { group in
+                group.filter(\.$isTestFlightApp == false)
+                group.filter(\.$isTestFlightApp == nil)
+            }
+        }
         let models = try await query
             .sort(\.$receivedOn, .descending)
             .sort(\.$id)
             .range(((page - 1) * Self.pageSize)..<(page * Self.pageSize + 1))
             .all()
 
+        // Values originate from client-submitted appVersion; percent-encode so
+        // they can't inject extra query parameters into the pagination links.
         var filterQuery = ""
-        if kind.isEmpty == false { filterQuery += "&kind=\(kind)" }
-        if version.isEmpty == false { filterQuery += "&version=\(version)" }
+        if kind.isEmpty == false { filterQuery += "&kind=\(urlEncoded(kind))" }
+        if version.isEmpty == false { filterQuery += "&version=\(urlEncoded(version))" }
+        if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
 
         let versions = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
 
@@ -154,7 +459,10 @@ struct DashboardController: RouteCollection {
             kinds: DiagnosticKind.allCases.map(\.rawValue),
             versions: versions.map(\.label),
             selectedKind: kind,
-            selectedVersion: version
+            selectedVersion: version,
+            selectedChannel: channel.rawValue,
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
         )
         return try await req.view.render("crashes", context)
     }
@@ -171,6 +479,12 @@ struct DashboardController: RouteCollection {
         let indent: Int
         let text: String
         let binaryUUID: String
+        let symbol: String
+    }
+
+    struct BreadcrumbContext: Codable {
+        let offset: String
+        let message: String
     }
 
     struct CrashDetailContext: Codable {
@@ -186,9 +500,16 @@ struct DashboardController: RouteCollection {
         let windowStart: String
         let windowEnd: String
         let terminationReason: String
+        let terminationCategory: String
+        let platform: String
+        let isTestFlightApp: Bool
+        let lowPowerModeEnabled: Bool
         let virtualMemoryRegionInfo: String
         let threads: [ThreadContext]
+        let breadcrumbs: [BreadcrumbContext]
         let rawJSON: String
+        let email: String
+        let csrfToken: String
     }
 
     @Sendable
@@ -205,6 +526,15 @@ struct DashboardController: RouteCollection {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let rawJSON = String(data: try encoder.encode(raw), encoding: .utf8) ?? "{}"
 
+        // Lazy symbolication: load only the maps for binaries in this crash.
+        let binaryUUIDs = Set(
+            model.callStackTree.threads
+                .flatMap { $0.flattenedFrames.compactMap(\.binaryUUID) }
+        )
+        let symbolicator = try await Symbolicator.load(
+            appID: model.$app.id, binaryUUIDs: binaryUUIDs, on: req.db
+        )
+
         let context = CrashDetailContext(
             id: model.id?.uuidString ?? "",
             kind: model.kind,
@@ -218,17 +548,37 @@ struct DashboardController: RouteCollection {
             windowStart: dayString(model.windowStart),
             windowEnd: dayString(model.windowEnd),
             terminationReason: raw.terminationReason ?? "",
+            terminationCategory: model.terminationCategory ?? "",
+            platform: model.platform ?? "",
+            isTestFlightApp: model.isTestFlightApp ?? false,
+            lowPowerModeEnabled: model.lowPowerModeEnabled ?? false,
             virtualMemoryRegionInfo: raw.virtualMemoryRegionInfo ?? "",
-            threads: CallStackFormatter.threads(from: model.callStackTreeValue).map { thread in
+            threads: CallStackFormatter.threads(
+                from: model.callStackTree,
+                symbolicate: symbolicator.symbol(binaryUUID:offset:)
+            ).map { thread in
                 ThreadContext(
                     title: thread.title,
                     attributed: thread.attributed,
                     frames: thread.frames.map {
-                        FrameContext(indent: min($0.depth, 40) * 12, text: $0.text, binaryUUID: $0.binaryUUID)
+                        FrameContext(
+                            indent: min($0.depth, 40) * 12,
+                            text: $0.text,
+                            binaryUUID: $0.binaryUUID,
+                            symbol: $0.symbol
+                        )
                     }
                 )
             },
-            rawJSON: rawJSON
+            breadcrumbs: (model.breadcrumbs ?? []).map {
+                BreadcrumbContext(
+                    offset: String(format: "%.1f", $0.sessionOffsetSeconds),
+                    message: $0.message
+                )
+            },
+            rawJSON: rawJSON,
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
         )
         return try await req.view.render("crash-detail", context)
     }
@@ -237,23 +587,53 @@ struct DashboardController: RouteCollection {
 
     struct GroupListContext: Codable {
         let groups: [GroupRow]
+        let page: Int
+        let hasNext: Bool
+        let hasPrevious: Bool
+        let selectedState: String
+        let filterQuery: String
+        let email: String
+        let csrfToken: String
     }
 
     @Sendable
     func groups(_ req: Request) async throws -> View {
-        let summaries = try await StatsQueries.groups(on: req.db)
-        return try await req.view.render(
-            "groups", GroupListContext(groups: try await groupRows(summaries, on: req.db))
+        let page = pageNumber(req)
+        let state = (try? req.query.get(String.self, at: "state")) ?? ""
+        let filter = StatsQueries.GroupStateFilter(rawValue: state) ?? .defaultView
+        let summaries = try await StatsQueries.groups(
+            on: req.db, limit: Self.pageSize + 1, offset: (page - 1) * Self.pageSize,
+            filter: filter
         )
+        let context = GroupListContext(
+            groups: try await groupRows(Array(summaries.prefix(Self.pageSize)), on: req.db),
+            page: page,
+            hasNext: summaries.count > Self.pageSize,
+            hasPrevious: page > 1,
+            selectedState: filter.rawValue,
+            filterQuery: filter == .defaultView ? "" : "&state=\(urlEncoded(filter.rawValue))",
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+        return try await req.view.render("groups", context)
     }
 
     struct GroupDetailContext: Codable {
         let title: String
         let signature: String
         let count: Int
+        let state: String
+        let notes: String
+        let resolvedInVersion: String
+        let latestVersion: String
         let versionChart: String
         let osChart: String
         let crashes: [CrashRow]
+        let page: Int
+        let hasNext: Bool
+        let hasPrevious: Bool
+        let email: String
+        let csrfToken: String
     }
 
     @Sendable
@@ -261,17 +641,24 @@ struct DashboardController: RouteCollection {
         guard let signature = req.parameters.get("signature") else {
             throw Abort(.notFound)
         }
-        let members = try await CrashReportModel.query(on: req.db)
-            .filter(\.$signature == signature)
-            .sort(\.$receivedOn, .descending)
-            .range(0..<Self.pageSize)
-            .all()
-        guard let sample = members.first else {
-            throw Abort(.notFound)
-        }
+        let page = pageNumber(req)
         let count = try await CrashReportModel.query(on: req.db)
             .filter(\.$signature == signature)
             .count()
+        guard count > 0 else {
+            throw Abort(.notFound)
+        }
+        let members = try await CrashReportModel.query(on: req.db)
+            .filter(\.$signature == signature)
+            .sort(\.$receivedOn, .descending)
+            .sort(\.$id)
+            .range(((page - 1) * Self.pageSize)..<(page * Self.pageSize + 1))
+            .all()
+        // A stable title across pages: the most recent occurrence in the group.
+        let sample = try await CrashReportModel.query(on: req.db)
+            .filter(\.$signature == signature)
+            .sort(\.$receivedOn, .descending)
+            .first()
 
         let byVersion = try await StatsQueries.countsByColumn(
             on: req.db, column: "app_version", signature: signature
@@ -279,16 +666,305 @@ struct DashboardController: RouteCollection {
         let byOS = try await StatsQueries.countsByColumn(
             on: req.db, column: "os_version", signature: signature
         )
+        let groupState = try await StatsQueries.groupState(on: req.db, signature: signature)
 
         let context = GroupDetailContext(
-            title: summary(for: sample),
+            title: sample.map(summary(for:)) ?? signature,
             signature: signature,
             count: count,
+            state: groupState?.state ?? "open",
+            notes: groupState?.notes ?? "",
+            resolvedInVersion: groupState?.resolvedInAppVersion ?? "",
+            latestVersion: sample?.appVersion ?? "",
             versionChart: SVGChart.rows(byVersion.map { .init(label: $0.label, count: $0.count) }),
             osChart: SVGChart.rows(byOS.map { .init(label: $0.label, count: $0.count) }),
-            crashes: members.map(crashRow)
+            crashes: members.prefix(Self.pageSize).map(crashRow),
+            page: page,
+            hasNext: members.count > Self.pageSize,
+            hasPrevious: page > 1,
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
         )
         return try await req.view.render("group-detail", context)
+    }
+
+    /// Triage a group: resolve (optionally "in version X"), ignore, or reopen.
+    /// The dashboard is not app-scoped while group_states is, so resolve and
+    /// ignore write one row per app that has reports with this signature.
+    @Sendable
+    func groupTriage(_ req: Request) async throws -> Response {
+        guard let signature = req.parameters.get("signature") else {
+            throw Abort(.notFound)
+        }
+        let count = try await CrashReportModel.query(on: req.db)
+            .filter(\.$signature == signature)
+            .count()
+        guard count > 0 else {
+            throw Abort(.notFound)
+        }
+
+        struct Form: Content {
+            let csrfToken: String?
+            let action: String
+            let version: String?
+            let notes: String?
+        }
+        let form = try req.content.decode(Form.self)
+        guard req.isValidCSRF(form.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+
+        guard let sql = req.db as? SQLDatabase else {
+            throw Abort(.internalServerError)
+        }
+        struct AppIDRow: Codable {
+            let appID: UUID
+
+            enum CodingKeys: String, CodingKey {
+                case appID = "app_id"
+            }
+        }
+        let appIDs = try await sql.raw(
+            """
+            SELECT DISTINCT app_id FROM crash_reports WHERE signature = \(bind: signature)
+            """
+        ).all(decoding: AppIDRow.self).map(\.appID)
+
+        func trimmedOrNil(_ value: String?) -> String? {
+            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        switch form.action {
+        case "resolve", "ignore":
+            let state: GroupState = form.action == "resolve" ? .resolved : .ignored
+            // "Resolved in" only makes sense for resolve; ignore clears it.
+            let version = state == .resolved ? trimmedOrNil(form.version) : nil
+            let notes = trimmedOrNil(form.notes)
+            // nil → SQL NULL, matching IngestController's raw-insert idiom.
+            let versionExpr: any SQLExpression = version.map { SQLBind($0) } ?? SQLLiteral.null
+            let notesExpr: any SQLExpression = notes.map { SQLBind($0) } ?? SQLLiteral.null
+            for appID in appIDs {
+                try await sql.raw(
+                    """
+                    INSERT INTO group_states
+                        (id, app_id, signature, state, resolved_in_app_version, notes, updated_on)
+                    VALUES (\(bind: UUID()), \(bind: appID), \(bind: signature),
+                            \(bind: state.rawValue), \(versionExpr), \(notesExpr), CURRENT_DATE)
+                    ON CONFLICT (app_id, signature) DO UPDATE SET
+                        state = EXCLUDED.state,
+                        resolved_in_app_version = EXCLUDED.resolved_in_app_version,
+                        notes = EXCLUDED.notes,
+                        updated_on = EXCLUDED.updated_on
+                    """
+                ).run()
+            }
+        case "reopen":
+            // Absence of a row = open.
+            try await sql.raw(
+                "DELETE FROM group_states WHERE signature = \(bind: signature)"
+            ).run()
+        default:
+            throw Abort(.badRequest)
+        }
+
+        return req.redirect(to: "/dashboard/groups/\(signature)")
+    }
+
+    // MARK: - Versions
+
+    struct VersionRow: Codable {
+        let appVersion: String
+        let buildNumber: String
+        let crashes: Int
+        let hangs: Int
+        let groups: Int
+        let newGroups: Int
+        let firstSeen: String
+        let lastSeen: String
+        let crashesLink: String
+        // Crash-free rate would go here, but it requires session/launch counts
+        // from the client — a deliberate privacy decision the roadmap defers to
+        // the owner. Do not add a launch ping without that decision.
+    }
+
+    struct VersionListContext: Codable {
+        let appName: String
+        let appID: String
+        let versions: [VersionRow]
+        let versionChart: String
+        let page: Int
+        let hasNext: Bool
+        let hasPrevious: Bool
+        let email: String
+        let csrfToken: String
+    }
+
+    @Sendable
+    func appVersions(_ req: Request) async throws -> View {
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let app = try await AppModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+        let page = pageNumber(req)
+        let summaries = try await StatsQueries.versionStats(
+            on: req.db, appID: id, limit: Self.pageSize + 1, offset: (page - 1) * Self.pageSize
+        )
+        let newGroupsByVersion = Dictionary(
+            uniqueKeysWithValues: try await StatsQueries.newGroupCounts(on: req.db, appID: id)
+                .map { ("\($0.appVersion)\u{0}\($0.buildNumber)", $0.newGroups) }
+        )
+        let pageSummaries = summaries.prefix(Self.pageSize)
+        let rows = pageSummaries.map { summary in
+            VersionRow(
+                appVersion: summary.appVersion,
+                buildNumber: summary.buildNumber,
+                crashes: summary.crashes,
+                hangs: summary.hangs,
+                groups: summary.groups,
+                newGroups: newGroupsByVersion["\(summary.appVersion)\u{0}\(summary.buildNumber)"] ?? 0,
+                firstSeen: dayString(summary.firstSeen),
+                lastSeen: dayString(summary.lastSeen),
+                crashesLink: "/dashboard/crashes?version=\(urlEncoded(summary.appVersion))"
+            )
+        }
+        let context = VersionListContext(
+            appName: app.name,
+            appID: id.uuidString,
+            versions: rows,
+            versionChart: SVGChart.rows(pageSummaries.prefix(12).map {
+                .init(label: "\($0.appVersion) (\($0.buildNumber))", count: $0.crashes + $0.hangs)
+            }),
+            page: page,
+            hasNext: summaries.count > Self.pageSize,
+            hasPrevious: page > 1,
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+        return try await req.view.render("versions", context)
+    }
+
+    // MARK: - Metrics (roadmap #2)
+
+    struct TerminationRow: Codable {
+        let label: String
+        let count: Int
+    }
+
+    struct MetricsContext: Codable {
+        let appName: String
+        let appID: String
+        // Headline crash-free session rate from foreground termination counts
+        // (normal vs abnormal); empty string when there is no denominator yet.
+        let crashFreeRate: String
+        let oomCount: Int
+        let hangChart: String
+        let resumeChart: String
+        let firstDrawChart: String
+        let optimizedFirstDrawChart: String
+        let extendedLaunchChart: String
+        let foregroundChart: String
+        let backgroundChart: String
+        let foregroundRows: [TerminationRow]
+        let backgroundRows: [TerminationRow]
+        let versions: [String]
+        let selectedVersion: String
+        let email: String
+        let csrfToken: String
+    }
+
+    @Sendable
+    func appMetrics(_ req: Request) async throws -> View {
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let app = try await AppModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+        let version = (try? req.query.get(String.self, at: "version")) ?? ""
+        let filterVersion = version.isEmpty ? nil : version
+
+        let sums = try await MetricsQueries.terminationSums(
+            on: req.db, appID: id, version: filterVersion
+        )
+        let histograms = try await MetricsQueries.mergedHistograms(
+            on: req.db, appID: id, version: filterVersion
+        )
+        let versions = try await MetricsQueries.versions(on: req.db, appID: id)
+
+        let foregroundRows = [
+            TerminationRow(label: "normal", count: sums.foreground.normalTerminationCount),
+            TerminationRow(label: "memory limit (OOM)", count: sums.foreground.memoryLimitTerminationCount),
+            TerminationRow(label: "bad access", count: sums.foreground.badAccessTerminationCount),
+            TerminationRow(label: "abnormal", count: sums.foreground.abnormalTerminationCount),
+            TerminationRow(label: "illegal instruction", count: sums.foreground.illegalInstructionTerminationCount),
+            TerminationRow(label: "watchdog", count: sums.foreground.watchdogTerminationCount),
+        ]
+        let backgroundRows = [
+            TerminationRow(label: "normal", count: sums.background.normalTerminationCount),
+            TerminationRow(label: "memory limit (OOM)", count: sums.background.memoryLimitTerminationCount),
+            TerminationRow(label: "high CPU", count: sums.background.highCPUTerminationCount),
+            TerminationRow(label: "system pressure", count: sums.background.systemPressureTerminationCount),
+            TerminationRow(label: "bad access", count: sums.background.badAccessTerminationCount),
+            TerminationRow(label: "abnormal", count: sums.background.abnormalTerminationCount),
+            TerminationRow(label: "illegal instruction", count: sums.background.illegalInstructionTerminationCount),
+            TerminationRow(label: "watchdog", count: sums.background.watchdogTerminationCount),
+            TerminationRow(label: "file lock", count: sums.background.fileLockTerminationCount),
+            TerminationRow(label: "task timeout", count: sums.background.taskTimeoutTerminationCount),
+        ]
+        let anyTerminations = foregroundRows.contains { $0.count > 0 }
+            || backgroundRows.contains { $0.count > 0 }
+
+        let context = MetricsContext(
+            appName: app.name,
+            appID: id.uuidString,
+            crashFreeRate: sums.crashFreeRate.map { String(format: "%.2f%%", $0 * 100) } ?? "",
+            oomCount: sums.foreground.memoryLimitTerminationCount
+                + sums.background.memoryLimitTerminationCount,
+            hangChart: histogramChart(histograms.hangTime),
+            resumeChart: histogramChart(histograms.applicationResumeTime),
+            firstDrawChart: histogramChart(histograms.timeToFirstDraw),
+            optimizedFirstDrawChart: histogramChart(histograms.optimizedTimeToFirstDraw),
+            extendedLaunchChart: histogramChart(histograms.extendedLaunch),
+            foregroundChart: anyTerminations
+                ? SVGChart.rows(foregroundRows.map { .init(label: $0.label, count: $0.count) })
+                : #"<p class="empty">No data yet</p>"#,
+            backgroundChart: anyTerminations
+                ? SVGChart.rows(backgroundRows.map { .init(label: $0.label, count: $0.count) })
+                : #"<p class="empty">No data yet</p>"#,
+            foregroundRows: foregroundRows,
+            backgroundRows: backgroundRows,
+            versions: versions,
+            selectedVersion: version,
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+        return try await req.view.render("metrics", context)
+    }
+
+    /// Bucket-per-bar SVG histogram; labels are the bucket bounds in seconds.
+    private func histogramChart(_ histogram: HistogramPayload?) -> String {
+        SVGChart.columns((histogram?.buckets ?? []).map { bucket in
+            .init(label: "\(seconds(bucket.lower))–\(seconds(bucket.upper)) s", count: bucket.count)
+        })
+    }
+
+    private func seconds(_ value: Double) -> String {
+        String(format: "%g", value)
+    }
+
+    /// Nav target for the app-agnostic "Versions" link: with exactly one
+    /// registered app go straight to its versions page, otherwise send the
+    /// user to the apps list to pick one.
+    @Sendable
+    func versionsRedirect(_ req: Request) async throws -> Response {
+        let apps = try await AppModel.query(on: req.db).all()
+        if apps.count == 1, let id = apps[0].id {
+            return req.redirect(to: "/dashboard/apps/\(id.uuidString)/versions")
+        }
+        return req.redirect(to: "/dashboard/apps")
     }
 
     // MARK: - Apps
@@ -299,31 +975,117 @@ struct DashboardController: RouteCollection {
         let bundleID: String
         let reportCount: Int
         let createdOn: String
+        let symbolMaps: [SymbolMapRow]
+    }
+
+    struct SymbolMapRow: Codable {
+        let version: String
+        let binaries: Int
+        let uploadedOn: String
     }
 
     struct AppListContext: Codable {
         let apps: [AppRow]
+        // Create-app form state: the validation error (empty when the page is
+        // not a failed-submit re-render) and the submitted values, preserved.
+        let formError: String
+        let formName: String
+        let formBundleID: String
+        let email: String
+        let csrfToken: String
     }
 
     @Sendable
     func apps(_ req: Request) async throws -> View {
+        try await req.view.render("apps", appListContext(req))
+    }
+
+    private func appListContext(
+        _ req: Request, formError: String = "", formName: String = "", formBundleID: String = ""
+    ) async throws -> AppListContext {
         let models = try await AppModel.query(on: req.db).sort(\.$name).all()
-        var rows: [AppRow] = []
-        for model in models {
-            let count = try await CrashReportModel.query(on: req.db)
-                .filter(\.$app.$id == model.id!)
-                .count()
-            rows.append(
-                AppRow(
-                    id: model.id?.uuidString ?? "",
-                    name: model.name,
-                    bundleID: model.bundleID,
-                    reportCount: count,
-                    createdOn: dayString(model.createdOn)
-                )
+        let countsByApp = try await StatsQueries.countsByApp(on: req.db)
+        let symbolMapsByApp = Dictionary(
+            grouping: try await StatsQueries.symbolMapSummaries(on: req.db), by: \.appID
+        )
+        let rows = models.map { model in
+            AppRow(
+                id: model.id?.uuidString ?? "",
+                name: model.name,
+                bundleID: model.bundleID,
+                reportCount: model.id.flatMap { countsByApp[$0] } ?? 0,
+                createdOn: dayString(model.createdOn),
+                symbolMaps: (model.id.flatMap { symbolMapsByApp[$0] } ?? []).map {
+                    SymbolMapRow(
+                        version: "\($0.appVersion) (\($0.buildNumber))",
+                        binaries: $0.binaries,
+                        uploadedOn: dayString($0.uploadedOn)
+                    )
+                }
             )
         }
-        return try await req.view.render("apps", AppListContext(apps: rows))
+        return AppListContext(
+            apps: rows,
+            formError: formError,
+            formName: formName,
+            formBundleID: formBundleID,
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+    }
+
+    /// Registers an app from the dashboard form (roadmap #10). Validation
+    /// failures re-render the apps page with a friendly error and the
+    /// submitted values preserved; success redirects back to the list, where
+    /// the new app's DebrisConfig.plist download link appears.
+    @Sendable
+    func createApp(_ req: Request) async throws -> Response {
+        struct Form: Content {
+            let csrfToken: String?
+            let name: String?
+            let bundleID: String?
+        }
+        let form = try req.content.decode(Form.self)
+        guard req.isValidCSRF(form.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        do {
+            _ = try await AppRegistration.register(
+                name: form.name ?? "", bundleID: form.bundleID ?? "", on: req.db
+            )
+        } catch let error as AppRegistrationError {
+            let context = try await appListContext(
+                req, formError: error.message,
+                formName: form.name ?? "", formBundleID: form.bundleID ?? ""
+            )
+            let view = try await req.view.render("apps", context)
+            let response = Response(status: .badRequest, body: .init(buffer: view.data))
+            response.headers.contentType = .html
+            return response
+        }
+        return req.redirect(to: "/dashboard/apps")
+    }
+
+    /// Rotates an app's ingest API key (single click, no confirmation — the
+    /// form carries the warning). The old key stops working immediately;
+    /// the plist download serves the new one.
+    @Sendable
+    func rotateKey(_ req: Request) async throws -> Response {
+        struct Form: Content {
+            let csrfToken: String?
+        }
+        let form = try? req.content.decode(Form.self)
+        guard req.isValidCSRF(form?.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let app = try await AppModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+        try await AppRegistration.rotateKey(for: app, on: req.db)
+        return req.redirect(to: "/dashboard/apps")
     }
 
     /// DebrisConfig.plist download: everything the
@@ -351,7 +1113,15 @@ struct DashboardController: RouteCollection {
             <array>
                 <string>crashes</string>
                 <string>hangs</string>
+                <string>memory_exceptions</string>
+                <string>metrics</string>
             </array>
+            <!-- Optional: minimum seconds between upload drains (default 3600;
+                 0 uploads at every opportunity).
+            <key>upload_interval</key>
+            <integer>3600</integer>
+            -->
+
         </dict>
         </plist>
         """
@@ -367,23 +1137,33 @@ struct DashboardController: RouteCollection {
     // MARK: - Helpers
 
     private func groupRows(_ summaries: [StatsQueries.GroupSummary], on db: Database) async throws -> [GroupRow] {
-        var rows: [GroupRow] = []
-        for summary in summaries {
-            let sample = try await CrashReportModel.find(summary.sampleID, on: db)
-            rows.append(
-                GroupRow(
-                    signature: summary.signature,
-                    shortSignature: String(summary.signature.prefix(12)),
-                    kind: summary.kind,
-                    count: summary.count,
-                    versions: summary.versions,
-                    firstSeen: dayString(summary.firstSeen),
-                    lastSeen: dayString(summary.lastSeen),
-                    title: sample.map(summary(for:)) ?? summary.signature
-                )
+        let sampleIDs = summaries.map(\.sampleID)
+        let samples = sampleIDs.isEmpty
+            ? []
+            : try await CrashReportModel.query(on: db).filter(\.$id ~~ sampleIDs).all()
+        let samplesByID = Dictionary(
+            uniqueKeysWithValues: samples.compactMap { model in model.id.map { ($0, model) } }
+        )
+        return summaries.map { summary in
+            let sample = samplesByID[summary.sampleID]
+            return GroupRow(
+                signature: summary.signature,
+                shortSignature: String(summary.signature.prefix(12)),
+                kind: summary.kind,
+                count: summary.count,
+                versions: summary.versions,
+                firstSeen: dayString(summary.firstSeen),
+                lastSeen: dayString(summary.lastSeen),
+                title: sample.map(self.summary(for:)) ?? summary.signature,
+                state: summary.state
             )
         }
-        return rows
+    }
+
+    /// Percent-encodes a query-parameter value so it can't inject `&`/`=`.
+    private func urlEncoded(_ value: String) -> String {
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+?/#"))
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 
     private func summary(for model: CrashReportModel) -> String {
@@ -408,16 +1188,19 @@ struct DashboardController: RouteCollection {
             let duration = model.diagnosticRaw.launchDurationSeconds
                 .map { String(format: "%.1fs", $0) } ?? "?"
             return "Slow launch (\(duration))"
+        case DiagnosticKind.memoryException.rawValue:
+            return "Memory exception (OOM) in \(topFrame(model) ?? "unknown frame")"
         default:
             return model.kind
         }
     }
 
     private func topFrame(_ model: CrashReportModel) -> String? {
+        let tree = model.callStackTree
         guard
-            let tree = CallStackTree(jsonValue: model.callStackTreeValue),
-            let frame = tree.attributedCallStack?.flattenedFrames.first,
-            let name = frame.binaryName
+            let frame = tree.attributedThread?.flattenedFrames.first,
+            let uuid = frame.binaryUUID,
+            let name = tree.binaryInfo[uuid]?.name
         else { return nil }
         return name
     }
@@ -468,16 +1251,4 @@ struct DashboardController: RouteCollection {
             )
         }
     }
-}
-
-/// Constant-time string comparison for the dashboard password.
-func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
-    let lhsBytes = Array(lhs.utf8)
-    let rhsBytes = Array(rhs.utf8)
-    guard lhsBytes.count == rhsBytes.count else { return false }
-    var difference: UInt8 = 0
-    for (l, r) in zip(lhsBytes, rhsBytes) {
-        difference |= l ^ r
-    }
-    return difference == 0
 }

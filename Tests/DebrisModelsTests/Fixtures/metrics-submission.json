@@ -3,6 +3,7 @@
   "reports": [
     {
       "reportID": "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9",
+      "installToken": "BB22CC33-DD44-4E55-9F66-001122334455",
       "windowStart": "2025-07-08T00:00:00.000Z",
       "windowEnd": "2025-07-09T00:00:00.000Z",
       "appBundleID": "com.example.demo",

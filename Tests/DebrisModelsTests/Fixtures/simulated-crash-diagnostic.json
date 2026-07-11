@@ -3,6 +3,7 @@
   "reports": [
     {
       "reportID": "6F1A2B3C-4D5E-4F60-8172-93A4B5C6D7E8",
+      "installToken": "AA11BB22-CC33-4D44-8E55-FF6677889900",
       "appBundleID": "com.example.demo",
       "appVersion": "1.2.0",
       "buildNumber": "42",

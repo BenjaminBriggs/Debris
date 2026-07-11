@@ -21,14 +21,18 @@ final class DiagnosticReportConsumer: Sendable {
         configuration: DebrisConfiguration,
         store: PendingStore<CrashReport>,
         coordinator: UploadCoordinator,
-        breadcrumbs: BreadcrumbStore
+        breadcrumbs: BreadcrumbStore,
+        installToken: InstallTokenStore
     ) {
         task = Task {
             // Reports generally arrive on the launch after the incident, so
             // the trail that led up to a crash is the previous session's log.
             for await diagnosticReport in manager.diagnosticReports {
-                guard let report = DiagnosticMapper.report(
+                guard var report = DiagnosticMapper.report(
                     from: diagnosticReport, collects: configuration.collects) else { continue }
+                // Stamped at queue time, so a report delivered after a
+                // rotation keeps the epoch it belongs to.
+                report.installToken = await installToken.current()
                 let trail = await breadcrumbs.previousSessionBreadcrumbs()
                 for annotated in DiagnosticMapper.attach(trail, to: [report]) {
                     try? await store.save(annotated)

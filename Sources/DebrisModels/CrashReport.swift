@@ -17,14 +17,20 @@ public struct CrashReportSubmission: Codable, Sendable, Equatable {
 
 /// One MetricKit diagnostic payload, mapped to the wire.
 ///
-/// Privacy: there is deliberately no device or install identifier. `reportID`
-/// is random per report, so reports from the same device cannot be correlated.
-/// Never on the wire (enforced by the types simply not having fields):
-/// `regionFormat`, `pid`, `signpostData`, `states`, ObjC exception message
-/// strings, and no wall-clock time beyond MetricKit's day-coarse `timeRange`.
+/// Privacy: the only identifier is `installToken` — random, app-scoped, and
+/// rotated by the SDK every 30 days, so reports more than an epoch apart are
+/// unlinkable no matter what the server stores, and nothing ties a token to
+/// a person. `reportID` is random per report. Never on the wire (enforced by
+/// the types simply not having fields): `regionFormat`, `pid`,
+/// `signpostData`, `states`, ObjC exception message strings, and no
+/// wall-clock time beyond MetricKit's day-coarse `timeRange`.
 public struct CrashReport: Codable, Sendable, Equatable {
     /// Client-generated; the server's idempotency key.
     public var reportID: UUID
+    /// The 30-day rotating install token (see `InstallTokenStore` in the
+    /// Debris product), for distinct-device counts ("users affected").
+    /// Optional on the wire; absent from older clients.
+    public var installToken: UUID?
     public var appBundleID: String
     public var appVersion: String
     public var buildNumber: String
@@ -45,6 +51,7 @@ public struct CrashReport: Codable, Sendable, Equatable {
 
     public init(
         reportID: UUID = UUID(),
+        installToken: UUID? = nil,
         appBundleID: String,
         appVersion: String,
         buildNumber: String,
@@ -59,6 +66,7 @@ public struct CrashReport: Codable, Sendable, Equatable {
         diagnostics: [Diagnostic]
     ) {
         self.reportID = reportID
+        self.installToken = installToken
         self.appBundleID = appBundleID
         self.appVersion = appVersion
         self.buildNumber = buildNumber

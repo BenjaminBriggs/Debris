@@ -1,72 +1,76 @@
 #extend("layout"):
 #export("title"):#(summary)#endexport
+#export("mainClass"):narrow#endexport
 #export("body"):
-<h1>#(summary)</h1>
-<p class="badge">#(kind)</p>
+<div class="crumbs"><a href="/dashboard/crashes">Crashes</a><span class="sep">/</span>detail</div>
+<div class="page-head">
+    <div class="name-row">
+        <h1>#(summary)</h1>
+        <span class="badge kind-#(kind)">#(kind)</span>
+    </div>
+</div>
 
-<section class="card">
-    <h2>Details</h2>
-    <table class="detail">
-        <tr><th>App version</th><td>#(appVersion) (#(buildNumber))#if(isTestFlightApp): <span class="badge">TestFlight</span>#endif</td></tr>
+<div class="grid-2">
+    <div class="card">
+        <h2>Details</h2>
+        <div class="kv-row"><span class="k">App version</span><span class="v">#(appVersion) (#(buildNumber))#if(isTestFlightApp): <span class="badge chan-tf">TestFlight</span>#endif</span></div>
         #if(platform != ""):
-        <tr><th>OS</th><td>#(platform) #(osVersion)</td></tr>
+        <div class="kv-row"><span class="k">OS</span><span class="v">#(platform) #(osVersion)</span></div>
         #else:
-        <tr><th>OS</th><td>#(osVersion)</td></tr>
+        <div class="kv-row"><span class="k">OS</span><span class="v">#(osVersion)</span></div>
         #endif
-        <tr><th>Device</th><td>#(deviceModel)</td></tr>
-        <tr><th>Received</th><td>#(receivedOn)</td></tr>
-        <tr><th>Window</th><td>#(windowStart) &ndash; #(windowEnd)</td></tr>
+        <div class="kv-row"><span class="k">Device</span><span class="v">#(deviceModel)</span></div>
+        <div class="kv-row"><span class="k">Received</span><span class="v">#(receivedOn)</span></div>
+        <div class="kv-row"><span class="k">Window</span><span class="v">#(windowStart) &ndash; #(windowEnd)</span></div>
         #if(terminationReason != ""):
-        <tr><th>Termination</th><td>#(terminationReason)</td></tr>
+        <div class="kv-row"><span class="k">Termination</span><span class="v mono">#(terminationReason)</span></div>
         #endif
         #if(terminationCategory != ""):
-        <tr><th>Category</th><td>#(terminationCategory)</td></tr>
+        <div class="kv-row"><span class="k">Category</span><span class="v">#(terminationCategory)</span></div>
         #endif
         #if(lowPowerModeEnabled):
-        <tr><th>Low Power Mode</th><td>Enabled</td></tr>
+        <div class="kv-row"><span class="k">Low Power Mode</span><span class="v">Enabled</span></div>
         #endif
         #if(virtualMemoryRegionInfo != ""):
-        <tr><th>VM region</th><td>#(virtualMemoryRegionInfo)</td></tr>
+        <div class="kv-row"><span class="k">VM region</span><span class="v mono">#(virtualMemoryRegionInfo)</span></div>
         #endif
         #if(signature != ""):
-        <tr><th>Group</th><td><a href="/dashboard/groups/#(signature)">#(signature)</a></td></tr>
+        <div class="kv-row"><span class="k">Group</span><span class="v"><a href="/dashboard/groups/#(signature)" class="mono">#(signature)</a></span></div>
         #endif
-    </table>
-</section>
+    </div>
 
-#if(count(breadcrumbs) > 0):
-<section class="card">
-    <h2>Breadcrumbs</h2>
-    <ol class="breadcrumbs">
-        #for(crumb in breadcrumbs):
-        <li><code>+#(crumb.offset)s</code> #(crumb.message)</li>
-        #endfor
-    </ol>
-</section>
-#endif
+    #if(count(breadcrumbs) > 0):
+    <div class="card">
+        <div class="card-head"><h2>Breadcrumbs</h2><span class="card-note">oldest first</span></div>
+        <ol class="breadcrumbs">
+            #for(crumb in breadcrumbs):
+            <li><span class="off">+#(crumb.offset)s</span><span>#(crumb.message)</span></li>
+            #endfor
+        </ol>
+    </div>
+    #endif
+</div>
 
-<section class="card">
+<div class="card">
     <h2>Call stacks</h2>
-    <p class="hint">Symbolicated frames show the symbol next to the raw binary + offset.
-    Unsymbolicated frames can be resolved offline with your dSYMs using the binary UUID
-    shown on hover, or by uploading symbol maps with <code>debris-symbols</code>.</p>
+    <p class="hint">Symbolicated frames show the resolved symbol next to the raw <span class="mono">binary + offset</span>. Upload symbol maps with <span class="mono">debris-symbols</span> to resolve the rest.</p>
     #for(thread in threads):
-    <details #if(thread.attributed):open class="attributed"#endif>
-        <summary>#(thread.title)</summary>
+    <details class="thread #if(thread.attributed):attributed#endif" #if(thread.attributed):open#endif>
+        <summary>#(thread.title)#if(thread.attributed): <span class="badge pill-latest">attributed</span>#endif</summary>
         <ol class="stack">
             #for(frame in thread.frames):
-            <li style="padding-left: #(frame.indent)px" title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""): <span class="symbol">#(frame.symbol)</span>#endif</li>
+            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#else:<span class="none">—</span>#endif</li>
             #endfor
         </ol>
     </details>
     #endfor
-</section>
+</div>
 
-<section class="card">
-    <details>
+<div class="card">
+    <details class="raw-json">
         <summary>Raw diagnostic JSON</summary>
         <pre class="raw">#(rawJSON)</pre>
     </details>
-</section>
+</div>
 #endexport
 #endextend

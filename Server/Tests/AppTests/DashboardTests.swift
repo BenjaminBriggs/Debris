@@ -440,12 +440,13 @@ final class DashboardTests: XCTestCase {
 
     // MARK: - App registration (roadmap #10) and key hashing (roadmap #13)
 
-    /// The `dbr_` key from a show-once page's `API key: <code>…</code>` line.
+    /// The `dbr_` key shown once on the key page (only the visible key value
+    /// contains the literal prefix; the plist download is base64-encoded).
     func shownKey(in html: String) -> String {
         guard let range = html.range(
-            of: "API key: <code>dbr_[A-Za-z0-9_-]+</code>", options: .regularExpression
+            of: "dbr_[A-Za-z0-9_-]+", options: .regularExpression
         ) else { return "" }
-        return String(html[range].dropFirst("API key: <code>".count).dropLast("</code>".count))
+        return String(html[range])
     }
 
     /// GETs the apps page and returns the CSRF token embedded in its forms.
@@ -851,7 +852,7 @@ final class DashboardTests: XCTestCase {
             let html = res.body.string
             // Version (build), binary count, and day-coarse upload date.
             XCTAssertTrue(html.contains("1.2.0 (42)"))
-            XCTAssertTrue(html.contains("<td>2</td>"))
+            XCTAssertTrue(html.contains("<td class=\"num\">2</td>"))
             XCTAssertTrue(html.contains(today))
             XCTAssertFalse(html.contains("No symbol maps uploaded"))
         })
@@ -1059,6 +1060,39 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(releaseRow.contains(
                 "/dashboard/apps/\(alpha.id!.uuidString)/versions"
             ))
+        })
+    }
+
+    func testSingleAppOverviewRendersHeroDonutsAndTopGroups() async throws {
+        let alpha = AppModel(name: "Alpha", bundleID: "com.example.alpha")
+        try await alpha.create(on: app.db)
+
+        // Production sessions 96/4 → 96.00% crash-free for the hero.
+        try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
+            appBundleID: "com.example.alpha",
+            metrics: TestFixtures.metricsPayload(fgNormal: 96, fgMemoryLimit: 2, fgAbnormal: 4)
+        ))
+        try await seedFixtureCrash(apiKey: alpha.apiKey) { submission in
+            submission.reports[0].appBundleID = "com.example.alpha"
+        }
+
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard?app=\(alpha.id!.uuidString)", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            // The single-app template renders (not the fleet template).
+            XCTAssertTrue(html.contains("Single-app overview"))
+            XCTAssertTrue(html.contains("Alpha"))
+            // Hero crash-free (production) at display size.
+            XCTAssertTrue(html.contains("96.00%"))
+            // Distribution donuts are emitted (CSP-safe inline SVG, not
+            // conic-gradient) and their titles render.
+            XCTAssertTrue(html.contains("donut-wrap"))
+            XCTAssertTrue(html.contains("By kind"))
+            // The nav selector marks the chosen app.
+            XCTAssertTrue(html.contains("\(alpha.id!.uuidString)\" selected"))
         })
     }
 

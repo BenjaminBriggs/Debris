@@ -1,84 +1,73 @@
 #extend("layout"):
 #export("title"):Apps#endexport
 #export("body"):
-<h1>Apps</h1>
-<p class="hint">Register apps below. Each app&rsquo;s API key and
-<code>DebrisConfig.plist</code> are shown once, at registration or rotation —
-keys are stored hashed and cannot be retrieved later.</p>
+<div class="page-head">
+    <div>
+        <h1>Apps</h1>
+        <div class="sub">Register apps, then bundle each app's DebrisConfig.plist with the build.</div>
+    </div>
+</div>
 
 #if(isAdmin):
-<section class="card">
+<div class="card">
     <h2>Register an app</h2>
     #if(formError != ""):
     <p class="error">#(formError)</p>
     #endif
-    <form method="post" action="/dashboard/apps" class="create-app">
+    <form method="post" action="/dashboard/apps" class="inline-form">
         <input type="hidden" name="csrfToken" value="#(csrfToken)">
-        <label>Name
-            <input type="text" name="name" value="#(formName)">
-        </label>
-        <label>Bundle ID
-            <input type="text" name="bundleID" value="#(formBundleID)">
-        </label>
-        <button type="submit">Register</button>
+        <div class="grow field">Name
+            <input type="text" name="name" value="#(formName)" placeholder="e.g. Acme">
+        </div>
+        <div class="grow field">Bundle ID
+            <input type="text" name="bundleID" value="#(formBundleID)" placeholder="io.acme.app">
+        </div>
+        <button type="submit" class="btn-primary">Register</button>
     </form>
-    <p class="hint">Scripted setups can use the CLI instead:
-    <code>swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</code>.</p>
-</section>
+    <p class="footnote">The API key and plist are shown once, at registration or rotation — keys are stored hashed and cannot be retrieved later. Scripted setups can use the CLI: <span class="mono">swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</span></p>
+</div>
 #endif
 
-<section class="card">
-    #if(count(apps) == 0):
-    <p class="empty">No apps registered yet.</p>
-    #else:
-    <table>
-        <thead>
-            <tr><th>Name</th><th>Bundle ID</th><th>Diagnostics</th><th>Versions</th><th>Metrics</th><th>Registered</th><th>Key</th></tr>
-        </thead>
-        <tbody>
-            #for(app in apps):
-            <tr>
-                <td>#(app.name)</td>
-                <td><code>#(app.bundleID)</code></td>
-                <td>#(app.reportCount)</td>
-                <td><a href="/dashboard/apps/#(app.id)/versions">Versions</a></td>
-                <td><a href="/dashboard/apps/#(app.id)/metrics">Metrics</a></td>
-                <td>#(app.createdOn)</td>
-                <td>
-                    #if(isAdmin):
-                    <form method="post" action="/dashboard/apps/#(app.id)/rotate-key" class="rotate-key">
-                        <input type="hidden" name="csrfToken" value="#(csrfToken)">
-                        <button type="submit">Rotate key</button>
-                        <span class="error">Rotating takes effect immediately: the old key
-                        stops working and builds need the newly issued plist.</span>
-                    </form>
-                    #endif
-                </td>
-            </tr>
-            <tr class="symbol-maps">
-                <td colspan="7">
-                    #if(count(app.symbolMaps) == 0):
-                    <p class="empty">No symbol maps uploaded. Run <code>debris-symbols &lt;dSYMs&gt;
-                    --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt;
-                    --api-key &lt;key&gt;</code> to symbolicate crash detail.</p>
-                    #else:
-                    <table class="symbol-maps">
-                        <thead>
-                            <tr><th>Symbol maps</th><th>Binaries</th><th>Uploaded</th></tr>
-                        </thead>
-                        <tbody>
-                            #for(map in app.symbolMaps):
-                            <tr><td>#(map.version)</td><td>#(map.binaries)</td><td>#(map.uploadedOn)</td></tr>
-                            #endfor
-                        </tbody>
-                    </table>
-                    #endif
-                </td>
-            </tr>
-            #endfor
-        </tbody>
-    </table>
-    #endif
-</section>
+#if(count(apps) == 0):
+<div class="card"><p class="empty">No apps registered yet.</p></div>
+#else:
+#for(app in apps):
+<div class="card flush">
+    <div class="app-head">
+        <div>
+            <div class="name-row">
+                <span class="name">#(app.name)</span>
+                <span class="mono muted">#(app.bundleID)</span>
+            </div>
+            <div class="meta">#(app.reportCount) diagnostics · registered #(app.createdOn) · <a href="/dashboard/apps/#(app.id)/versions">Versions</a> · <a href="/dashboard/apps/#(app.id)/metrics">Metrics</a> · <a href="/dashboard?app=#(app.id)">Overview</a></div>
+        </div>
+        #if(isAdmin):
+        <form method="post" action="/dashboard/apps/#(app.id)/rotate-key" class="rotate-key">
+            <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <button type="submit" class="btn-secondary">Rotate key</button>
+        </form>
+        #endif
+    </div>
+    <div class="app-body">
+        #if(count(app.symbolMaps) == 0):
+        <p class="hint">No symbol maps uploaded. Run <span class="mono">debris-symbols &lt;dSYMs&gt; --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt; --api-key &lt;key&gt;</span> to symbolicate crash detail.</p>
+        #else:
+        <div class="eyebrow">Symbol maps</div>
+        <table class="symbol-maps">
+            <thead><tr><th>Version</th><th class="num">Binaries</th><th>Uploaded</th></tr></thead>
+            <tbody>
+                #for(map in app.symbolMaps):
+                <tr><td class="mono">#(map.version)</td><td class="num">#(map.binaries)</td><td class="mono muted">#(map.uploadedOn)</td></tr>
+                #endfor
+            </tbody>
+        </table>
+        #endif
+    </div>
+</div>
+#endfor
+#endif
+#if(isAdmin):
+<p class="footnote">Rotating a key takes effect immediately: the old key stops working and builds need the newly issued plist.</p>
+#endif
 #endexport
 #endextend

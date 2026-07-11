@@ -1,54 +1,58 @@
 #extend("layout"):
 #export("title"):Crash groups#endexport
 #export("body"):
-<h1>Crash groups</h1>
+<div class="page-head">
+    <div>
+        <h1>Crash groups</h1>
+        <div class="sub">Same signature = same failure</div>
+    </div>
+    <form method="get" action="/dashboard/groups" class="filters">
+        <label>State
+            <select name="state">
+                <option value="">Open + regressed</option>
+                <option value="all" #if(selectedState == "all"):selected#endif>All</option>
+                <option value="open" #if(selectedState == "open"):selected#endif>Open</option>
+                <option value="regressed" #if(selectedState == "regressed"):selected#endif>Regressed</option>
+                <option value="resolved" #if(selectedState == "resolved"):selected#endif>Resolved</option>
+                <option value="ignored" #if(selectedState == "ignored"):selected#endif>Ignored</option>
+            </select>
+        </label>
+        <button type="submit" class="btn-primary">Filter</button>
+    </form>
+</div>
 
-<form method="get" action="/dashboard/groups" class="filters">
-    <label>State
-        <select name="state">
-            <option value="">Open + regressed</option>
-            <option value="all" #if(selectedState == "all"):selected#endif>All</option>
-            <option value="open" #if(selectedState == "open"):selected#endif>Open</option>
-            <option value="regressed" #if(selectedState == "regressed"):selected#endif>Regressed</option>
-            <option value="resolved" #if(selectedState == "resolved"):selected#endif>Resolved</option>
-            <option value="ignored" #if(selectedState == "ignored"):selected#endif>Ignored</option>
-        </select>
-    </label>
-    <button type="submit">Filter</button>
-</form>
-
-<section class="card">
-    #if(count(groups) == 0):
-    <p class="empty">No crash groups yet.</p>
-    #else:
+<div class="card flush">
     <table>
         <thead>
-            <tr><th>Group</th><th>Kind</th><th>State</th><th>Count</th><th>Versions</th><th>First seen</th><th>Last seen</th></tr>
+            <tr><th>Group</th><th>Kind</th><th>State</th><th class="num">Count</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
         </thead>
         <tbody>
+            #if(count(groups) == 0):
+            <tr><td colspan="7"><p class="empty">No crash groups match.</p></td></tr>
+            #else:
             #for(group in groups):
             <tr>
-                <td><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
-                <td><span class="badge">#(group.kind)</span></td>
+                <td class="primary"><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
+                <td><span class="badge kind-#(group.kind)">#(group.kind)</span></td>
                 <td><span class="badge badge-#(group.state)">#(group.state)</span></td>
-                <td>#(group.count)</td>
-                <td>#(group.versions)</td>
-                <td>#(group.firstSeen)</td>
-                <td>#(group.lastSeen)</td>
+                <td class="num">#(group.count)</td>
+                <td class="num">#(group.versions)</td>
+                <td class="num">#(group.firstSeen)</td>
+                <td class="num">#(group.lastSeen)</td>
             </tr>
             #endfor
+            #endif
         </tbody>
     </table>
-    #endif
-    <nav class="pagination">
+    <nav class="pagination in-card">
         #if(hasPrevious):
-        <a href="/dashboard/groups?page=#(page - 1)#(filterQuery)">&larr; Prev</a>
-        #endif
+        <a href="/dashboard/groups?page=#(page - 1)#(filterQuery)">← Prev</a>
+                #endif
         <span>Page #(page)</span>
         #if(hasNext):
-        <a href="/dashboard/groups?page=#(page + 1)#(filterQuery)">Next &rarr;</a>
-        #endif
+        <a href="/dashboard/groups?page=#(page + 1)#(filterQuery)">Next →</a>
+                #endif
     </nav>
-</section>
+</div>
 #endexport
 #endextend

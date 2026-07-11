@@ -47,52 +47,67 @@ enum StatsQueries {
         case regressed
     }
 
-    static func crashesPerDay(on db: Database, days: Int = 30) async throws -> [DayCount] {
+    static func crashesPerDay(on db: Database, days: Int = 30, appID: UUID? = nil) async throws -> [DayCount] {
         guard let sql = db as? SQLDatabase else { return [] }
-        return try await sql.raw(
-            """
-            SELECT received_on AS day, count(*)::int AS count
-            FROM crash_reports
-            WHERE received_on > CURRENT_DATE - \(literal: days)
-            GROUP BY received_on
-            ORDER BY received_on
-            """
-        ).all(decoding: DayCount.self)
-    }
-
-    static func countsByKind(on db: Database) async throws -> [LabelCount] {
-        guard let sql = db as? SQLDatabase else { return [] }
-        return try await sql.raw(
-            """
-            SELECT kind AS label, count(*)::int AS count
-            FROM crash_reports GROUP BY kind ORDER BY count DESC
-            """
-        ).all(decoding: LabelCount.self)
-    }
-
-    /// Breakdown by a fixed column, optionally within one crash group.
-    /// `column` is always a compile-time constant here, never user input.
-    static func countsByColumn(
-        on db: Database, column: String, signature: String? = nil, limit: Int = 12
-    ) async throws -> [LabelCount] {
-        guard let sql = db as? SQLDatabase else { return [] }
-        let columnRef = SQLColumn(column)
         let query: SQLQueryString
-        if let signature {
+        if let appID {
             query = """
-                SELECT \(columnRef)::text AS label, count(*)::int AS count
+                SELECT received_on AS day, count(*)::int AS count
                 FROM crash_reports
-                WHERE \(columnRef) IS NOT NULL AND signature = \(bind: signature)
-                GROUP BY \(columnRef) ORDER BY count DESC LIMIT \(literal: limit)
+                WHERE received_on > CURRENT_DATE - \(literal: days) AND app_id = \(bind: appID)
+                GROUP BY received_on ORDER BY received_on
                 """
         } else {
             query = """
-                SELECT \(columnRef)::text AS label, count(*)::int AS count
+                SELECT received_on AS day, count(*)::int AS count
                 FROM crash_reports
-                WHERE \(columnRef) IS NOT NULL
-                GROUP BY \(columnRef) ORDER BY count DESC LIMIT \(literal: limit)
+                WHERE received_on > CURRENT_DATE - \(literal: days)
+                GROUP BY received_on ORDER BY received_on
                 """
         }
+        return try await sql.raw(query).all(decoding: DayCount.self)
+    }
+
+    static func countsByKind(on db: Database, appID: UUID? = nil) async throws -> [LabelCount] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        let query: SQLQueryString
+        if let appID {
+            query = """
+                SELECT kind AS label, count(*)::int AS count
+                FROM crash_reports WHERE app_id = \(bind: appID)
+                GROUP BY kind ORDER BY count DESC
+                """
+        } else {
+            query = """
+                SELECT kind AS label, count(*)::int AS count
+                FROM crash_reports GROUP BY kind ORDER BY count DESC
+                """
+        }
+        return try await sql.raw(query).all(decoding: LabelCount.self)
+    }
+
+    /// Breakdown by a fixed column, optionally within one crash group or one
+    /// app. `column` is always a compile-time constant here, never user input.
+    static func countsByColumn(
+        on db: Database, column: String, signature: String? = nil,
+        appID: UUID? = nil, limit: Int = 12
+    ) async throws -> [LabelCount] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        let columnRef = SQLColumn(column)
+        let scope: SQLQueryString
+        if let signature {
+            scope = "AND signature = \(bind: signature)"
+        } else if let appID {
+            scope = "AND app_id = \(bind: appID)"
+        } else {
+            scope = ""
+        }
+        let query: SQLQueryString = """
+            SELECT \(columnRef)::text AS label, count(*)::int AS count
+            FROM crash_reports
+            WHERE \(columnRef) IS NOT NULL \(scope)
+            GROUP BY \(columnRef) ORDER BY count DESC LIMIT \(literal: limit)
+            """
         return try await sql.raw(query).all(decoding: LabelCount.self)
     }
 
@@ -288,7 +303,7 @@ enum StatsQueries {
 
     static func groups(
         on db: Database, limit: Int = 100, offset: Int = 0,
-        filter: GroupStateFilter = .defaultView
+        filter: GroupStateFilter = .defaultView, appID: UUID? = nil
     ) async throws -> [GroupSummary] {
         guard let sql = db as? SQLDatabase else { return [] }
         // Effective state per signature across apps: regressed > ignored >
@@ -303,6 +318,9 @@ enum StatsQueries {
         case .ignored: stateFilter = "s.pri = 2"
         case .resolved: stateFilter = "s.pri = 1"
         }
+        let appScope: SQLQueryString = appID.map { (id: UUID) -> SQLQueryString in
+            "AND app_id = \(bind: id)"
+        } ?? ""
         return try await sql.raw(
             """
             WITH g AS (
@@ -314,7 +332,7 @@ enum StatsQueries {
                        count(DISTINCT app_version)::int AS versions,
                        (array_agg(id ORDER BY received_on DESC))[1] AS sample_id
                 FROM crash_reports
-                WHERE signature IS NOT NULL
+                WHERE signature IS NOT NULL \(appScope)
                 GROUP BY signature
             ), s AS (
                 SELECT signature, max(CASE state WHEN 'regressed' THEN 3

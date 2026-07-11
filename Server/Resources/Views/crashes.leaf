@@ -1,7 +1,12 @@
 #extend("layout"):
 #export("title"):Crashes#endexport
 #export("body"):
-<h1>Crashes</h1>
+<div class="page-head">
+    <div>
+        <h1>Crashes</h1>
+        <div class="sub">Individual diagnostics · newest first</div>
+    </div>
+</div>
 
 <form method="get" action="/dashboard/crashes" class="filters">
     <label>Kind
@@ -27,39 +32,40 @@
             <option value="testflight" #if(selectedChannel == "testflight"):selected#endif>TestFlight</option>
         </select>
     </label>
-    <button type="submit">Filter</button>
+    <button type="submit" class="btn-primary">Filter</button>
 </form>
 
-<section class="card">
-    #if(count(crashes) == 0):
-    <p class="empty">No diagnostics match.</p>
-    #else:
+<div class="card flush">
     <table>
         <thead>
-            <tr><th>Summary</th><th>Kind</th><th>Version</th><th>OS</th><th>Device</th><th>Received</th></tr>
+            <tr><th>Summary</th><th>Kind</th><th>Version</th><th>OS</th><th>Device</th><th class="num">Received</th></tr>
         </thead>
         <tbody>
+            #if(count(crashes) == 0):
+            <tr><td colspan="6"><p class="empty">No diagnostics match.</p></td></tr>
+            #else:
             #for(crash in crashes):
             <tr>
-                <td><a href="/dashboard/crashes/#(crash.id)">#(crash.summary)</a></td>
-                <td><span class="badge">#(crash.kind)</span></td>
+                <td class="primary"><a href="/dashboard/crashes/#(crash.id)">#(crash.summary)</a></td>
+                <td><span class="badge kind-#(crash.kind)">#(crash.kind)</span></td>
                 <td>#(crash.appVersion)</td>
                 <td>#(crash.osVersion)</td>
                 <td>#(crash.deviceModel)</td>
-                <td>#(crash.receivedOn)</td>
+                <td class="num">#(crash.receivedOn)</td>
             </tr>
             #endfor
+            #endif
         </tbody>
     </table>
-    #endif
-    <nav class="pagination">
+    <nav class="pagination in-card">
         #if(newerQuery != ""):
-        <a href="/dashboard/crashes#(newerQuery)">&larr; Newer</a>
-        #endif
+        <a href="/dashboard/crashes#(newerQuery)">← Newer</a>
+                #endif
         #if(olderQuery != ""):
-        <a href="/dashboard/crashes#(olderQuery)">Older &rarr;</a>
-        #endif
+        <a href="/dashboard/crashes#(olderQuery)">Older →</a>
+                #endif
     </nav>
-</section>
+</div>
+<p class="footnote">Dates are day-coarse by design — Debris never stores the exact minute a user crashed.</p>
 #endexport
 #endextend

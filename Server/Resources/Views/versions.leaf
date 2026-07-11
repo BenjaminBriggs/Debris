@@ -1,25 +1,36 @@
 #extend("layout"):
 #export("title"):Versions — #(appName)#endexport
 #export("body"):
-<h1>Versions — #(appName)</h1>
+<div class="page-head">
+    <div>
+        <h1>Versions — #(appName)</h1>
+        <div class="sub">Release-centric health · latest first</div>
+    </div>
+    <a class="aside" href="/dashboard/apps/#(appID)/metrics">Metrics →</a>
+</div>
 
-<section class="card">
+<div class="card">
     <h2>Reports by version</h2>
     #unsafeHTML(versionChart)
-</section>
+</div>
 
-<section class="card">
-    #if(count(versions) == 0):
-    <p class="empty">No reports yet.</p>
-    #else:
+<div class="card flush">
     <table>
         <thead>
-            <tr><th>Version</th><th>Build</th><th>Crashes</th><th>Hangs</th><th>Groups</th><th>New groups</th><th>First seen</th><th>Last seen</th></tr>
+            <tr>
+                <th>Version</th><th>Build</th>
+                <th class="num">Crashes</th><th class="num">Hangs</th>
+                <th class="num">Groups</th><th class="num">New</th>
+                <th class="num">First seen</th><th class="num">Last seen</th>
+            </tr>
         </thead>
         <tbody>
+            #if(count(versions) == 0):
+            <tr><td colspan="8"><p class="empty">No reports yet.</p></td></tr>
+            #else:
             #for(v in versions):
             <tr>
-                <td><a href="#(v.crashesLink)">#(v.appVersion)</a></td>
+                <td class="primary"><a href="#(v.crashesLink)" class="mono">#(v.appVersion)</a></td>
                 <td>#(v.buildNumber)</td>
                 <td>#(v.crashes)</td>
                 <td>#(v.hangs)</td>
@@ -29,18 +40,19 @@
                 <td>#(v.lastSeen)</td>
             </tr>
             #endfor
+            #endif
         </tbody>
     </table>
-    #endif
-    <nav class="pagination">
+    <nav class="pagination in-card">
         #if(hasPrevious):
-        <a href="/dashboard/apps/#(appID)/versions?page=#(page - 1)">&larr; Prev</a>
-        #endif
+        <a href="/dashboard/apps/#(appID)/versions?page=#(page - 1)">← Prev</a>
+                #endif
         <span>Page #(page)</span>
         #if(hasNext):
-        <a href="/dashboard/apps/#(appID)/versions?page=#(page + 1)">Next &rarr;</a>
-        #endif
+        <a href="/dashboard/apps/#(appID)/versions?page=#(page + 1)">Next →</a>
+                #endif
     </nav>
-</section>
+</div>
+<p class="footnote">Crash-free rate lives on the <a href="/dashboard/apps/#(appID)/metrics">Metrics</a> page — it comes from Apple's daily termination aggregates, not a launch ping.</p>
 #endexport
 #endextend

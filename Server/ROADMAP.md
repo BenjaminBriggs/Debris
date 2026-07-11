@@ -48,18 +48,12 @@ rule) rather than a fabricated number.
   cap, `non_fatals` collect flag (default on). Triage, trends, users-affected
   and symbolication work unchanged.
 
-## Planned
-
-- **Documentation.** Top-notch docs covering three things, kept distinct:
-  *how to use the SDK* (integrate, configure DebrisConfig.plist, breadcrumbs,
-  debug UI, symbol upload from CI), *what Debris does* (the pipeline:
-  MetricKit delivery → wire mapping → disk queue → batched upload → ingest →
-  grouping/triage → dashboard), and *what data it collects and how* — a full
-  data inventory: every field on the wire, where MetricKit sources it, why
-  it's collected, alongside the explicit not-collected list and the
-  install-token rotation contract. Likely shape: a DocC catalog on the
-  Debris package (API reference + articles) plus a data-inventory page the
-  READMEs link to; the privacy claims should be verifiable by reading it
-  next to `DiagnosticMapper`/`MetricsMapper`.
+- **Documentation** — shipped: a DocC catalog on the Debris package
+  (`Sources/Debris/Debris.docc`, directive-light so GitHub renders it) with
+  Getting Started, How Debris Works (the pipeline stage by stage, with where
+  each property is enforced), and the Data Inventory — every wire field, its
+  MetricKit source, why it's collected, the never-collected list, and the
+  install-token/sampling contracts, written to be verified against the
+  mappers. Both READMEs link in.
 
 

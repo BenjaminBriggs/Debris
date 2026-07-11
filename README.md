@@ -21,6 +21,22 @@ termination counts), converts them to a compact typed JSON wire format
   server accepts them (capped at 100 pending diagnostic reports and 30 pending
   metric reports).
 
+## Documentation
+
+The DocC catalog in
+[`Sources/Debris/Debris.docc`](Sources/Debris/Debris.docc) (browsable in
+Xcode, and readable as plain markdown) covers three things, kept distinct:
+
+- [Getting Started](Sources/Debris/Debris.docc/GettingStarted.md) — integrate,
+  configure the plist, breadcrumbs, non-fatals, debug UI, symbol upload.
+- [How Debris Works](Sources/Debris/Debris.docc/HowDebrisWorks.md) — the
+  pipeline, stage by stage, and where each privacy/reliability property is
+  enforced.
+- [Data Inventory](Sources/Debris/Debris.docc/DataInventory.md) — **every
+  field that leaves the device**, its MetricKit source, why it's collected,
+  the never-collected list, and the install-token/sampling contracts.
+  Written to be verified against the mappers, not merely believed.
+
 ## Integration
 
 1. Add the package and link the `Debris` product into your app target.

@@ -569,6 +569,13 @@ details.raw-json summary {
 .chart .trend { fill: none; stroke: var(--danger); stroke-width: 3; stroke-linecap: round; }
 .chart .spark { fill: none; stroke: var(--text-muted); stroke-width: 2; stroke-linecap: round; }
 
+/* Row sparklines + climbing/steady/falling labels. More crashes is bad. */
+.trend-cell { white-space: nowrap; }
+.trend-cell .chart.sparkline { display: inline-block; width: 96px; vertical-align: middle; }
+.trend-label { font: 12px var(--font-mono); margin-left: 6px; color: var(--text-muted); }
+.trend-label.climbing { color: var(--danger); }
+.trend-label.falling { color: var(--good); }
+
 /* Donut slices reference the series ramp by class. */
 .chart .s1 { fill: var(--series-1); }
 .chart .s2 { fill: var(--series-2); }

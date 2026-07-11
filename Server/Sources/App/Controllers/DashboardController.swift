@@ -304,9 +304,15 @@ struct DashboardController: RouteCollection {
         // into a headline); em dash when there is no production denominator.
         let appCount: Int
         let fleetRate: String
+        let crashFreeUsers: String
         let totalReports: Int
         let totalOpenGroups: Int
         let totalRegressed: Int
+        // Fleet distributions + trend for the rich overview (matches the design).
+        let kindBars: String
+        let osDonut: String
+        let versionDonut: String
+        let reportsTrend: String
         let activeTab: String
         let navApps: [NavApp]
         let selectedAppID: String
@@ -405,6 +411,10 @@ struct DashboardController: RouteCollection {
         let perDay = try await StatsQueries.crashesPerDay(on: req.db)
         let perAppDays = try await StatsQueries.perAppDailyCounts(on: req.db)
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10)
+        // Fleet-wide distributions for the overview's By kind / OS / App version.
+        let byKind = try await StatsQueries.countsByKind(on: req.db)
+        let byOS = try await StatsQueries.countsByColumn(on: req.db, column: "os_version")
+        let byAppVersion = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
 
         struct Channel {
             var normal = 0
@@ -518,6 +528,18 @@ struct DashboardController: RouteCollection {
         let fleetRate = MetricsQueries.crashFreeRate(normal: fleetProdNormal, abnormal: fleetProdAbnormal)
             .map { String(format: "%.2f%%", $0 * 100) } ?? ""
 
+        // Fleet crash-free users: distinct production install tokens with no
+        // crash/OOM ÷ active tokens. Em dash until pre-token clients report.
+        let userCounts = try await StatsQueries.userCounts(on: req.db)
+        var fleetActive = 0, fleetCrashed = 0
+        for counts in userCounts.values {
+            fleetActive += counts.active
+            fleetCrashed += counts.crashed
+        }
+        let crashFreeUsers = fleetActive > 0
+            ? String(format: "%.2f%%", Double(fleetActive - fleetCrashed) / Double(fleetActive) * 100)
+            : ""
+
         let context = OverviewContext(
             appRows: appRows,
             releaseRows: releaseRows,
@@ -528,9 +550,14 @@ struct DashboardController: RouteCollection {
             topGroups: try await groupRows(groupSummaries, on: req.db),
             appCount: navApps.count,
             fleetRate: fleetRate,
+            crashFreeUsers: crashFreeUsers,
             totalReports: perDay.reduce(0) { $0 + $1.count },
             totalOpenGroups: openGroups.values.reduce(0, +),
             totalRegressed: releaseRows.reduce(0) { $0 + $1.regressed },
+            kindBars: SVGChart.rows(byKind.map { .init(label: $0.label, count: $0.count) }),
+            osDonut: SVGChart.donut(byOS.map { .init(label: $0.label, count: $0.count) }),
+            versionDonut: SVGChart.donut(byAppVersion.map { .init(label: $0.label, count: $0.count) }),
+            reportsTrend: Trend.direction(of: paddedDays(perDay, days: 30).map(\.count)).rawValue,
             activeTab: "overview",
             navApps: navApps,
             selectedAppID: "",

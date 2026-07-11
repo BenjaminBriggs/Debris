@@ -1,58 +1,60 @@
 #extend("layout"):
 #export("title"):Access#endexport
+#export("mainClass"):narrow#endexport
 #export("body"):
-<h1>Access</h1>
-<p class="hint">Who can sign in to this dashboard, and as what role. Entries
-are full addresses or whole domains written as <code>@domain.com</code>
-(a full-address entry wins over its domain entry). Admins additionally manage
-this list and app registration/key rotation. Changes apply immediately —
-removing an entry ends that user&rsquo;s session on their next request.</p>
+<div class="page-head">
+    <div>
+        <h1>Access</h1>
+        <div class="sub">Who can sign in, and as what role</div>
+    </div>
+</div>
 
-<section class="card">
+<div class="card">
     <h2>Add an entry</h2>
     #if(formError != ""):
     <p class="error">#(formError)</p>
     #endif
-    <form method="post" action="/dashboard/access" class="create-app">
+    <form method="post" action="/dashboard/access" class="inline-form">
         <input type="hidden" name="csrfToken" value="#(csrfToken)">
-        <label>Email or @domain
-            <input type="text" name="entry" value="#(formEntry)">
-        </label>
-        <label>Role
+        <div class="grow field">Email or @domain
+            <input type="text" name="entry" value="#(formEntry)" placeholder="dev@acme.io or @acme.io">
+        </div>
+        <div class="field">Role
             <select name="role">
                 <option value="member">Member</option>
                 <option value="admin">Admin</option>
             </select>
-        </label>
-        <button type="submit">Add</button>
+        </div>
+        <button type="submit" class="btn-primary">Add</button>
     </form>
-</section>
+    <p class="footnote">Entries are full addresses or whole domains (<span class="mono">@domain.com</span>); a full-address entry wins over its domain. Changes apply immediately — removing an entry ends that user's session on their next request.</p>
+</div>
 
-<section class="card">
-    #if(count(entries) == 0):
-    <p class="empty">No entries. The next sign-in claims admin.</p>
-    #else:
+<div class="card flush">
     <table>
         <thead>
             <tr><th>Entry</th><th>Role</th><th>Added</th><th></th></tr>
         </thead>
         <tbody>
+            #if(count(entries) == 0):
+            <tr><td colspan="4"><p class="empty">No entries. The next sign-in claims admin.</p></td></tr>
+            #else:
             #for(entry in entries):
             <tr>
-                <td><code>#(entry.entry)</code></td>
-                <td><span class="badge">#(entry.role)</span></td>
+                <td class="mono primary">#(entry.entry)</td>
+                <td><span class="badge #if(entry.role == "admin"):pill-latest#endif">#(entry.role)</span></td>
                 <td>#(entry.createdOn)</td>
                 <td>
-                    <form method="post" action="/dashboard/access/#(entry.id)/delete">
+                    <form method="post" action="/dashboard/access/#(entry.id)/delete" class="rotate-key">
                         <input type="hidden" name="csrfToken" value="#(csrfToken)">
-                        <button type="submit">Remove</button>
+                        <button type="submit" class="btn-ghost">Remove</button>
                     </form>
                 </td>
             </tr>
             #endfor
+            #endif
         </tbody>
     </table>
-    #endif
-</section>
+</div>
 #endexport
 #endextend

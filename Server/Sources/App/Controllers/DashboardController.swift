@@ -279,6 +279,12 @@ struct DashboardController: RouteCollection {
         let regressed: Int
     }
 
+    /// One entry in the nav's app selector.
+    struct NavApp: Codable {
+        let id: String
+        let name: String
+    }
+
     struct OverviewContext: Codable {
         let appRows: [AppHealthRow]
         let releaseRows: [LatestReleaseRow]
@@ -287,6 +293,45 @@ struct DashboardController: RouteCollection {
         let hasPrevious: Bool
         let perDayChart: String
         let topGroups: [GroupRow]
+        // Fleet summary strip. `fleetRate` is production-only (beta never blends
+        // into a headline); em dash when there is no production denominator.
+        let appCount: Int
+        let fleetRate: String
+        let totalReports: Int
+        let totalOpenGroups: Int
+        let totalRegressed: Int
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
+        let email: String
+        let csrfToken: String
+    }
+
+    /// The single-app overview (nav selector → `?app=<id>`): a crash-free hero,
+    /// the app's latest release, distribution donuts, and its trend. Rates come
+    /// from the same channel sums as the fleet view; crash-free *users* and
+    /// per-version adoption are placeholders (em dash) — see ROADMAP.md.
+    struct SingleAppOverviewContext: Codable {
+        let appName: String
+        let appID: String
+        let prodRate: String
+        let prodSessions: Int
+        let betaRate: String
+        let betaSessions: Int
+        let totalReports: Int
+        let crashes: Int
+        let ooms: Int
+        let openGroups: Int
+        let latestVersion: String
+        let latestRegressed: Int
+        let perDayChart: String
+        let kindDonut: String
+        let osDonut: String
+        let versionDonut: String
+        let topGroups: [GroupRow]
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -303,8 +348,25 @@ struct DashboardController: RouteCollection {
         let state: String
     }
 
+    /// All registered apps for the nav selector, sorted by name.
+    private func navAppList(on db: Database) async throws -> [NavApp] {
+        try await AppModel.query(on: db).sort(\.$name).all().map {
+            NavApp(id: $0.id?.uuidString ?? "", name: $0.name)
+        }
+    }
+
     @Sendable
     func overview(_ req: Request) async throws -> View {
+        let navApps = try await navAppList(on: req.db)
+        // The nav selector points a chosen app at ?app=<id>: the single-app
+        // overview. An unknown/malformed id falls through to the fleet view.
+        if let appParam = try? req.query.get(String.self, at: "app"),
+           appParam.isEmpty == false,
+           let appID = UUID(uuidString: appParam),
+           let app = try await AppModel.find(appID, on: req.db) {
+            return try await singleAppOverview(req, app: app, navApps: navApps)
+        }
+
         let page = pageNumber(req)
         let apps = try await AppModel.query(on: req.db)
             .sort(\.$name)
@@ -403,18 +465,104 @@ struct DashboardController: RouteCollection {
             )
         }
 
+        // Fleet totals for the summary strip. The rate blends production only,
+        // across every app's channel sums — beta stays out of the headline.
+        var fleetProdNormal = 0, fleetProdAbnormal = 0
+        for aggregate in byApp.values {
+            fleetProdNormal += aggregate.production.normal
+            fleetProdAbnormal += aggregate.production.abnormal
+        }
+        let fleetRate = MetricsQueries.crashFreeRate(normal: fleetProdNormal, abnormal: fleetProdAbnormal)
+            .map { String(format: "%.2f%%", $0 * 100) } ?? ""
+
         let context = OverviewContext(
             appRows: appRows,
             releaseRows: releaseRows,
             page: page,
             hasNext: apps.count > Self.pageSize,
             hasPrevious: page > 1,
-            perDayChart: SVGChart.columns(paddedDays(perDay, days: 30)),
+            perDayChart: SVGChart.area(paddedDays(perDay, days: 30).map(\.count), id: "fleet"),
             topGroups: try await groupRows(groupSummaries, on: req.db),
+            appCount: navApps.count,
+            fleetRate: fleetRate,
+            totalReports: perDay.reduce(0) { $0 + $1.count },
+            totalOpenGroups: openGroups.values.reduce(0, +),
+            totalRegressed: releaseRows.reduce(0) { $0 + $1.regressed },
+            activeTab: "overview",
+            navApps: navApps,
+            selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
         return try await req.view.render("dashboard", context)
+    }
+
+    /// Builds the single-app overview. Reuses the fleet aggregates scoped to one
+    /// app; the distribution donuts and trend use the app-filtered queries.
+    private func singleAppOverview(
+        _ req: Request, app: AppModel, navApps: [NavApp]
+    ) async throws -> View {
+        guard let appID = app.id else { throw Abort(.notFound) }
+
+        let channelSums = try await MetricsQueries.channelSums(on: req.db)
+        let crashCounts = try await StatsQueries.crashOOMCounts(on: req.db)
+        let openGroups = try await StatsQueries.openGroupCounts(on: req.db)
+        let latestVersions = try await StatsQueries.latestVersions(on: req.db)
+        let regressedCounts = try await StatsQueries.regressedCounts(on: req.db)
+        let reportsByApp = try await StatsQueries.countsByApp(on: req.db)
+
+        let perDay = try await StatsQueries.crashesPerDay(on: req.db, appID: appID)
+        let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
+        let byOS = try await StatsQueries.countsByColumn(on: req.db, column: "os_version", appID: appID)
+        let byVersion = try await StatsQueries.countsByColumn(on: req.db, column: "app_version", appID: appID)
+        let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10, appID: appID)
+
+        func rate(normal: Int, abnormal: Int) -> String {
+            MetricsQueries.crashFreeRate(normal: normal, abnormal: abnormal)
+                .map { String(format: "%.2f%%", $0 * 100) } ?? ""
+        }
+        var prodNormal = 0, prodAbnormal = 0, betaNormal = 0, betaAbnormal = 0
+        for row in channelSums where row.appID == appID {
+            if row.isTestFlight { betaNormal += row.normal; betaAbnormal += row.abnormal }
+            else { prodNormal += row.normal; prodAbnormal += row.abnormal }
+        }
+        var crashes = 0, ooms = 0
+        for row in crashCounts where row.appID == appID { crashes += row.crashes; ooms += row.ooms }
+
+        let latestVersion = latestVersions[appID] ?? ""
+        let latestRegressed = regressedCounts.first {
+            $0.appID == appID && $0.appVersion == latestVersion
+        }?.count ?? 0
+
+        func bars(_ counts: [StatsQueries.LabelCount]) -> [SVGChart.Bar] {
+            counts.map { .init(label: $0.label, count: $0.count) }
+        }
+
+        let context = SingleAppOverviewContext(
+            appName: app.name,
+            appID: appID.uuidString,
+            prodRate: rate(normal: prodNormal, abnormal: prodAbnormal),
+            prodSessions: prodNormal + prodAbnormal,
+            betaRate: rate(normal: betaNormal, abnormal: betaAbnormal),
+            betaSessions: betaNormal + betaAbnormal,
+            totalReports: reportsByApp[appID] ?? 0,
+            crashes: crashes,
+            ooms: ooms,
+            openGroups: openGroups[appID] ?? 0,
+            latestVersion: latestVersion,
+            latestRegressed: latestRegressed,
+            perDayChart: SVGChart.area(paddedDays(perDay, days: 30).map(\.count), id: appID.uuidString),
+            kindDonut: SVGChart.donut(bars(byKind)),
+            osDonut: SVGChart.donut(bars(byOS)),
+            versionDonut: SVGChart.donut(bars(byVersion)),
+            topGroups: try await groupRows(groupSummaries, on: req.db),
+            activeTab: "overview",
+            navApps: navApps,
+            selectedAppID: appID.uuidString,
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+        return try await req.view.render("dashboard-app", context)
     }
 
     // MARK: - Crash list
@@ -440,6 +588,9 @@ struct DashboardController: RouteCollection {
         let selectedKind: String
         let selectedVersion: String
         let selectedChannel: String
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -534,6 +685,9 @@ struct DashboardController: RouteCollection {
             selectedKind: kind,
             selectedVersion: version,
             selectedChannel: channel.rawValue,
+            activeTab: "crashes",
+            navApps: try await navAppList(on: req.db),
+            selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -581,6 +735,7 @@ struct DashboardController: RouteCollection {
         let threads: [ThreadContext]
         let breadcrumbs: [BreadcrumbContext]
         let rawJSON: String
+        let activeTab: String
         let email: String
         let csrfToken: String
     }
@@ -650,6 +805,7 @@ struct DashboardController: RouteCollection {
                 )
             },
             rawJSON: rawJSON,
+            activeTab: "crashes",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -665,6 +821,9 @@ struct DashboardController: RouteCollection {
         let hasPrevious: Bool
         let selectedState: String
         let filterQuery: String
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -685,6 +844,9 @@ struct DashboardController: RouteCollection {
             hasPrevious: page > 1,
             selectedState: filter.rawValue,
             filterQuery: filter == .defaultView ? "" : "&state=\(urlEncoded(filter.rawValue))",
+            activeTab: "groups",
+            navApps: try await navAppList(on: req.db),
+            selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -705,6 +867,7 @@ struct DashboardController: RouteCollection {
         let page: Int
         let hasNext: Bool
         let hasPrevious: Bool
+        let activeTab: String
         let email: String
         let csrfToken: String
     }
@@ -755,6 +918,7 @@ struct DashboardController: RouteCollection {
             page: page,
             hasNext: members.count > Self.pageSize,
             hasPrevious: page > 1,
+            activeTab: "groups",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -869,6 +1033,9 @@ struct DashboardController: RouteCollection {
         let page: Int
         let hasNext: Bool
         let hasPrevious: Bool
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -913,6 +1080,9 @@ struct DashboardController: RouteCollection {
             page: page,
             hasNext: summaries.count > Self.pageSize,
             hasPrevious: page > 1,
+            activeTab: "versions",
+            navApps: try await navAppList(on: req.db),
+            selectedAppID: id.uuidString,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -944,6 +1114,9 @@ struct DashboardController: RouteCollection {
         let backgroundRows: [TerminationRow]
         let versions: [String]
         let selectedVersion: String
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -1011,6 +1184,9 @@ struct DashboardController: RouteCollection {
             backgroundRows: backgroundRows,
             versions: versions,
             selectedVersion: version,
+            activeTab: "versions",
+            navApps: try await navAppList(on: req.db),
+            selectedAppID: id.uuidString,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -1066,6 +1242,9 @@ struct DashboardController: RouteCollection {
         let formBundleID: String
         // Registration and key rotation are admin-only; members get the list.
         let isAdmin: Bool
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -1105,6 +1284,9 @@ struct DashboardController: RouteCollection {
             formName: formName,
             formBundleID: formBundleID,
             isAdmin: req.isDashboardAdmin,
+            activeTab: "apps",
+            navApps: models.map { NavApp(id: $0.id?.uuidString ?? "", name: $0.name) },
+            selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -1173,6 +1355,7 @@ struct DashboardController: RouteCollection {
         let bundleID: String
         let apiKey: String
         let plistBase64: String
+        let activeTab: String
         let email: String
         let csrfToken: String
     }
@@ -1188,6 +1371,7 @@ struct DashboardController: RouteCollection {
             bundleID: app.bundleID,
             apiKey: app.apiKey,
             plistBase64: Data(Self.configPlist(apiKey: app.apiKey).utf8).base64EncodedString(),
+            activeTab: "apps",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -1241,6 +1425,9 @@ struct DashboardController: RouteCollection {
         let entries: [AccessEntryRow]
         let formError: String
         let formEntry: String
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -1261,6 +1448,9 @@ struct DashboardController: RouteCollection {
             },
             formError: formError,
             formEntry: formEntry,
+            activeTab: "access",
+            navApps: try await navAppList(on: req.db),
+            selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )

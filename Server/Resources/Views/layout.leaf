@@ -29,7 +29,7 @@
             </div>
 
             <div class="nav-right">
-                #if(count(navApps) > 0):
+                #if(navApps):
                 <form method="get" action="/dashboard" class="app-select">
                     <select name="app" aria-label="Select app">
                         <option value="">All apps</option>

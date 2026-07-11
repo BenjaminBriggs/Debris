@@ -1,17 +1,20 @@
 #extend("layout"):
 #export("title"):#(heading)#endexport
+#export("mainClass"):narrow#endexport
 #export("body"):
-<h1>#(heading)</h1>
+<div class="page-head">
+    <div>
+        <h1>#(heading)</h1>
+        <div class="sub">#(appName) · <span class="mono">#(bundleID)</span></div>
+    </div>
+    <a class="aside" href="/dashboard/apps">← Back to apps</a>
+</div>
 
-<section class="card">
-    <h2>#(appName) <code>#(bundleID)</code></h2>
-    <p class="error">This key is shown once. It is stored hashed, so it cannot
-    be retrieved later — download the plist now, or rotate to get a new key.</p>
-    <p>API key: <code>#(apiKey)</code></p>
-    <p><a href="data:application/x-plist;base64,#(plistBase64)"
-          download="DebrisConfig.plist">Download DebrisConfig.plist</a>
-    and bundle it with the app.</p>
-    <p><a href="/dashboard/apps">&larr; Back to apps</a></p>
-</section>
+<div class="card">
+    <div class="callout">This key is shown once. It is stored hashed, so it cannot be retrieved later — download the plist now, or rotate to get a new key.</div>
+    <div class="kv-row"><span class="k">API key</span><span class="v mono">#(apiKey)</span></div>
+    <p><a href="data:application/x-plist;base64,#(plistBase64)" download="DebrisConfig.plist" class="btn btn-outline">⤓ Download DebrisConfig.plist</a></p>
+    <p class="hint">Bundle the plist with the app.</p>
+</div>
 #endexport
 #endextend

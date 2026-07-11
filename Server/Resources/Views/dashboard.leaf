@@ -1,33 +1,58 @@
 #extend("layout"):
 #export("title"):Overview#endexport
 #export("body"):
-<h1>Overview</h1>
+<div class="page-head">
+    <div>
+        <h1>Overview</h1>
+        <div class="sub">#(appCount) apps · last 30 days</div>
+    </div>
+    <div class="aside">Dates are day-coarse by design</div>
+</div>
 
-<section class="card">
-    <h2>App health (last 30 days)</h2>
+<div class="grid-4">
+    <div class="stat-tile">
+        <div class="eyebrow">Fleet crash-free</div>
+        <div class="value good">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
+        <div class="caption">production sessions · weighted</div>
+    </div>
+    <div class="stat-tile">
+        <div class="eyebrow">Diagnostics</div>
+        <div class="value">#(totalReports)</div>
+        <div class="caption">last 30 days</div>
+    </div>
+    <div class="stat-tile">
+        <div class="eyebrow">Open groups</div>
+        <div class="value">#(totalOpenGroups)</div>
+        <div class="caption">open + regressed</div>
+    </div>
+    <div class="stat-tile">
+        <div class="eyebrow">Regressed</div>
+        <div class="value danger">#(totalRegressed)</div>
+        <div class="caption">reappeared in newer builds</div>
+    </div>
+</div>
+
+<div class="card flush">
+    <div class="card-head"><h2>App health</h2><span class="card-note">one row per app · Production &amp; TestFlight split · last 30 days</span></div>
     #if(count(appRows) == 0):
-    <p class="empty">No apps registered yet &mdash; register one on the <a href="/dashboard/apps">Apps</a> page, bundle its DebrisConfig.plist, and crash once on a device.</p>
+    <p class="empty pad">No apps registered yet &mdash; register one on the <a href="/dashboard/apps">Apps</a> page, bundle its DebrisConfig.plist, and crash once on a device.</p>
     #else:
     <table>
         <thead>
             <tr>
                 <th>App</th>
-                <th>Crash-free (prod)</th>
-                <th>Sessions (prod)</th>
-                <th>Crash-free (TestFlight)</th>
-                <th>Sessions (TestFlight)</th>
-                <th>Crashes</th>
-                <th>OOMs</th>
-                <th>Open groups</th>
+                <th>Crash-free (prod)</th><th>Sessions (prod)</th>
+                <th>Crash-free (TestFlight)</th><th>Sessions (TestFlight)</th>
+                <th>Crashes</th><th>OOMs</th><th>Open groups</th>
             </tr>
         </thead>
         <tbody>
             #for(app in appRows):
             <tr>
-                <td><a href="/dashboard/apps/#(app.id)/metrics">#(app.name)</a></td>
-                <td class="rate">#if(app.prodRate != ""):#(app.prodRate)#else:&mdash;#endif</td>
+                <td class="primary"><a href="/dashboard?app=#(app.id)">#(app.name)</a></td>
+                <td>#if(app.prodRate != ""):#(app.prodRate)#else:&mdash;#endif</td>
                 <td>#(app.prodSessions)</td>
-                <td class="rate">#if(app.betaRate != ""):#(app.betaRate)#else:&mdash;#endif</td>
+                <td>#if(app.betaRate != ""):#(app.betaRate)#else:&mdash;#endif</td>
                 <td>#(app.betaSessions)</td>
                 <td>#(app.crashes)</td>
                 <td>#(app.ooms)</td>
@@ -36,82 +61,69 @@
             #endfor
         </tbody>
     </table>
-    <p class="hint">&mdash; means no session metrics in the window yet. Rates come from foreground termination counts; metric reports without a channel flag count as Production. Open groups includes regressed.</p>
-    <nav class="pagination">
-        #if(hasPrevious):
-        <a href="/dashboard?page=#(page - 1)">&larr; Prev</a>
-        #endif
-        <span>Page #(page)</span>
-        #if(hasNext):
-        <a href="/dashboard?page=#(page + 1)">Next &rarr;</a>
-        #endif
-    </nav>
+    <p class="footnote">&mdash; means no session metrics in the window yet; a missing rate is an em dash, never 0%/100%. Reports without a channel flag count as Production. Open groups includes regressed.</p>
     #endif
-</section>
+</div>
 
-<section class="card">
-    <h2>Latest release (last 30 days)</h2>
+<div class="card">
+    <div class="card-head"><h2>Latest release stability</h2><span class="card-note">newest version per app</span></div>
     #if(count(releaseRows) == 0):
     <p class="empty">No versions seen yet &mdash; version rows appear with the first crash or metric report.</p>
     #else:
     <table>
         <thead>
             <tr>
-                <th>App</th>
-                <th>Version</th>
-                <th>Crash-free (prod)</th>
-                <th>Crash-free (TestFlight)</th>
-                <th>Crashes</th>
-                <th>OOMs</th>
-                <th>Regressed</th>
+                <th>App</th><th>Version</th>
+                <th class="num">Crash-free (prod)</th><th class="num">Crash-free (TestFlight)</th>
+                <th class="num">Crashes</th><th class="num">OOMs</th><th>Regressed</th>
             </tr>
         </thead>
         <tbody>
             #for(release in releaseRows):
             <tr>
-                <td>#(release.appName)</td>
-                <td><a href="/dashboard/apps/#(release.appID)/versions">#(release.version)</a></td>
-                <td class="rate">#if(release.prodRate != ""):#(release.prodRate)#else:&mdash;#endif</td>
-                <td class="rate">#if(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
-                <td>#(release.crashes)</td>
-                <td>#(release.ooms)</td>
-                <td>#if(release.regressed > 0):<span class="badge badge-regressed">regressed (#(release.regressed))</span>#else:&mdash;#endif</td>
+                <td class="primary">#(release.appName)</td>
+                <td><a href="/dashboard/apps/#(release.appID)/versions" class="mono">#(release.version)</a></td>
+                <td class="num">#if(release.prodRate != ""):#(release.prodRate)#else:&mdash;#endif</td>
+                <td class="num">#if(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
+                <td class="num">#(release.crashes)</td>
+                <td class="num">#(release.ooms)</td>
+                <td>#if(release.regressed > 0):<span class="badge badge-regressed">regressed (#(release.regressed))</span>#else:<span class="muted">&mdash;</span>#endif</td>
             </tr>
             #endfor
         </tbody>
     </table>
-    <p class="hint">Latest version by last-seen date; rates use metric reports carrying that version (attribution is approximate &mdash; the metric environment reports the latest version in its window).</p>
+    <p class="footnote">Latest version by last-seen date; rates use metric reports carrying that version (attribution is approximate). A missing rate is an em dash, never 0%/100%.</p>
     #endif
-</section>
+</div>
 
-<section class="card">
-    <h2>Diagnostics per day (last 30 days)</h2>
+<div class="card">
+    <div class="card-head"><h2>Diagnostics per day</h2><span class="card-note">all apps · last 30 days</span></div>
     #unsafeHTML(perDayChart)
-</section>
+</div>
 
-<section class="card">
-    <h2>Top crash groups</h2>
+<div class="card">
+    <div class="card-head"><h2>Top crash groups</h2><a href="/dashboard/groups" class="card-note">View all groups →</a></div>
     #if(count(topGroups) == 0):
     <p class="empty">No crash groups yet.</p>
     #else:
     <table>
         <thead>
-            <tr><th>Group</th><th>Kind</th><th>Count</th><th>Versions</th><th>First seen</th><th>Last seen</th></tr>
+            <tr><th>Group</th><th>Kind</th><th class="num">Count</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
         </thead>
         <tbody>
             #for(group in topGroups):
             <tr>
-                <td><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
-                <td><span class="badge">#(group.kind)</span></td>
-                <td>#(group.count)</td>
-                <td>#(group.versions)</td>
-                <td>#(group.firstSeen)</td>
-                <td>#(group.lastSeen)</td>
+                <td class="primary"><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
+                <td><span class="badge kind-#(group.kind)">#(group.kind)</span></td>
+                <td class="num">#(group.count)</td>
+                <td class="num">#(group.versions)</td>
+                <td class="num">#(group.firstSeen)</td>
+                <td class="num">#(group.lastSeen)</td>
             </tr>
             #endfor
         </tbody>
     </table>
     #endif
-</section>
+</div>
 #endexport
 #endextend

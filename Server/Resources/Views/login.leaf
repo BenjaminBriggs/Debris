@@ -7,11 +7,20 @@
     <link rel="stylesheet" href="/styles.css">
 </head>
 <body class="login-page">
-    <main class="login-box">
-        <h1>Debris</h1>
-        <h2>#(heading)</h2>
-        <p class="error">#(message)</p>
-        <p><a href="/dashboard/login">Try again</a></p>
-    </main>
+    <div class="login-box">
+        <span class="brand">
+            <svg width="118" height="34" viewBox="0 0 118 34" role="img" aria-label="Debris">
+                <rect x="1" y="12" width="5" height="5" rx="1.2" fill="#2f6d70"/>
+                <rect x="9" y="4" width="6" height="6" rx="1.2" fill="#6ba7aa" transform="rotate(12 12 7)"/>
+                <rect x="10" y="20" width="5" height="5" rx="1.2" fill="#e0632e" transform="rotate(-14 12.5 22.5)"/>
+                <rect x="19" y="9" width="8" height="8" rx="1.5" fill="#2f6d70" transform="rotate(8 23 13)"/>
+                <text x="34" y="25" font-family="Bricolage Grotesque, system-ui, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.02em" fill="#192126">Debris</text>
+            </svg>
+        </span>
+        <h1 class="disp">#(heading)</h1>
+        <p class="msg">#(message)</p>
+        <p class="note">Sign-in is handled by your identity provider — Debris never sees a password.</p>
+        <p class="actions"><a href="/dashboard/login" class="btn btn-primary">Try again</a></p>
+    </div>
 </body>
 </html>

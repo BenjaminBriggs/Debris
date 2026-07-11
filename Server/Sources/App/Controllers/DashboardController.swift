@@ -1,5 +1,6 @@
 import DebrisModels
 import Fluent
+import FluentSQL
 import SQLKit
 import Vapor
 
@@ -14,6 +15,31 @@ struct DashboardController: RouteCollection {
     /// (including integers wider than Int) fall back to page 1.
     private func pageNumber(_ req: Request) -> Int {
         min(max((try? req.query.get(Int.self, at: "page")) ?? 1, 1), Self.maxPage)
+    }
+
+    /// Keyset cursor for the crashes list: the (received_on, id) sort key of a
+    /// boundary row, carried in `after`/`before` query parameters as
+    /// "<epochSeconds>_<uuid>". received_on is day-coarse, so epoch seconds
+    /// round-trip the stored timestamp exactly. Malformed values parse to nil
+    /// and fall back to the first page.
+    struct CrashCursor {
+        let receivedOn: Date
+        let id: UUID
+
+        var encoded: String { "\(Int(receivedOn.timeIntervalSince1970))_\(id.uuidString)" }
+
+        init(receivedOn: Date, id: UUID) {
+            self.receivedOn = receivedOn
+            self.id = id
+        }
+
+        init?(_ raw: String?) {
+            guard let raw, raw.isEmpty == false else { return nil }
+            let parts = raw.split(separator: "_", maxSplits: 1)
+            guard parts.count == 2, let seconds = Int(parts[0]),
+                  let id = UUID(uuidString: String(parts[1])) else { return nil }
+            self.init(receivedOn: Date(timeIntervalSince1970: TimeInterval(seconds)), id: id)
+        }
     }
 
     func boot(routes: RoutesBuilder) throws {
@@ -387,10 +413,10 @@ struct DashboardController: RouteCollection {
 
     struct CrashListContext: Codable {
         let crashes: [CrashRow]
-        let page: Int
-        let hasNext: Bool
-        let hasPrevious: Bool
-        let filterQuery: String
+        /// Full query strings (leading "?") for the pagination links; empty
+        /// string means the link is not shown.
+        let newerQuery: String
+        let olderQuery: String
         let kinds: [String]
         let versions: [String]
         let selectedKind: String
@@ -411,7 +437,11 @@ struct DashboardController: RouteCollection {
 
     @Sendable
     func crashes(_ req: Request) async throws -> View {
-        let page = pageNumber(req)
+        // Keyset pagination on (received_on, id): `after` pages toward older
+        // rows, `before` back toward newer ones. `after` wins if both appear.
+        let after = CrashCursor(try? req.query.get(String.self, at: "after"))
+        let before = after == nil
+            ? CrashCursor(try? req.query.get(String.self, at: "before")) : nil
         let kind = (try? req.query.get(String.self, at: "kind")) ?? ""
         let version = (try? req.query.get(String.self, at: "version")) ?? ""
         let channelParam = (try? req.query.get(String.self, at: "channel")) ?? ""
@@ -435,11 +465,30 @@ struct DashboardController: RouteCollection {
                 group.filter(\.$isTestFlightApp == nil)
             }
         }
-        let models = try await query
-            .sort(\.$receivedOn, .descending)
-            .sort(\.$id)
-            .range(((page - 1) * Self.pageSize)..<(page * Self.pageSize + 1))
-            .all()
+        // Row-value comparison against the boundary row's sort key so Postgres
+        // seeks the (received_on, id) index instead of scanning past an
+        // OFFSET. The `before` branch fetches in reverse order (rows nearest
+        // the cursor first) and is flipped back for display below.
+        if let after {
+            query = query
+                .filter(.sql(embed: "(received_on, id) < (\(bind: after.receivedOn), \(bind: after.id))"))
+                .sort(\.$receivedOn, .descending).sort(\.$id, .descending)
+        } else if let before {
+            query = query
+                .filter(.sql(embed: "(received_on, id) > (\(bind: before.receivedOn), \(bind: before.id))"))
+                .sort(\.$receivedOn, .ascending).sort(\.$id, .ascending)
+        } else {
+            query = query.sort(\.$receivedOn, .descending).sort(\.$id, .descending)
+        }
+        let fetched = try await query.range(0..<(Self.pageSize + 1)).all()
+        let hasMore = fetched.count > Self.pageSize
+        var models = Array(fetched.prefix(Self.pageSize))
+        if before != nil { models.reverse() }
+
+        // Whether pages exist beyond each edge of this one. A `before` page
+        // always has an older side: the cursor row itself is on it.
+        let hasOlder = before != nil ? true : hasMore
+        let hasNewer = before != nil ? hasMore : after != nil
 
         // Values originate from client-submitted appVersion; percent-encode so
         // they can't inject extra query parameters into the pagination links.
@@ -448,14 +497,20 @@ struct DashboardController: RouteCollection {
         if version.isEmpty == false { filterQuery += "&version=\(urlEncoded(version))" }
         if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
 
+        func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
+            guard let model, let id = model.id else { return "" }
+            let cursor = CrashCursor(receivedOn: model.receivedOn, id: id)
+            return "?\(direction)=\(cursor.encoded)\(filterQuery)"
+        }
+        let newerQuery = hasNewer ? cursorQuery("before", models.first) : ""
+        let olderQuery = hasOlder ? cursorQuery("after", models.last) : ""
+
         let versions = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
 
         let context = CrashListContext(
-            crashes: models.prefix(Self.pageSize).map(crashRow),
-            page: page,
-            hasNext: models.count > Self.pageSize,
-            hasPrevious: page > 1,
-            filterQuery: filterQuery,
+            crashes: models.map(crashRow),
+            newerQuery: newerQuery,
+            olderQuery: olderQuery,
             kinds: DiagnosticKind.allCases.map(\.rawValue),
             versions: versions.map(\.label),
             selectedKind: kind,

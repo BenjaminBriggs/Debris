@@ -53,12 +53,11 @@
     </table>
     #endif
     <nav class="pagination">
-        #if(hasPrevious):
-        <a href="/dashboard/crashes?page=#(page - 1)#(filterQuery)">&larr; Newer</a>
+        #if(newerQuery != ""):
+        <a href="/dashboard/crashes#(newerQuery)">&larr; Newer</a>
         #endif
-        <span>Page #(page)</span>
-        #if(hasNext):
-        <a href="/dashboard/crashes?page=#(page + 1)#(filterQuery)">Older &rarr;</a>
+        #if(olderQuery != ""):
+        <a href="/dashboard/crashes#(olderQuery)">Older &rarr;</a>
         #endif
     </nav>
 </section>

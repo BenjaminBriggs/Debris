@@ -300,6 +300,89 @@ final class DashboardTests: XCTestCase {
         }
     }
 
+    func testCrashesKeysetPagination() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let submission = try TestFixtures.submission()
+        let report = submission.reports[0]
+        let diagnostic = report.diagnostics[0]
+        let calendar = Calendar(identifier: .gregorian)
+        let today = calendar.startOfDay(for: Date())
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)!
+
+        // 50 newer-day rows fill the first page exactly; 10 older-day rows
+        // land on the second. deviceModel marks which day a row belongs to.
+        for i in 0..<60 {
+            let model = CrashReportModel(
+                report: report, diagnostic: diagnostic, index: 0, appID: registered.id!
+            )
+            model.clientReportID = UUID()
+            model.receivedOn = i < 50 ? today : yesterday
+            model.deviceModel = i < 50 ? "NewDevice" : "OldDevice"
+            try await model.create(on: app.db)
+        }
+        let sessionCookie = try await login()
+
+        // Detail links are the row markers; pagination links carry the cursor.
+        func rows(_ body: String) -> Int {
+            body.components(separatedBy: "/dashboard/crashes/").count - 1
+        }
+        func link(_ direction: String, in body: String) -> String? {
+            guard let range = body.range(
+                of: "href=\"/dashboard/crashes\\?\(direction)=[^\"]+\"",
+                options: .regularExpression
+            ) else { return nil }
+            return String(body[range].dropFirst("href=\"".count).dropLast(1))
+        }
+
+        var olderLink: String?
+        try await app.test(.GET, "/dashboard/crashes", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let body = res.body.string
+            XCTAssertEqual(rows(body), 50)
+            XCTAssertFalse(body.contains("OldDevice"))
+            XCTAssertNil(link("before", in: body))
+            olderLink = link("after", in: body)
+        })
+
+        var newerLink: String?
+        try await app.test(.GET, try XCTUnwrap(olderLink), beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let body = res.body.string
+            XCTAssertEqual(rows(body), 10)
+            XCTAssertTrue(body.contains("OldDevice"))
+            XCTAssertFalse(body.contains("NewDevice"))
+            XCTAssertNil(link("after", in: body), "last page offers no Older link")
+            newerLink = link("before", in: body)
+        })
+
+        // Paging back up lands on the exact first-page contents again.
+        try await app.test(.GET, try XCTUnwrap(newerLink), beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let body = res.body.string
+            XCTAssertEqual(rows(body), 50)
+            XCTAssertFalse(body.contains("OldDevice"))
+            XCTAssertNil(link("before", in: body), "back at the newest page")
+            XCTAssertNotNil(link("after", in: body))
+        })
+
+        // Malformed cursors fall back to the first page.
+        for bad in ["garbage", "123_not-a-uuid", "_", "99999999999999999999_\(UUID().uuidString)"] {
+            try await app.test(.GET, "/dashboard/crashes?after=\(bad)", beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            }, afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok, "after=\(bad)")
+                XCTAssertEqual(rows(res.body.string), 50, "after=\(bad)")
+            })
+        }
+    }
+
     func testExpiredAuthenticatedSessionRejected() async throws {
         let sessionCookie = try await login()
         // Backdate the server-side expiry: the cookie is still presented but

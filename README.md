@@ -111,6 +111,23 @@ best-effort: MetricKit delivers crashes on a later launch, and the previous
 session's trail is the one attached. Do **not** put user content in messages;
 they are uploaded verbatim with crash reports.
 
+## Non-fatals
+
+Record an error your code handled but wants counted, grouped, and triaged
+like a crash:
+
+```swift
+DebrisReporter.shared.capture("payment decode failed", key: "payment-decode")
+```
+
+The event uploads with the next due drain, carrying the calling thread's
+unsymbolicated stack (same binary+offset shape as crashes — symbol maps
+resolve it) and this session's breadcrumb trail. `key`, when given, defines
+the crash group and stays stable across releases; without it events group by
+message. Capped at 100 per session; messages at 500 characters, keys at 200.
+Gated by the `non_fatals` collect flag (on by default). As with breadcrumbs:
+no user content — both fields upload verbatim.
+
 ## Symbolication
 
 Crash call stacks arrive as `binary name + UUID + offset`. Upload symbol maps

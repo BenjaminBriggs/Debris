@@ -55,6 +55,9 @@ public struct Diagnostic: Codable, Sendable, Equatable {
     /// Optional stable grouping key; when present it defines the group
     /// (stable across releases even as the call site moves).
     public var nonFatalKey: String?
+    /// Optional developer-set key/value detail shown on the event's detail
+    /// page. Like the message: never put user content in it.
+    public var nonFatalContext: [String: String]?
 
     /// Typed wire mirror of MetricKit's call stack tree.
     public var callStackTree: CallStackTree
@@ -81,6 +84,7 @@ public struct Diagnostic: Codable, Sendable, Equatable {
         launchDurationSeconds: Double? = nil,
         nonFatalMessage: String? = nil,
         nonFatalKey: String? = nil,
+        nonFatalContext: [String: String]? = nil,
         callStackTree: CallStackTree,
         breadcrumbs: [Breadcrumb]? = nil
     ) {
@@ -100,6 +104,7 @@ public struct Diagnostic: Codable, Sendable, Equatable {
         self.launchDurationSeconds = launchDurationSeconds
         self.nonFatalMessage = nonFatalMessage
         self.nonFatalKey = nonFatalKey
+        self.nonFatalContext = nonFatalContext
         self.callStackTree = callStackTree
         self.breadcrumbs = breadcrumbs
     }

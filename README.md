@@ -117,16 +117,32 @@ Record an error your code handled but wants counted, grouped, and triaged
 like a crash:
 
 ```swift
-DebrisReporter.shared.capture("payment decode failed", key: "payment-decode")
+DebrisReporter.shared.capture(
+    "payment decode failed", key: "payment-decode",
+    context: ["endpoint": "/v2/checkout", "status": "422"]
+)
 ```
 
 The event uploads with the next due drain, carrying the calling thread's
 unsymbolicated stack (same binary+offset shape as crashes — symbol maps
 resolve it) and this session's breadcrumb trail. `key`, when given, defines
 the crash group and stays stable across releases; without it events group by
-message. Capped at 100 per session; messages at 500 characters, keys at 200.
-Gated by the `non_fatals` collect flag (on by default). As with breadcrumbs:
-no user content — both fields upload verbatim.
+message. `context` is optional key/value detail shown on the event's page
+(up to 20 pairs, keys ≤ 64 chars, values ≤ 200). Capped at 100 events per
+session; messages at 500 characters, keys at 200. Gated by the `non_fatals`
+collect flag (on by default). As with breadcrumbs: no user content — every
+field uploads verbatim.
+
+## Sampling
+
+For large fleets, `sample_rate` in DebrisConfig.plist (0–1, default 1, set
+from the dashboard's app page) puts each install in or out of the reporting
+cohort wholesale: the install rolls once per token epoch, out-of-cohort
+installs collect and send nothing, and the roll re-happens at each 30-day
+token rotation so no device is excluded forever. The server scales counts by
+1/rate to estimate fleet totals; rates and ratios are unaffected. Leave it
+at 1 for small fleets — sampled counts are estimates, and a crash affecting
+a handful of devices may never be reported at all.
 
 ## Symbolication
 

@@ -30,9 +30,13 @@ final class DiagnosticReportConsumer: Sendable {
             for await diagnosticReport in manager.diagnosticReports {
                 guard var report = DiagnosticMapper.report(
                     from: diagnosticReport, collects: configuration.collects) else { continue }
-                // Stamped at queue time, so a report delivered after a
-                // rotation keeps the epoch it belongs to.
-                report.installToken = await installToken.current()
+                // Sampling: out-of-cohort installs (roll ≥ sample_rate) queue
+                // nothing at all. Stamped at queue time, so a report delivered
+                // after a rotation keeps the epoch it belongs to.
+                let identity = await installToken.identity()
+                guard identity.roll < configuration.sampleRate else { continue }
+                report.installToken = identity.token
+                report.sampleRate = configuration.sampleRate < 1 ? configuration.sampleRate : nil
                 let trail = await breadcrumbs.previousSessionBreadcrumbs()
                 for annotated in DiagnosticMapper.attach(trail, to: [report]) {
                     try? await store.save(annotated)

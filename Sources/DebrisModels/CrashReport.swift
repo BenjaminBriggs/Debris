@@ -31,6 +31,10 @@ public struct CrashReport: Codable, Sendable, Equatable {
     /// Debris product), for distinct-device counts ("users affected").
     /// Optional on the wire; absent from older clients.
     public var installToken: UUID?
+    /// The sampling fraction this install reports under (0...1]; absent means
+    /// 1 (unsampled). The server divides counts by it to estimate fleet
+    /// totals. Stamped per report so rate changes reweight correctly.
+    public var sampleRate: Double?
     public var appBundleID: String
     public var appVersion: String
     public var buildNumber: String
@@ -52,6 +56,7 @@ public struct CrashReport: Codable, Sendable, Equatable {
     public init(
         reportID: UUID = UUID(),
         installToken: UUID? = nil,
+        sampleRate: Double? = nil,
         appBundleID: String,
         appVersion: String,
         buildNumber: String,
@@ -67,6 +72,7 @@ public struct CrashReport: Codable, Sendable, Equatable {
     ) {
         self.reportID = reportID
         self.installToken = installToken
+        self.sampleRate = sampleRate
         self.appBundleID = appBundleID
         self.appVersion = appVersion
         self.buildNumber = buildNumber

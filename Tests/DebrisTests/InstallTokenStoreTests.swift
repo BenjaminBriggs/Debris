@@ -44,6 +44,38 @@ struct InstallTokenStoreTests {
         #expect(await InstallTokenStore(directory: directory, now: { day59 }).current() == rotated)
     }
 
+    @Test func samplingRollIsStablePerEpochAndReRollsOnRotation() async throws {
+        let directory = temporaryDirectory()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = InstallTokenStore(directory: directory, now: { start })
+        let first = await store.identity()
+        #expect((0..<1).contains(first.roll))
+        // Stable within the epoch, across instances.
+        let reread = await InstallTokenStore(directory: directory, now: { start }).identity()
+        #expect(reread.roll == first.roll)
+        #expect(reread.token == first.token)
+
+        // Rotation re-rolls alongside the token (a same-value roll is
+        // possible but has probability ~0).
+        let day30 = start.addingTimeInterval(30 * 86_400)
+        let rotated = await InstallTokenStore(directory: directory, now: { day30 }).identity()
+        #expect(rotated.token != first.token)
+        #expect(rotated.roll != first.roll)
+    }
+
+    @Test func legacyFileWithoutRollKeepsTokenAndBackfills() async throws {
+        let directory = temporaryDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let token = UUID()
+        let legacy = #"{"token":"\#(token.uuidString)","createdOn":\#(Date().timeIntervalSinceReferenceDate)}"#
+        try Data(legacy.utf8).write(to: directory.appending(component: "install-token.json"))
+
+        let identity = await InstallTokenStore(directory: directory).identity()
+        #expect(identity.token == token, "backfill must not rotate the token")
+        let again = await InstallTokenStore(directory: directory).identity()
+        #expect(again.roll == identity.roll, "backfilled roll persists")
+    }
+
     @Test func corruptFileStartsAFreshEpoch() async throws {
         let directory = temporaryDirectory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

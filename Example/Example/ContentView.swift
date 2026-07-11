@@ -20,6 +20,9 @@ struct ContentView: View {
             .onAppear {
                 DebrisReporter.shared.addBreadcrumb("Main content shown")
             }
+            .onAppear {
+                DebrisReporter.shared.capture("None Fatel Error")
+            }
     }
 }
 

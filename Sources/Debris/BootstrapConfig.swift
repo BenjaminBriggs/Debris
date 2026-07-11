@@ -88,6 +88,14 @@ public struct DebrisConfiguration: Sendable {
     /// 24 hours — the default `upload_interval`.
     public static let dailyUploadInterval: TimeInterval = 86_400
 
+    /// Fraction of installs that report at all, (0...1]; plist key
+    /// `sample_rate`, default 1 (everyone). Each install rolls once per
+    /// token epoch and is in or out of the reporting cohort wholesale —
+    /// the bandwidth lever for large fleets, where the server scales counts
+    /// back up by 1/rate. Small fleets should leave this at 1: sampled
+    /// counts are estimates, and rare crashes may never be reported.
+    public var sampleRate: Double
+
     /// The metrics ingest URL, derived as a sibling of `endpoint`:
     /// `https://host/api/v1/metrics`.
     public var metricsEndpoint: URL {
@@ -99,13 +107,15 @@ public struct DebrisConfiguration: Sendable {
         apiKey: String,
         collects: DiagnosticCollection = .default,
         metricsCollects: MetricsCollection = .default,
-        uploadInterval: TimeInterval = DebrisConfiguration.dailyUploadInterval
+        uploadInterval: TimeInterval = DebrisConfiguration.dailyUploadInterval,
+        sampleRate: Double = 1
     ) {
         self.endpoint = endpoint
         self.apiKey = apiKey
         self.collects = collects
         self.metricsCollects = metricsCollects
         self.uploadInterval = uploadInterval
+        self.sampleRate = min(max(sampleRate, 0), 1)
     }
 }
 
@@ -122,12 +132,14 @@ struct BootstrapConfig: Codable {
     let apiKey: String
     let collects: [String]?
     let uploadInterval: Double?
+    let sampleRate: Double?
 
     enum CodingKeys: String, CodingKey {
         case endpointURL = "endpoint_url"
         case apiKey = "api_key"
         case collects
         case uploadInterval = "upload_interval"
+        case sampleRate = "sample_rate"
     }
 
     static func load(from bundle: Bundle = .main) throws -> BootstrapConfig {
@@ -151,7 +163,8 @@ struct BootstrapConfig: Codable {
             apiKey: apiKey,
             collects: collects.map(DiagnosticCollection.init(kindStrings:)) ?? .default,
             metricsCollects: collects.map(MetricsCollection.init(kindStrings:)) ?? .default,
-            uploadInterval: uploadInterval ?? DebrisConfiguration.dailyUploadInterval
+            uploadInterval: uploadInterval ?? DebrisConfiguration.dailyUploadInterval,
+            sampleRate: sampleRate ?? 1
         )
     }
 }

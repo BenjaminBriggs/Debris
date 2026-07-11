@@ -1044,8 +1044,9 @@ final class DashboardTests: XCTestCase {
             XCTAssertFalse(html.contains("73.00%"))
             // Session counts per channel: 100 in each.
             XCTAssertTrue(alphaRow.contains("<td>100</td>"))
-            // One crash, one OOM.
-            XCTAssertTrue(alphaRow.contains("<td>1</td>"))
+            // The fixture crash and OOM are TestFlight: production headline
+            // stays 0 with a muted +1, never a blended 1.
+            XCTAssertTrue(alphaRow.contains("<td>0 <span class=\"muted\">+1</span></td>"))
             // Bravo has no data at all: em dashes, no rate, zero counts.
             let bravoRow = self.tableRow(containing: "Bravo</a>", in: html)
             XCTAssertTrue(bravoRow.contains("&mdash;"))
@@ -1060,6 +1061,46 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(releaseRow.contains(
                 "/dashboard/apps/\(alpha.id!.uuidString)/versions"
             ))
+        })
+    }
+
+    func testOverviewSplitsCrashCountsByChannelAndShowsTrend() async throws {
+        let alpha = AppModel(name: "Alpha", bundleID: "com.example.alpha")
+        try await alpha.create(on: app.db)
+
+        // Two production crashes and one TestFlight crash, all today.
+        for testFlight in [false, false, true] {
+            try await seedFixtureCrash(apiKey: alpha.apiKey) { submission in
+                submission.reports[0].appBundleID = "com.example.alpha"
+                submission.reports[0].isTestFlightApp = testFlight
+            }
+        }
+
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            let alphaRow = self.tableRow(containing: "Alpha</a>", in: html)
+            // Production count headline, TestFlight as a muted +n — never
+            // blended into one figure (3 would be the blend).
+            XCTAssertTrue(alphaRow.contains("<td>2 <span class=\"muted\">+1</span></td>"))
+            XCTAssertFalse(alphaRow.contains("<td>3</td>"))
+            // All the activity is in the last 7 days: climbing, with a
+            // sparkline. The top-groups table carries the same label.
+            XCTAssertTrue(alphaRow.contains("climbing"))
+            XCTAssertTrue(alphaRow.contains("class=\"chart sparkline\""))
+        })
+
+        // The single-app view splits the same way (tile caption).
+        try await app.test(.GET, "/dashboard?app=\(alpha.id!.uuidString)", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("+1 TestFlight"))
+            XCTAssertTrue(html.contains("climbing"))
         })
     }
 

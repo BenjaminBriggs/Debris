@@ -250,9 +250,10 @@ struct DashboardController: RouteCollection {
 
     // MARK: - Overview
 
-    /// One app's 30-day health line: crash-free rates and session counts split
-    /// by channel (beta and production never blend), plus supporting counts.
-    /// Empty rate strings render as an em dash with a quiet caption.
+    /// One app's 30-day health line: crash-free rates, session counts, and
+    /// crash/OOM counts split by channel (beta and production never blend),
+    /// plus a daily-trend sparkline. Empty rate strings render as an em dash
+    /// with a quiet caption.
     struct AppHealthRow: Codable {
         let id: String
         let name: String
@@ -262,7 +263,11 @@ struct DashboardController: RouteCollection {
         let betaSessions: Int
         let crashes: Int
         let ooms: Int
+        let betaCrashes: Int
+        let betaOOMs: Int
         let openGroups: Int
+        let trendSpark: String
+        let trend: String
     }
 
     /// The latest version (by last-seen) of one app, with that version's own
@@ -276,6 +281,8 @@ struct DashboardController: RouteCollection {
         let betaRate: String
         let crashes: Int
         let ooms: Int
+        let betaCrashes: Int
+        let betaOOMs: Int
         let regressed: Int
     }
 
@@ -321,6 +328,8 @@ struct DashboardController: RouteCollection {
         let totalReports: Int
         let crashes: Int
         let ooms: Int
+        let betaCrashes: Int
+        let betaOOMs: Int
         let openGroups: Int
         let latestVersion: String
         let latestRegressed: Int
@@ -346,6 +355,10 @@ struct DashboardController: RouteCollection {
         let lastSeen: String
         let title: String
         let state: String
+        // 30-day daily sparkline (empty = no recent signal, em dash) and its
+        // climbing/steady/falling direction label.
+        let trendSpark: String
+        let trend: String
     }
 
     /// All registered apps for the nav selector, sorted by name.
@@ -383,6 +396,7 @@ struct DashboardController: RouteCollection {
         let latestVersions = try await StatsQueries.latestVersions(on: req.db)
         let regressedCounts = try await StatsQueries.regressedCounts(on: req.db)
         let perDay = try await StatsQueries.crashesPerDay(on: req.db)
+        let perAppDays = try await StatsQueries.perAppDailyCounts(on: req.db)
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10)
 
         struct Channel {
@@ -399,6 +413,8 @@ struct DashboardController: RouteCollection {
             var testFlight = Channel()
             var crashes = 0
             var ooms = 0
+            var betaCrashes = 0
+            var betaOOMs = 0
         }
         func versionKey(_ appID: UUID, _ version: String) -> String {
             "\(appID.uuidString)\u{0}\(version)"
@@ -423,20 +439,34 @@ struct DashboardController: RouteCollection {
             }
         }
         for row in crashCounts {
-            byApp[row.appID, default: Aggregate()].crashes += row.crashes
-            byApp[row.appID, default: Aggregate()].ooms += row.ooms
-            let key = versionKey(row.appID, row.appVersion)
-            byVersion[key, default: Aggregate()].crashes += row.crashes
-            byVersion[key, default: Aggregate()].ooms += row.ooms
+            // Beta counts stay out of the headline columns, so TestFlight
+            // noise never reads as a production regression.
+            func add(_ aggregate: inout Aggregate) {
+                if row.isTestFlight {
+                    aggregate.betaCrashes += row.crashes
+                    aggregate.betaOOMs += row.ooms
+                } else {
+                    aggregate.crashes += row.crashes
+                    aggregate.ooms += row.ooms
+                }
+            }
+            add(&byApp[row.appID, default: Aggregate()])
+            add(&byVersion[versionKey(row.appID, row.appVersion), default: Aggregate()])
         }
         let regressedByVersion = Dictionary(
             uniqueKeysWithValues: regressedCounts.map {
                 (versionKey($0.appID, $0.appVersion), $0.count)
             }
         )
+        let daysByApp = Dictionary(grouping: perAppDays, by: \.appID)
 
         let appRows = pageApps.map { model -> AppHealthRow in
             let aggregate = model.id.flatMap { byApp[$0] } ?? Aggregate()
+            let series = paddedDays(
+                (model.id.flatMap { daysByApp[$0] } ?? [])
+                    .map { StatsQueries.DayCount(day: $0.day, count: $0.count) },
+                days: 30
+            ).map(\.count)
             return AppHealthRow(
                 id: model.id?.uuidString ?? "",
                 name: model.name,
@@ -446,7 +476,11 @@ struct DashboardController: RouteCollection {
                 betaSessions: aggregate.testFlight.sessions,
                 crashes: aggregate.crashes,
                 ooms: aggregate.ooms,
-                openGroups: model.id.flatMap { openGroups[$0] } ?? 0
+                betaCrashes: aggregate.betaCrashes,
+                betaOOMs: aggregate.betaOOMs,
+                openGroups: model.id.flatMap { openGroups[$0] } ?? 0,
+                trendSpark: SVGChart.sparkline(series),
+                trend: Trend.direction(of: series).rawValue
             )
         }
         let releaseRows = pageApps.compactMap { model -> LatestReleaseRow? in
@@ -461,6 +495,8 @@ struct DashboardController: RouteCollection {
                 betaRate: aggregate.testFlight.rate,
                 crashes: aggregate.crashes,
                 ooms: aggregate.ooms,
+                betaCrashes: aggregate.betaCrashes,
+                betaOOMs: aggregate.betaOOMs,
                 regressed: regressedByVersion[key] ?? 0
             )
         }
@@ -526,8 +562,11 @@ struct DashboardController: RouteCollection {
             if row.isTestFlight { betaNormal += row.normal; betaAbnormal += row.abnormal }
             else { prodNormal += row.normal; prodAbnormal += row.abnormal }
         }
-        var crashes = 0, ooms = 0
-        for row in crashCounts where row.appID == appID { crashes += row.crashes; ooms += row.ooms }
+        var crashes = 0, ooms = 0, betaCrashes = 0, betaOOMs = 0
+        for row in crashCounts where row.appID == appID {
+            if row.isTestFlight { betaCrashes += row.crashes; betaOOMs += row.ooms }
+            else { crashes += row.crashes; ooms += row.ooms }
+        }
 
         let latestVersion = latestVersions[appID] ?? ""
         let latestRegressed = regressedCounts.first {
@@ -548,6 +587,8 @@ struct DashboardController: RouteCollection {
             totalReports: reportsByApp[appID] ?? 0,
             crashes: crashes,
             ooms: ooms,
+            betaCrashes: betaCrashes,
+            betaOOMs: betaOOMs,
             openGroups: openGroups[appID] ?? 0,
             latestVersion: latestVersion,
             latestRegressed: latestRegressed,
@@ -555,7 +596,7 @@ struct DashboardController: RouteCollection {
             kindDonut: SVGChart.donut(bars(byKind)),
             osDonut: SVGChart.donut(bars(byOS)),
             versionDonut: SVGChart.donut(bars(byVersion)),
-            topGroups: try await groupRows(groupSummaries, on: req.db),
+            topGroups: try await groupRows(groupSummaries, on: req.db, appID: appID),
             activeTab: "overview",
             navApps: navApps,
             selectedAppID: appID.uuidString,
@@ -1318,7 +1359,10 @@ struct DashboardController: RouteCollection {
                 req, formError: error.message,
                 formName: form.name ?? "", formBundleID: form.bundleID ?? ""
             )
-            let view = try await req.view.render("apps", context)
+            // Explicitly typed: the async vs EventLoopFuture render() overloads
+            // resolve differently across toolchains (see authMessage).
+            let rendered: EventLoopFuture<View> = req.view.render("apps", context)
+            let view = try await rendered.get()
             let response = Response(status: .badRequest, body: .init(buffer: view.data))
             response.headers.contentType = .html
             return response
@@ -1375,7 +1419,10 @@ struct DashboardController: RouteCollection {
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
-        let view = try await req.view.render("app-key", context)
+        // Explicitly typed: the async vs EventLoopFuture render() overloads
+        // resolve differently across toolchains (see authMessage).
+        let rendered: EventLoopFuture<View> = req.view.render("app-key", context)
+        let view = try await rendered.get()
         let response = Response(status: .ok, body: .init(buffer: view.data))
         response.headers.contentType = .html
         return response
@@ -1459,9 +1506,11 @@ struct DashboardController: RouteCollection {
     private func accessPageResponse(
         _ req: Request, status: HTTPStatus, formError: String, formEntry: String
     ) async throws -> Response {
-        let view = try await req.view.render(
-            "access", accessContext(req, formError: formError, formEntry: formEntry)
-        )
+        // Explicitly typed: the async vs EventLoopFuture render() overloads
+        // resolve differently across toolchains (see authMessage).
+        let context = try await accessContext(req, formError: formError, formEntry: formEntry)
+        let rendered: EventLoopFuture<View> = req.view.render("access", context)
+        let view = try await rendered.get()
         let response = Response(status: status, body: .init(buffer: view.data))
         response.headers.contentType = .html
         return response
@@ -1521,7 +1570,9 @@ struct DashboardController: RouteCollection {
 
     // MARK: - Helpers
 
-    private func groupRows(_ summaries: [StatsQueries.GroupSummary], on db: Database) async throws -> [GroupRow] {
+    private func groupRows(
+        _ summaries: [StatsQueries.GroupSummary], on db: Database, appID: UUID? = nil
+    ) async throws -> [GroupRow] {
         let sampleIDs = summaries.map(\.sampleID)
         let samples = sampleIDs.isEmpty
             ? []
@@ -1529,8 +1580,19 @@ struct DashboardController: RouteCollection {
         let samplesByID = Dictionary(
             uniqueKeysWithValues: samples.compactMap { model in model.id.map { ($0, model) } }
         )
+        // One grouped query for every row's 30-day series; scoped to the app
+        // when the summaries are (the single-app overview).
+        let dailyCounts = try await StatsQueries.perGroupDailyCounts(
+            on: db, signatures: summaries.map(\.signature), appID: appID
+        )
+        let daysBySignature = Dictionary(grouping: dailyCounts, by: \.signature)
         return summaries.map { summary in
             let sample = samplesByID[summary.sampleID]
+            let series = paddedDays(
+                (daysBySignature[summary.signature] ?? [])
+                    .map { StatsQueries.DayCount(day: $0.day, count: $0.count) },
+                days: 30
+            ).map(\.count)
             return GroupRow(
                 signature: summary.signature,
                 shortSignature: String(summary.signature.prefix(12)),
@@ -1540,7 +1602,9 @@ struct DashboardController: RouteCollection {
                 firstSeen: dayString(summary.firstSeen),
                 lastSeen: dayString(summary.lastSeen),
                 title: sample.map(self.summary(for:)) ?? summary.signature,
-                state: summary.state
+                state: summary.state,
+                trendSpark: SVGChart.sparkline(series),
+                trend: Trend.direction(of: series).rawValue
             )
         }
     }

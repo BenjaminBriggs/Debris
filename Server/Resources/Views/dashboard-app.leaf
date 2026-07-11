@@ -54,12 +54,12 @@
     <div class="stat-tile">
         <div class="eyebrow">Crashes</div>
         <div class="value danger">#(crashes)</div>
-        <div class="caption">last 30 days</div>
+        <div class="caption">production · 30 days#if(betaCrashes > 0): · +#(betaCrashes) TestFlight#endif</div>
     </div>
     <div class="stat-tile">
         <div class="eyebrow">OOM terminations</div>
         <div class="value">#(ooms)</div>
-        <div class="caption">memory limit</div>
+        <div class="caption">memory limit · production#if(betaOOMs > 0): · +#(betaOOMs) TestFlight#endif</div>
     </div>
     <div class="stat-tile">
         <div class="eyebrow">Open groups</div>
@@ -100,13 +100,14 @@
     #else:
     <table>
         <thead>
-            <tr><th>Group</th><th>Kind</th><th class="num">Count</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
+            <tr><th>Group</th><th>Kind</th><th>Trend</th><th class="num">Count</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
         </thead>
         <tbody>
             #for(group in topGroups):
             <tr>
                 <td class="primary"><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
                 <td><span class="badge kind-#(group.kind)">#(group.kind)</span></td>
+                <td class="trend-cell">#if(group.trendSpark != ""):#unsafeHTML(group.trendSpark)<span class="trend-label #(group.trend)">#(group.trend)</span>#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#(group.count)</td>
                 <td class="num">#(group.versions)</td>
                 <td class="num">#(group.firstSeen)</td>

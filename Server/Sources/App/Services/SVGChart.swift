@@ -157,6 +157,31 @@ enum SVGChart {
         """
     }
 
+    /// Tiny inline trend line for table rows and cards — no axes, grid, or
+    /// labels; the adjacent text label (climbing/steady/falling) carries the
+    /// meaning, per the "never encode only in geometry" rule. Empty when the
+    /// series has no signal (the template shows an em dash instead).
+    static func sparkline(_ series: [Int], width: Double = 96, height: Double = 24) -> String {
+        guard series.count > 1, series.contains(where: { $0 > 0 }) else { return "" }
+        let maxValue = max(series.max() ?? 1, 1)
+        let pad = 2.0
+        let plotW = width - pad * 2
+        let plotH = height - pad * 2
+        let stepX = plotW / Double(series.count - 1)
+
+        var line = ""
+        for index in series.indices {
+            let x = pad + Double(index) * stepX
+            let y = pad + plotH * (1 - Double(series[index]) / Double(maxValue))
+            line += index == 0 ? "M\(f(x)),\(f(y)) " : "L\(f(x)),\(f(y)) "
+        }
+        return """
+        <svg viewBox="0 0 \(f(width)) \(f(height))" width="\(f(width))" height="\(f(height))" \
+        role="img" aria-label="Daily trend, peak \(maxValue)" class="chart sparkline">\
+        <path class="spark" d="\(line)"/></svg>
+        """
+    }
+
     /// Donut of categorical shares (OS version, app version) with an inline
     /// legend. Slices beyond the fifth fold into a neutral "rest" wedge. Emits
     /// the whole `.donut-wrap` (svg + legend) so the template needs one

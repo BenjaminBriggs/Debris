@@ -16,20 +16,6 @@ rule) rather than a fabricated number.
   (constraint #4 in `DESIGN-PROMPT.md`). All tokens live in `:root`, so this is
   a second token block plus the `:root[data-theme]` overrides.
 
-- **Per-group / per-app trend sparklines + direction.** The design shows a
-  small trend line and a "climbing / steady / falling" label on group rows and
-  per-app cards. Only one daily series exists today (fleet-wide
-  `StatsQueries.crashesPerDay`, and now an app-filtered variant used by the
-  single-app overview). A per-group daily series and a per-app-per-day grouped
-  query (one query, not one-per-app) plus a trend-direction calculation are
-  needed before these can be wired. The `SVGChart.area` chart is ready to
-  render them.
-
-- **Channel-split crash/OOM counts.** Crash-free *rates* split Production vs
-  TestFlight today (`MetricsQueries.channelSums`), but the crash/OOM *counts* on
-  the overview and per-app cards are aggregated across both channels. Split the
-  counts so beta noise never reads as production regressions.
-
 - **Per-version adoption % and true release date.** The mockup shows
   "62% adoption · shipped 3d ago". Debris stores no install/active-session
   denominator and no release date; the closest proxy is a version's `firstSeen`

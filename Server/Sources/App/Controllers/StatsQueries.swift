@@ -68,6 +68,55 @@ enum StatsQueries {
         return try await sql.raw(query).all(decoding: DayCount.self)
     }
 
+    /// Daily counts for a set of crash groups in one grouped query (never one
+    /// per row), for the group-row sparklines. Only days with reports come
+    /// back; callers pad the gaps.
+    struct SignatureDayCount: Codable {
+        let signature: String
+        let day: Date
+        let count: Int
+    }
+
+    static func perGroupDailyCounts(
+        on db: Database, signatures: [String], days: Int = 30, appID: UUID? = nil
+    ) async throws -> [SignatureDayCount] {
+        guard let sql = db as? SQLDatabase, signatures.isEmpty == false else { return [] }
+        let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
+        return try await sql.raw(
+            """
+            SELECT signature, received_on AS day, count(*)::int AS count
+            FROM crash_reports
+            WHERE signature = ANY(\(bind: signatures))
+              AND received_on > CURRENT_DATE - \(literal: days) \(scope)
+            GROUP BY signature, received_on ORDER BY received_on
+            """
+        ).all(decoding: SignatureDayCount.self)
+    }
+
+    /// Daily counts per app in one grouped query, for the app-row sparklines.
+    struct AppDayCount: Codable {
+        let appID: UUID
+        let day: Date
+        let count: Int
+
+        enum CodingKeys: String, CodingKey {
+            case appID = "app_id"
+            case day, count
+        }
+    }
+
+    static func perAppDailyCounts(on db: Database, days: Int = 30) async throws -> [AppDayCount] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        return try await sql.raw(
+            """
+            SELECT app_id, received_on AS day, count(*)::int AS count
+            FROM crash_reports
+            WHERE received_on > CURRENT_DATE - \(literal: days)
+            GROUP BY app_id, received_on ORDER BY received_on
+            """
+        ).all(decoding: AppDayCount.self)
+    }
+
     static func countsByKind(on db: Database, appID: UUID? = nil) async throws -> [LabelCount] {
         guard let sql = db as? SQLDatabase else { return [] }
         let query: SQLQueryString
@@ -135,18 +184,21 @@ enum StatsQueries {
 
     // MARK: - Overview per-app aggregates (one grouped query per stat family)
 
-    /// Crash and OOM (memoryException) counts per (app, version) over the last
-    /// `days` days, across all apps at once. App totals fold in Swift — the
-    /// counts are additive — so the overview needs no per-app query.
+    /// Crash and OOM (memoryException) counts per (app, version, channel) over
+    /// the last `days` days, across all apps at once. App totals fold in Swift
+    /// — the counts are additive — so the overview needs no per-app query.
+    /// NULL channel counts as production, matching the rate split's rule.
     struct AppVersionCrashCounts: Codable {
         let appID: UUID
         let appVersion: String
+        let isTestFlight: Bool
         let crashes: Int
         let ooms: Int
 
         enum CodingKeys: String, CodingKey {
             case appID = "app_id"
             case appVersion = "app_version"
+            case isTestFlight = "is_testflight"
             case crashes, ooms
         }
     }
@@ -156,11 +208,12 @@ enum StatsQueries {
         return try await sql.raw(
             """
             SELECT app_id, app_version,
+                   COALESCE(is_testflight_app, false) AS is_testflight,
                    count(*) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))::int AS crashes,
                    count(*) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))::int AS ooms
             FROM crash_reports
             WHERE received_on > CURRENT_DATE - \(literal: days)
-            GROUP BY app_id, app_version
+            GROUP BY app_id, app_version, COALESCE(is_testflight_app, false)
             """
         ).all(decoding: AppVersionCrashCounts.self)
     }

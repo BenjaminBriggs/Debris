@@ -84,6 +84,7 @@ public final class DebrisReporter: Sendable {
                 interval: configuration.uploadInterval
             )
             let breadcrumbs = BreadcrumbStore()
+            let installToken = InstallTokenStore()
             // One manager registering everything — late subscription to a
             // second instance would lose data.
             let manager = MetricManager()
@@ -92,7 +93,8 @@ public final class DebrisReporter: Sendable {
                 configuration: configuration,
                 store: diagnosticsStore,
                 coordinator: coordinator,
-                breadcrumbs: breadcrumbs
+                breadcrumbs: breadcrumbs,
+                installToken: installToken
             )
             #if !os(visionOS)
             let metricsConsumer = MetricsConsumer(
@@ -100,7 +102,8 @@ public final class DebrisReporter: Sendable {
                 configuration: configuration,
                 metricsStore: metricsStore,
                 statusStore: statusStore,
-                coordinator: coordinator
+                coordinator: coordinator,
+                installToken: installToken
             )
             #endif
             let foregroundObserver = ForegroundObserver(coordinator: coordinator)

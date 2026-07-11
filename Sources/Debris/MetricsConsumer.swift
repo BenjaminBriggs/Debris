@@ -23,12 +23,14 @@ final class MetricsConsumer: Sendable {
         configuration: DebrisConfiguration,
         metricsStore: PendingStore<MetricsReport>,
         statusStore: StatusStore,
-        coordinator: UploadCoordinator
+        coordinator: UploadCoordinator,
+        installToken: InstallTokenStore
     ) {
         task = Task {
             for await report in manager.metricReports {
-                guard let wire = MetricsMapper.report(
+                guard var wire = MetricsMapper.report(
                     from: report, collects: configuration.metricsCollects) else { continue }
+                wire.installToken = await installToken.current()
                 try? await metricsStore.save(wire)
                 await statusStore.saveLatestMetrics(wire)
                 await coordinator.drainIfDue()

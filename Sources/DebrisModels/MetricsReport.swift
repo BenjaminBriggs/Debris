@@ -15,13 +15,19 @@ public struct MetricsSubmission: Codable, Sendable, Equatable {
 ///
 /// Privacy: enforced structurally — these types have no fields for location,
 /// cellular, luminance, file counts/sizes/capacity, WiFi/cellular transfer,
-/// signpost, or StateReporting families, so none can ever be encoded. No
-/// identifiers; no wall-clock time beyond MetricKit's day-coarse `timeRange`.
+/// signpost, or StateReporting families, so none can ever be encoded. The
+/// only identifier is the 30-day rotating `installToken` (the crash-free
+/// *users* denominator); no wall-clock time beyond MetricKit's day-coarse
+/// `timeRange`.
 public struct MetricsReport: Codable, Sendable, Equatable {
     /// Client-generated at map time and persisted with the pending file so
     /// retries reuse it; the server's idempotency key (mirrors
     /// `CrashReport.reportID`).
     public var reportID: UUID
+    /// The 30-day rotating install token (see `InstallTokenStore` in the
+    /// Debris product) — the distinct-active-devices denominator for
+    /// crash-free users. Optional on the wire; absent from older clients.
+    public var installToken: UUID?
     /// MetricKit's reporting window (already day-coarse).
     public var windowStart: Date
     public var windowEnd: Date
@@ -47,6 +53,7 @@ public struct MetricsReport: Codable, Sendable, Equatable {
 
     public init(
         reportID: UUID = UUID(),
+        installToken: UUID? = nil,
         windowStart: Date,
         windowEnd: Date,
         appBundleID: String? = nil,
@@ -62,6 +69,7 @@ public struct MetricsReport: Codable, Sendable, Equatable {
         metrics: MetricsPayload
     ) {
         self.reportID = reportID
+        self.installToken = installToken
         self.windowStart = windowStart
         self.windowEnd = windowEnd
         self.appBundleID = appBundleID

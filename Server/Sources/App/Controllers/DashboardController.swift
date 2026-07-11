@@ -1515,6 +1515,7 @@ struct DashboardController: RouteCollection {
                 <string>crashes</string>
                 <string>hangs</string>
                 <string>memory_exceptions</string>
+                <string>non_fatals</string>
                 <string>metrics</string>
             </array>
             <!-- Optional: minimum seconds between upload drains (default
@@ -1760,6 +1761,8 @@ struct DashboardController: RouteCollection {
             return "Slow launch (\(duration))"
         case DiagnosticKind.memoryException.rawValue:
             return "Memory exception (OOM) in \(topFrame(model) ?? "unknown frame")"
+        case DiagnosticKind.nonFatal.rawValue:
+            return model.diagnosticRaw.nonFatalMessage ?? "Non-fatal"
         default:
             return model.kind
         }

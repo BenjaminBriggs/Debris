@@ -56,6 +56,71 @@ final class IngestTests: XCTestCase {
         })
     }
 
+    // MARK: - Non-fatals
+
+    func nonFatalReport(message: String, key: String?) -> CrashReport {
+        CrashReport(
+            appBundleID: "com.example.demo", appVersion: "1.2.0", buildNumber: "42",
+            osVersion: "27.0", deviceModel: "iPhone15,3",
+            windowStart: Date(timeIntervalSince1970: 1_752_000_000),
+            windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
+            diagnostics: [Diagnostic(
+                kind: .nonFatal, nonFatalMessage: message, nonFatalKey: key,
+                callStackTree: TestFixtures.emptyTree
+            )]
+        )
+    }
+
+    func testNonFatalIngestGroupsByKeyThenMessage() async throws {
+        try await post(CrashReportSubmission(reports: [
+            nonFatalReport(message: "one", key: "payment"),
+            nonFatalReport(message: "two", key: "payment"),
+            nonFatalReport(message: "one", key: nil),
+        ]), apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .accepted)
+        }
+        let stored = try await CrashReportModel.query(on: app.db).all()
+        XCTAssertEqual(stored.count, 3)
+        // The keyed pair shares a group despite different messages; the
+        // message-only report groups apart.
+        let keyed = stored.filter { $0.diagnosticRaw.nonFatalKey == "payment" }
+            .compactMap(\.signature)
+        XCTAssertEqual(keyed.count, 2)
+        XCTAssertEqual(Set(keyed).count, 1)
+        let unkeyed = stored.first { $0.diagnosticRaw.nonFatalKey == nil }?.signature
+        XCTAssertNotNil(unkeyed)
+        XCTAssertNotEqual(unkeyed, keyed.first)
+    }
+
+    func testNonFatalValidationRejectsMissingOrOversizedFields() async throws {
+        // No message: no identity, rejected.
+        try await post(
+            CrashReportSubmission(reports: [nonFatalReport(message: "", key: nil)]),
+            apiKey: registeredApp.apiKey
+        ) { res in
+            XCTAssertEqual(res.status, .unprocessableEntity)
+        }
+        // Oversized message and key.
+        try await post(
+            CrashReportSubmission(reports: [
+                nonFatalReport(message: String(repeating: "a", count: 501), key: nil)
+            ]),
+            apiKey: registeredApp.apiKey
+        ) { res in
+            XCTAssertEqual(res.status, .unprocessableEntity)
+        }
+        try await post(
+            CrashReportSubmission(reports: [
+                nonFatalReport(message: "ok", key: String(repeating: "k", count: 201))
+            ]),
+            apiKey: registeredApp.apiKey
+        ) { res in
+            XCTAssertEqual(res.status, .unprocessableEntity)
+        }
+        let count = try await CrashReportModel.query(on: app.db).count()
+        XCTAssertEqual(count, 0)
+    }
+
     // MARK: - Tests
 
     func testIngestAcceptsValidSubmission() async throws {

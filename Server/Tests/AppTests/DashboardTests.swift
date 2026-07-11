@@ -300,6 +300,46 @@ final class DashboardTests: XCTestCase {
         }
     }
 
+    func testNonFatalRendersMessageAndBadgeOnCrashesList() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let submission = CrashReportSubmission(reports: [CrashReport(
+            appBundleID: "com.example.demo", appVersion: "1.2.0", buildNumber: "42",
+            osVersion: "27.0", deviceModel: "iPhone15,3",
+            windowStart: Date(timeIntervalSince1970: 1_752_000_000),
+            windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
+            diagnostics: [Diagnostic(
+                kind: .nonFatal, nonFatalMessage: "payment decode failed",
+                nonFatalKey: "payment-decode", callStackTree: TestFixtures.emptyTree
+            )]
+        )])
+        let body = try CrashReportCoding.encoder().encode(submission)
+        try await app.test(.POST, "/api/v1/reports", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: "X-API-Key", value: registered.apiKey)
+            req.headers.contentType = .json
+            req.body = ByteBuffer(data: body)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .accepted)
+        })
+
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard/crashes", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("payment decode failed"))
+            XCTAssertTrue(html.contains("kind-nonFatal"))
+        })
+        // The kind filter offers non-fatals alongside the MetricKit kinds.
+        try await app.test(.GET, "/dashboard/crashes?kind=nonFatal", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("payment decode failed"))
+        })
+    }
+
     func testCrashesKeysetPagination() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

@@ -88,6 +88,59 @@ final class VersionsTests: XCTestCase {
         return authCookie
     }
 
+    func testAdoptionAndReleaseDateOnVersionsPage() async throws {
+        try await seedTwoVersions()
+        // Two production devices on 1.1.0, one still on 1.0.0 → 67% / 33%.
+        let straggler = UUID()
+        for (version, token) in [("1.1.0", UUID()), ("1.1.0", UUID()), ("1.0.0", straggler)] {
+            let metrics = MetricsReportModel(
+                report: TestFixtures.metricsReport(
+                    installToken: token, appVersion: version, isTestFlight: false
+                ),
+                appID: registeredApp.id!
+            )
+            metrics.receivedOn = Calendar(identifier: .gregorian).startOfDay(for: Date())
+            try await metrics.create(on: app.db)
+        }
+        let cookie = try await login()
+        let path = "/dashboard/apps/\(registeredApp.id!.uuidString)/versions"
+
+        // Extract the CSRF token from the admin set-release-date form.
+        var token = ""
+        try await app.test(.GET, path, beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("67%"))
+            XCTAssertTrue(html.contains("33%"))
+            XCTAssertTrue(html.contains("Set release date"))
+            if let start = html.range(of: "name=\"csrfToken\" value=\"") {
+                token = String(html[start.upperBound...].prefix(while: { $0 != "\"" }))
+            }
+        })
+        XCTAssertFalse(token.isEmpty)
+
+        try await app.test(.POST, "/dashboard/apps/\(registeredApp.id!.uuidString)/release-date",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: cookie)
+                try req.content.encode(
+                    ["csrfToken": token, "appVersion": "1.1.0", "releasedOn": "2026-07-05"],
+                    as: .urlEncodedForm
+                )
+            }, afterResponse: { res async in
+                XCTAssertEqual(res.status, .seeOther)
+            }
+        )
+        try await app.test(.GET, path, beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            let row = res.body.string.components(separatedBy: "<tr>")
+                .first { $0.contains(">1.1.0</a>") } ?? ""
+            XCTAssertTrue(row.contains("2026-07-05"))
+        })
+    }
+
     // MARK: - Seeding helpers
 
     /// Midnight UTC for an ISO day string, matching the dashboard's day-coarse
@@ -244,13 +297,18 @@ final class VersionsTests: XCTestCase {
             afterResponse: { res async in
                 XCTAssertEqual(res.status, .ok)
                 let html = self.compact(res.body.string)
-                // Build, crashes, hangs, groups, new groups, first/last seen.
+                // Build, adoption/released placeholders (no tokens or markers
+                // seeded), crashes, hangs, groups, new groups, first/last seen.
+                let placeholders = "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
+                    + "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
                 XCTAssertTrue(html.contains(
-                    ">1.1.0</a></td><td>2</td><td>2</td><td>1</td><td>2</td><td>1</td>"
+                    ">1.1.0</a></td><td>2</td>" + placeholders
+                        + "<td>2</td><td>1</td><td>2</td><td>1</td>"
                         + "<td>2026-07-05</td><td>2026-07-05</td>"
                 ))
                 XCTAssertTrue(html.contains(
-                    ">1.0.0</a></td><td>1</td><td>2</td><td>0</td><td>1</td><td>1</td>"
+                    ">1.0.0</a></td><td>1</td>" + placeholders
+                        + "<td>2</td><td>0</td><td>1</td><td>1</td>"
                         + "<td>2026-07-01</td><td>2026-07-01</td>"
                 ))
                 XCTAssertTrue(html.contains("/dashboard/crashes?version=1.1.0"))

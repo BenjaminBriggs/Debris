@@ -30,6 +30,7 @@ func configure(_ app: Application) async throws {
     app.migrations.add(HashAPIKeys())
     app.migrations.add(CreateDashboardAccess())
     app.migrations.add(AddInstallToken())
+    app.migrations.add(CreateReleaseMarker())
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"

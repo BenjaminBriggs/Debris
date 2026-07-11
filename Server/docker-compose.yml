@@ -25,13 +25,13 @@ services:
       # metrics) on first boot, when the database is empty. Set to "true" to
       # explore the UI without a live SDK; remove/false for a clean instance.
       # You can also run it on demand: `docker compose run --rm app seed-demo`.
-      DEMO_SEED: "false"
+      DEMO_SEED: "true"
     ports:
-      - '8080:8080'
+      - "8080:8080"
     # auth.localhost must reach dex (published on the host) from inside the
     # container for the server-side token exchange.
     extra_hosts:
-      - 'auth.localhost:host-gateway'
+      - "auth.localhost:host-gateway"
 
   # Local OpenID Connect provider for development. See dex/config.yaml.
   dex:
@@ -41,7 +41,7 @@ services:
     volumes:
       - ./dex/config.yaml:/etc/dex/config.yaml:ro
     ports:
-      - '5557:5557'
+      - "5557:5557"
 
   postgres:
     image: postgres:17
@@ -55,12 +55,12 @@ services:
       # `swift test` against localhost:5433 (Swift has no hot reload in a
       # container; the app service is for full-environment parity).
       # Host port 5433, clear of a local Postgres on 5432.
-      - '5433:5432'
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init-db:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U admin -d debris']
+      test: ["CMD-SHELL", "pg_isready -U admin -d debris"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -76,7 +76,7 @@ services:
       PGADMIN_DEFAULT_PASSWORD: admin123
     ports:
       # 5051, clear of a local pgAdmin on 5050.
-      - '5051:80' # open http://localhost:5051
+      - "5051:80" # open http://localhost:5051
     volumes:
       - pgadmin_data:/var/lib/pgadmin
       - ./pgadmin/servers.json:/pgadmin4/servers.json

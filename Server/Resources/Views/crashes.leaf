@@ -35,6 +35,11 @@
     <button type="submit" class="btn-primary">Filter</button>
 </form>
 
+<div class="card">
+    <div class="card-head"><h2>By kind</h2><span class="card-note">all diagnostics · last 30 days</span></div>
+    #unsafeHTML(kindBars)
+</div>
+
 <div class="card flush">
     <table>
         <thead>

@@ -42,6 +42,18 @@ rule) rather than a fabricated number.
 
 ## Planned
 
+- **Documentation.** Top-notch docs covering three things, kept distinct:
+  *how to use the SDK* (integrate, configure DebrisConfig.plist, breadcrumbs,
+  debug UI, symbol upload from CI), *what Debris does* (the pipeline:
+  MetricKit delivery → wire mapping → disk queue → batched upload → ingest →
+  grouping/triage → dashboard), and *what data it collects and how* — a full
+  data inventory: every field on the wire, where MetricKit sources it, why
+  it's collected, alongside the explicit not-collected list and the
+  install-token rotation contract. Likely shape: a DocC catalog on the
+  Debris package (API reference + articles) plus a data-inventory page the
+  READMEs link to; the privacy claims should be verifiable by reading it
+  next to `DiagnosticMapper`/`MetricsMapper`.
+
 - **Non-fatal events.** A developer API on `DebrisReporter` — e.g.
   `capture("payment decode failed")` / `capture(error)` — that records a
   developer-defined event, queues it in the pending store, and uploads it

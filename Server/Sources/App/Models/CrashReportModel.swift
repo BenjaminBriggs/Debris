@@ -50,6 +50,11 @@ final class CrashReportModel: Model, @unchecked Sendable {
     @OptionalField(key: "install_token")
     var installToken: UUID?
 
+    /// The sampling fraction the client reported under; NULL = 1 (unsampled).
+    /// Count aggregates scale by 1/rate to estimate fleet totals.
+    @OptionalField(key: "sample_rate")
+    var sampleRate: Double?
+
     @OptionalField(key: "signal")
     var signal: Int?
 
@@ -119,6 +124,7 @@ final class CrashReportModel: Model, @unchecked Sendable {
         self.isTestFlightApp = report.isTestFlightApp
         self.lowPowerModeEnabled = report.lowPowerModeEnabled
         self.installToken = report.installToken
+        self.sampleRate = report.sampleRate
         self.signal = diagnostic.signal
         self.exceptionType = diagnostic.exceptionType
         self.exceptionCode = diagnostic.exceptionCode.map(Int64.init(bitPattern:))

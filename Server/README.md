@@ -29,6 +29,22 @@ swift test                    # uses the debris_test database
 Host ports 5433/5051/5557 leave the defaults (5432/5050/5556) free for a
 Postgres, pgAdmin or Dex already running on your machine.
 
+### Demo data
+
+To explore the dashboard without a live SDK, populate it with realistic fake
+data (three apps, ~30 days of crashes/hangs/OOMs across versions and channels,
+per-device metric reports, triaged groups, release dates):
+
+```sh
+swift run App seed-demo           # seeds when the DB has no apps
+swift run App seed-demo --force   # seed even if apps already exist
+```
+
+Or seed automatically on boot by setting `DEMO_SEED=true` (env var / compose):
+it runs once when the database is empty and is otherwise a no-op. Never runs
+unless asked for. The data is written through the same model mappers ingest
+uses, so it behaves exactly like real reports.
+
 CI (`.github/workflows/ci.yml`) runs the test suite on Linux against a
 postgres service container and builds the Docker image with the
 parent-directory context; both jobs check out this repo and the sibling

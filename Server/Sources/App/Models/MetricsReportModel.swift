@@ -51,6 +51,10 @@ final class MetricsReportModel: Model, @unchecked Sendable {
     @OptionalField(key: "install_token")
     var installToken: UUID?
 
+    /// The sampling fraction the client reported under; NULL = 1 (unsampled).
+    @OptionalField(key: "sample_rate")
+    var sampleRate: Double?
+
     /// Carried so the dashboard can flag approximate per-version attribution
     /// (the environment's version is the *latest* version in the window).
     @OptionalField(key: "includes_multiple_app_versions")
@@ -76,6 +80,7 @@ final class MetricsReportModel: Model, @unchecked Sendable {
         self.deviceModel = report.deviceModel
         self.isTestFlightApp = report.isTestFlightApp
         self.installToken = report.installToken
+        self.sampleRate = report.sampleRate
         self.includesMultipleAppVersions = report.includesMultipleAppVersions
         self.payload = report.metrics
     }

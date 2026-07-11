@@ -73,12 +73,13 @@ enum MetricsQueries {
         // without the family simply doesn't count. Casts are bigint end to
         // end: rows predating the ingest range check can carry Int64-wide
         // values, and a per-row (or summed) ::int would raise "integer out of
-        // range" and 500 the metrics page.
+        // range" and 500 the metrics page. Counts weight by 1/sample_rate
+        // (sampled fleets read as estimated totals); rates cancel the weight.
         func fg(_ field: String, as alias: String) -> String {
-            "COALESCE(sum((payload#>>'{foregroundTermination,\(field)}')::bigint), 0)::bigint AS \(alias)"
+            "COALESCE(round(sum((payload#>>'{foregroundTermination,\(field)}')::bigint / COALESCE(sample_rate, 1))), 0)::bigint AS \(alias)"
         }
         func bg(_ field: String, as alias: String) -> String {
-            "COALESCE(sum((payload#>>'{backgroundTermination,\(field)}')::bigint), 0)::bigint AS \(alias)"
+            "COALESCE(round(sum((payload#>>'{backgroundTermination,\(field)}')::bigint / COALESCE(sample_rate, 1))), 0)::bigint AS \(alias)"
         }
         let columns = [
             fg("normalTerminationCount", as: "fg_normal"),
@@ -173,8 +174,8 @@ enum MetricsQueries {
             """
             SELECT app_id, app_version,
                    COALESCE(is_testflight_app, FALSE) AS is_testflight,
-                   COALESCE(sum((payload#>>'{foregroundTermination,normalTerminationCount}')::bigint), 0)::bigint AS normal,
-                   COALESCE(sum((payload#>>'{foregroundTermination,abnormalTerminationCount}')::bigint), 0)::bigint AS abnormal
+                   COALESCE(round(sum((payload#>>'{foregroundTermination,normalTerminationCount}')::bigint / COALESCE(sample_rate, 1))), 0)::bigint AS normal,
+                   COALESCE(round(sum((payload#>>'{foregroundTermination,abnormalTerminationCount}')::bigint / COALESCE(sample_rate, 1))), 0)::bigint AS abnormal
             FROM metrics_reports
             WHERE received_on > CURRENT_DATE - \(literal: days)
             GROUP BY app_id, app_version, COALESCE(is_testflight_app, FALSE)

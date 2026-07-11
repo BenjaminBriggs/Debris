@@ -42,10 +42,19 @@
             <div class="meta">#(app.reportCount) diagnostics · registered #(app.createdOn) · <a href="/dashboard/apps/#(app.id)/versions">Versions</a> · <a href="/dashboard/apps/#(app.id)/metrics">Metrics</a> · <a href="/dashboard?app=#(app.id)">Overview</a></div>
         </div>
         #if(isAdmin):
-        <form method="post" action="/dashboard/apps/#(app.id)/rotate-key" class="rotate-key">
-            <input type="hidden" name="csrfToken" value="#(csrfToken)">
-            <button type="submit" class="btn-secondary">Rotate key</button>
-        </form>
+        <div class="app-actions">
+            <form method="post" action="/dashboard/apps/#(app.id)/sample-rate" class="rotate-key">
+                <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                <label class="field">Sampling %
+                    <input type="number" name="samplePercent" min="1" max="100" value="#(app.samplePercent)">
+                </label>
+                <button type="submit" class="btn-secondary">Set</button>
+            </form>
+            <form method="post" action="/dashboard/apps/#(app.id)/rotate-key" class="rotate-key">
+                <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                <button type="submit" class="btn-secondary">Rotate key</button>
+            </form>
+        </div>
         #endif
     </div>
     <div class="app-body">
@@ -67,7 +76,13 @@
 #endfor
 #endif
 #if(isAdmin):
-<p class="footnote">Rotating a key takes effect immediately: the old key stops working and builds need the newly issued plist.</p>
+<p class="footnote">Rotating a key takes effect immediately: the old key stops
+working and builds need the newly issued plist. Sampling below 100% is for
+large fleets: each install reports wholesale or not at all (re-rolled at each
+30-day token rotation), dashboard counts scale to estimated totals, and the
+rate ships in the plist — it only affects builds bundling a newly issued one.
+Small fleets should stay at 100%: sampled counts are estimates, and rare
+crashes may go unreported.</p>
 #endif
 #endexport
 #endextend

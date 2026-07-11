@@ -1,0 +1,98 @@
+# Data Inventory
+
+Every field that leaves the device, where it comes from, and why it is
+collected — plus the explicit list of what never leaves and how that is
+enforced. Verify this page against `DiagnosticMapper`, `MetricsMapper`, and
+the `DebrisModels` wire structs; if they ever disagree, the code is the
+truth and this page has a bug.
+
+## Identifiers — the whole story
+
+| Field | What it is | Linkability |
+| --- | --- | --- |
+| `reportID` | Random UUID per report, generated at map time. | The server's idempotency key. Links retries of *one report*, nothing else. |
+| `installToken` | Random, app-scoped UUID from `InstallTokenStore`. | Links one install's reports **within a 30-day epoch** for distinct-device counts ("users affected", crash-free users, adoption). Rotated every 30 days with the old value destroyed, so reports more than an epoch apart are unlinkable regardless of server behavior. Never hardware-derived (no IDFV/IDFA), never shared across apps, resets on reinstall. |
+| `sampleRate` | The sampling fraction the install reports under, when below 1. | Not an identifier; lets the server scale counts by 1/rate. |
+
+There is no user identity, no email, no account linkage, and no way to look
+up "what did this person's device do" beyond one epoch. Combining a token
+with out-of-band knowledge can identify at most one month of one install's
+reports — that is the accepted, documented cost of user counts, decided
+explicitly (see the server ROADMAP).
+
+## Diagnostic reports (`/api/v1/reports`)
+
+Per report — all sourced from `DiagnosticReport.environment` unless noted:
+
+| Field | MetricKit source | Why |
+| --- | --- | --- |
+| `appBundleID` | `bundleIdentifier` | Bundle-ID binding at ingest (key can only submit for its own app). |
+| `appVersion`, `buildNumber` | `applicationVersion`, `applicationBuildVersion` | Version health, regression detection, adoption. |
+| `osVersion` | `osVersion.number` (e.g. "27.0") | OS breakdowns. The OS *build* number is deliberately not read. |
+| `platform` | `osVersion.platform` | iOS/macOS split. |
+| `deviceModel` | `deviceType` | Hardware family only (e.g. `iPhone15,3`). |
+| `platformArchitecture` | `platformArchitecture` | Symbolication correctness. |
+| `isTestFlightApp` | `isTestFlightApp` | Production/TestFlight split — beta noise never blends into headlines. |
+| `lowPowerModeEnabled` | `lowPowerModeEnabled` | Triage context (hangs under low power). |
+| `windowStart`, `windowEnd` | `timeRange` | MetricKit's reporting window — already day-coarse. The only time on the wire. |
+
+Per diagnostic, by kind (from `DiagnosticReport.result`):
+
+| Kind | Fields | Source |
+| --- | --- | --- |
+| crash | `terminationReason`, `terminationCategory` (e.g. `badAccess`), `exceptionType`, `exceptionCode`, `signal`, `virtualMemoryRegionInfo`, `objcExceptionName`, `objcExceptionClassName` | `CrashDiagnostic`. Only the exception *identity* strings — never `composedMessage`/`formatString`/`arguments`, which can embed user content. |
+| hang | `hangDurationSeconds` | `HangDiagnostic.hangDuration` |
+| cpuException | `totalCPUTimeSeconds`, `totalSampledTimeSeconds` | `CPUExceptionDiagnostic` |
+| diskWriteException | `writesCausedBytes` | `DiskWriteExceptionDiagnostic` |
+| appLaunch | `launchDurationSeconds` | `AppLaunchDiagnostic` |
+| memoryException | kind + stack only | `MemoryExceptionDiagnostic` has no scalar fields. |
+| nonFatal | `nonFatalMessage`, `nonFatalKey`, `nonFatalContext` | Developer-authored via `capture(_:key:context:)` — **never put user content in them**; server caps sizes. |
+
+Every diagnostic carries `callStackTree`: threads of frames as
+`binaryUUID + address + offsetIntoBinaryTextSegment`, with binary *names*
+deduplicated in a `binaryInfo` map. Stacks are **not symbolicated
+on-device** — no symbol names leave the device; the server resolves frames
+only against symbol maps you upload.
+
+Crashes and memory exceptions also carry `breadcrumbs`: developer-authored
+messages (≤200 chars, ≤100/session) with **offsets from session start** —
+never wall-clock time.
+
+## Metric reports (`/api/v1/metrics`)
+
+One payload per device per day of use. Environment fields mirror the table
+above (all optional; `appVersion` is MetricKit's `latestApplicationVersion`,
+flagged with `includesMultipleAppVersions` when approximate). Families, all
+from Apple's daily aggregates:
+
+- Collected by default (`metrics`): `hangTime`, `hitchTime`,
+  `scrollHitchTime`, `applicationResumeTime`, `timeToFirstDraw`,
+  `optimizedTimeToFirstDraw`, `extendedLaunch` histograms/rates, and
+  `foregroundTermination`/`backgroundTermination` counts — the crash-free
+  denominator, from Apple's own tallies rather than any launch ping.
+- Opt-in (`resource_metrics`): `cpuTimeSeconds`, `cpuInstructionsCount`,
+  `peakMemoryBytes`, `suspendedMemoryBytes`, `gpuTimeSeconds`,
+  `metalFrameRate` (per developer-named Metal layer).
+
+## Never collected
+
+Enforced structurally — the wire types have no fields for these and the
+mappers never read the source properties:
+
+- Location activity, cellular condition, pixel luminance, battery,
+  device-storage/disk capacity, network transfer volumes.
+- NSException `composedMessage` / `formatString` / `arguments`.
+- `regionFormat` (locale), `pid`, signpost data, StateReporting.
+- OS build numbers; any wall-clock timestamp beyond the day-coarse window;
+  symbol names.
+- Client IP addresses — the server never reads, stores, or logs them, and
+  runs no access log.
+
+## Server-side handling
+
+- `received_on` is a DATE. Retention deletes reports after
+  `RETENTION_MONTHS` (default 6) automatically — it cannot be disabled.
+- API keys are stored as SHA-256 digests; the raw report JSON is stored
+  verbatim (`diagnostic_raw`) for re-grouping and display.
+- Under sampling, dashboard counts are estimates scaled by 1/rate; the raw
+  rows remain exactly what clients sent.

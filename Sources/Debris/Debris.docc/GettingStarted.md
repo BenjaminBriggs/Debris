@@ -1,0 +1,103 @@
+# Getting Started
+
+Integrate Debris in an app in three steps: register the app on your
+DebrisServer dashboard, bundle the generated plist, and call `start()`.
+
+## Requirements
+
+- iOS 27 / macOS 27 (Mac Catalyst 27) deployment target — Debris uses
+  MetricKit's Swift-native `diagnosticReports`/`metricReports` sequences.
+  tvOS targets compile (the module is empty there); on visionOS diagnostics
+  work but MetricKit provides no metric reports.
+- Swift 6. The package has zero dependencies.
+- A running [DebrisServer](https://github.com/OWNER/DebrisServer).
+
+## 1. Register the app
+
+On the dashboard, open **Apps ▸ Register an app** (name + bundle ID). The
+response shows the app's API key and a generated `DebrisConfig.plist`
+**once** — keys are stored hashed server-side and cannot be retrieved later.
+Download the plist now; if it's lost, rotate the key for a new one.
+
+## 2. Bundle DebrisConfig.plist
+
+Add the plist to your app target. Its keys:
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `endpoint_url` | yes | Full reports URL, e.g. `https://host/api/v1/reports`. The metrics URL is derived as its sibling. |
+| `api_key` | yes | The app's ingest token (`dbr_…`). Low-privilege: it can only submit reports for its own bundle ID. |
+| `collects` | no | Exactly what to collect. Absent = defaults (`crashes`, `hangs`, `memory_exceptions`, `non_fatals`, plus performance `metrics`). Other values: `cpu_exceptions`, `disk_write_exceptions`, `app_launches`, `resource_metrics` (opt-in CPU/GPU/memory tier). |
+| `upload_interval` | no | Minimum seconds between successful upload drains. Default 86400 — one drain per day; `0` uploads at every opportunity. |
+| `sample_rate` | no | Install-cohort sampling fraction `(0...1]`, default 1. Set from the dashboard for large fleets only — see <doc:DataInventory>. |
+
+## 3. Start the reporter
+
+Call once, early in launch:
+
+```swift
+import Debris
+
+try DebrisReporter.shared.start()   // reads DebrisConfig.plist
+```
+
+Manual setups and tests can pass a ``DebrisConfiguration`` directly via
+``DebrisReporter/start(configuration:)``.
+
+## Breadcrumbs
+
+Record app events to see what led up to a crash:
+
+```swift
+DebrisReporter.shared.addBreadcrumb("opened checkout")
+```
+
+Kept on disk per session (last 100, messages capped at 200 characters),
+timestamped as offsets from session start, and attached to crashes and
+memory exceptions from that session. Never put user content in messages.
+
+## Non-fatal events
+
+Record an error your code handled but wants counted, grouped, and triaged
+like a crash:
+
+```swift
+DebrisReporter.shared.capture(
+    "payment decode failed",
+    key: "payment-decode",                       // stable group identity
+    context: ["endpoint": "/v2/checkout"]        // detail-page key/values
+)
+```
+
+The event carries the calling thread's unsymbolicated stack and the current
+session's breadcrumbs, and uploads with the next due drain. Capped at 100
+per session. See ``DebrisReporter/capture(_:key:context:)``.
+
+## Debug UI
+
+The `DebrisDebugUI` library product ships `DebrisStatusView`, a SwiftUI view
+for your app's debug menu: the latest metric report's histograms, pending
+queue depths, and the last successful upload. The underlying data is
+available as ``DebrisReporter/statusSnapshot()``.
+
+## Symbolication
+
+Call stacks arrive server-side as `binary + UUID + offset`. Upload symbol
+maps from your dSYMs — typically from CI at release time, which also stamps
+the version's release date on the dashboard:
+
+```sh
+debris-symbols MyApp.app.dSYM --app-version 1.2.0 --build-number 42 \
+    --upload https://debris.example.com --api-key dbr_...
+```
+
+The dashboard then resolves frames lazily on first view. Symbol-level only;
+file/line resolution stays offline with your dSYMs.
+
+## Testing the integration
+
+MetricKit produces no diagnostics in the Simulator. To test end to end: run
+the app on a device, crash it, relaunch — the diagnostic delivers on a later
+launch. `capture(_:)` works anywhere immediately, including the Simulator.
+Server-side, `swift run App seed-demo` fills the dashboard with realistic
+demo data without any device.

@@ -322,6 +322,10 @@ struct DashboardController: RouteCollection {
         let appName: String
         let appID: String
         let prodRate: String
+        /// Crash-free *users*: distinct production install tokens with no
+        /// crash/OOM ÷ distinct active tokens, last 30 days. Em dash until
+        /// token-carrying clients report.
+        let usersRate: String
         let prodSessions: Int
         let betaRate: String
         let betaSessions: Int
@@ -359,6 +363,9 @@ struct DashboardController: RouteCollection {
         // climbing/steady/falling direction label.
         let trendSpark: String
         let trend: String
+        /// Distinct install tokens over the last 30 days. 0 (no tokens —
+        /// pre-token clients) renders as an em dash, never a fabricated count.
+        let users: Int
     }
 
     /// All registered apps for the nav selector, sorted by name.
@@ -568,6 +575,15 @@ struct DashboardController: RouteCollection {
             else { crashes += row.crashes; ooms += row.ooms }
         }
 
+        // Crash-free users from distinct install tokens; em dash without an
+        // active-device denominator (pre-token clients).
+        let userCounts = try await StatsQueries.userCounts(on: req.db)[appID]
+        let usersRate = userCounts.flatMap { counts -> String? in
+            guard counts.active > 0 else { return nil }
+            let fraction = 1 - Double(min(counts.crashed, counts.active)) / Double(counts.active)
+            return String(format: "%.2f%%", fraction * 100)
+        } ?? ""
+
         let latestVersion = latestVersions[appID] ?? ""
         let latestRegressed = regressedCounts.first {
             $0.appID == appID && $0.appVersion == latestVersion
@@ -581,6 +597,7 @@ struct DashboardController: RouteCollection {
             appName: app.name,
             appID: appID.uuidString,
             prodRate: rate(normal: prodNormal, abnormal: prodAbnormal),
+            usersRate: usersRate,
             prodSessions: prodNormal + prodAbnormal,
             betaRate: rate(normal: betaNormal, abnormal: betaAbnormal),
             betaSessions: betaNormal + betaAbnormal,
@@ -1580,9 +1597,13 @@ struct DashboardController: RouteCollection {
         let samplesByID = Dictionary(
             uniqueKeysWithValues: samples.compactMap { model in model.id.map { ($0, model) } }
         )
-        // One grouped query for every row's 30-day series; scoped to the app
-        // when the summaries are (the single-app overview).
+        // One grouped query each for every row's 30-day series and distinct
+        // users; scoped to the app when the summaries are (the single-app
+        // overview).
         let dailyCounts = try await StatsQueries.perGroupDailyCounts(
+            on: db, signatures: summaries.map(\.signature), appID: appID
+        )
+        let usersBySignature = try await StatsQueries.usersPerGroup(
             on: db, signatures: summaries.map(\.signature), appID: appID
         )
         let daysBySignature = Dictionary(grouping: dailyCounts, by: \.signature)
@@ -1604,7 +1625,8 @@ struct DashboardController: RouteCollection {
                 title: sample.map(self.summary(for:)) ?? summary.signature,
                 state: summary.state,
                 trendSpark: SVGChart.sparkline(series),
-                trend: Trend.direction(of: series).rawValue
+                trend: Trend.direction(of: series).rawValue,
+                users: usersBySignature[summary.signature] ?? 0
             )
         }
     }

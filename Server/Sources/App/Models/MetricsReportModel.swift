@@ -46,6 +46,11 @@ final class MetricsReportModel: Model, @unchecked Sendable {
     @OptionalField(key: "is_testflight_app")
     var isTestFlightApp: Bool?
 
+    /// The client's 30-day rotating install token — the distinct-active-
+    /// devices denominator for crash-free users. Nullable (pre-token clients).
+    @OptionalField(key: "install_token")
+    var installToken: UUID?
+
     /// Carried so the dashboard can flag approximate per-version attribution
     /// (the environment's version is the *latest* version in the window).
     @OptionalField(key: "includes_multiple_app_versions")
@@ -70,6 +75,7 @@ final class MetricsReportModel: Model, @unchecked Sendable {
         self.platform = report.platform
         self.deviceModel = report.deviceModel
         self.isTestFlightApp = report.isTestFlightApp
+        self.installToken = report.installToken
         self.includesMultipleAppVersions = report.includesMultipleAppVersions
         self.payload = report.metrics
     }

@@ -44,6 +44,12 @@ final class CrashReportModel: Model, @unchecked Sendable {
     @OptionalField(key: "low_power_mode")
     var lowPowerModeEnabled: Bool?
 
+    /// The client's 30-day rotating install token, for distinct-device
+    /// counts. Nullable: absent from pre-token clients. Linkability is capped
+    /// client-side by the rotation, not by anything the server does.
+    @OptionalField(key: "install_token")
+    var installToken: UUID?
+
     @OptionalField(key: "signal")
     var signal: Int?
 
@@ -112,6 +118,7 @@ final class CrashReportModel: Model, @unchecked Sendable {
         self.deviceModel = report.deviceModel
         self.isTestFlightApp = report.isTestFlightApp
         self.lowPowerModeEnabled = report.lowPowerModeEnabled
+        self.installToken = report.installToken
         self.signal = diagnostic.signal
         self.exceptionType = diagnostic.exceptionType
         self.exceptionCode = diagnostic.exceptionCode.map(Int64.init(bitPattern:))

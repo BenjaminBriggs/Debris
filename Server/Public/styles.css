@@ -42,6 +42,7 @@
     --good: #3d8f6b;
     --danger: #e0632e;
     --warn: #d2ad3e;
+    --input-bg: #ffffff;
 
     /* Categorical series ramp — shared with SVGChart.swift via these vars. */
     --series-1: #2f6d70;
@@ -101,6 +102,13 @@ nav .brand {
 
 nav .brand svg { display: block; height: 26px; width: auto; }
 
+/* Inline wordmark: the name inherits the theme's text color; the debris
+   fragments use brand tokens so both flip in dark mode. */
+.brand svg text { fill: currentColor; }
+.wm-teal { fill: var(--accent); }
+.wm-teal2 { fill: var(--series-2); }
+.wm-orange { fill: var(--danger); }
+
 .nav-tabs { display: flex; gap: 24px; align-items: stretch; }
 
 .nav-tabs a {
@@ -140,7 +148,7 @@ nav .nav-right {
     padding: 7px 12px;
     font: 13px var(--font-body);
     color: var(--text-secondary);
-    background: #fff;
+    background: var(--input-bg);
 }
 
 nav .divider { width: 1px; height: 22px; background: var(--border); }
@@ -408,12 +416,12 @@ button, .btn {
 .btn-primary:hover, button[type="submit"]:hover { background: var(--accent-hover); }
 
 .btn-secondary {
-    background: #fff;
+    background: var(--input-bg);
     color: var(--text-primary);
     border: 1.5px solid var(--border-strong);
 }
 .btn-outline {
-    background: #fff;
+    background: var(--input-bg);
     color: var(--accent);
     border: 1.5px solid var(--accent);
     text-decoration: none;
@@ -437,7 +445,7 @@ button, .btn {
 }
 
 select, input[type="text"], input[type="password"], textarea {
-    background: #fff;
+    background: var(--input-bg);
     color: var(--text-primary);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-ctl);
@@ -717,3 +725,62 @@ body.login-page {
     margin-bottom: 24px;
 }
 .login-box .actions a { display: block; text-align: center; }
+
+/* ---- Dark theme ------------------------------------------------------ */
+/* Derived from "Debris Screens Dark.dc.html". Every component is token-driven,
+   so most of dark mode is this one token override; the block below it only
+   re-tints the handful of rules that carry literal (badge/callout) colors. */
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --surface-page: #141a1e;
+        --surface-card: #1a2127;
+        --surface-nav: #1a2127;
+        --surface-inset: #232c33;
+
+        --border: #2a343c;
+        --border-soft: #232c33;
+        --border-strong: #2f3a42;
+
+        --text-primary: #e7ecef;
+        --text-secondary: #aeb9c1;
+        --text-muted: #869099;
+        --text-faint: #6f7a84;
+
+        --accent: #5cb6b9;
+        --accent-hover: #7ccbce;
+        --good: #57c295;
+        --danger: #f47a4a;
+        --warn: #e2c15c;
+        --input-bg: #20282f;
+
+        --series-1: #5cb6b9;
+        --series-2: #3f8f92;
+        --series-3: #2f5a5c;
+        --series-4: #7fa3c6;
+        --series-5: #9995d6;
+    }
+
+    /* Badge tints: deep, low-chroma fills that read on the dark card. */
+    .badge.kind-crash, .badge.kind-memoryException,
+    .badge.badge-open { border-color: #5e3620; background: #2e1a10; }
+    .badge.kind-hang { color: #e2c15c; border-color: #5a4d24; background: #2a2413; }
+    .badge.kind-cpuException,
+    .badge.pill-latest { border-color: #2f5a5c; background: #132726; }
+    .badge.kind-diskWriteException,
+    .badge.chan-prod { border-color: #2f4459; background: #141c25; }
+    .badge.kind-appLaunch,
+    .badge.chan-tf, .badge.pill-beta { border-color: #3a3660; background: #1a1830; }
+    .badge.badge-resolved { border-color: #2c5a45; background: #12271d; }
+    .badge.badge-ignored { border-color: #2f3a42; background: #20282f; }
+
+    /* Attributed-thread header and the regressed callout / login note. */
+    details.thread.attributed > summary { background: #132726; }
+    .callout, .login-box .note {
+        background: #2e1a10;
+        border-color: #5e3620;
+        color: #f0906a;
+    }
+    .login-box .note { border: 1px solid #5e3620; }
+    .login-box { box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); }
+}

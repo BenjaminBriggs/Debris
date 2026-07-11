@@ -8,13 +8,25 @@ not yet compute. Where a design element needs one of these, the template renders
 a graceful placeholder (an em dash, per the "missing rate is never 0%/100%"
 rule) rather than a fabricated number.
 
-## Deferred from the redesign
+## Shipped
 
-- **Dark theme.** The redesign shipped **light-only**; the previous
-  light+dark token system was replaced. Re-derive dark values for the new
-  teal/orange/green palette under `prefers-color-scheme` in `Public/styles.css`
-  (constraint #4 in `DESIGN-PROMPT.md`). All tokens live in `:root`, so this is
-  a second token block plus the `:root[data-theme]` overrides.
+- **Dark theme** (from `Debris Screens Dark.dc.html`). Both light and dark now
+  derive from one token set under `prefers-color-scheme` in `Public/styles.css`;
+  the inline wordmark and SVG charts are token-driven and flip automatically.
+
+- **Crash-free users and distinct-users-per-group** — via a **30-day rotating
+  install token** (decision made 2026-07-11, superseding the "no identifiers
+  ever" phrasing). The SDK's `InstallTokenStore` generates a random,
+  app-scoped UUID and rotates it every 30 days, destroying the old value: the
+  linkability cap is enforced client-side where it is verifiable, so reports
+  more than an epoch apart are unlinkable no matter what the server stores.
+  Never hardware-derived, never cross-app, resets on reinstall; nothing links
+  a token to a person. Trade-off accepted: a device reporting across a
+  rotation counts twice that month. Group tables show distinct users (30d);
+  the single-app overview shows crash-free users (production tokens with no
+  crash/OOM ÷ active tokens). Pre-token clients render as em dashes.
+
+## Deferred from the redesign
 
 - **Per-version adoption % and true release date.** The mockup shows
   "62% adoption · shipped 3d ago". Debris stores no install/active-session
@@ -22,11 +34,3 @@ rule) rather than a fabricated number.
   (min `received_on`). Needs an adoption denominator and a release-date source
   (e.g. an explicit release marker) before it can be shown.
 
-- **Crash-free *users* and distinct-users-per-group.** *Privacy tension —
-  needs an explicit decision.* Both require a per-user / per-device identity
-  that Debris **deliberately never collects** (day-coarse timestamps, no user
-  key; see `DESIGN-PROMPT.md` "Privacy properties"). The design's
-  "crash-free users 99.2%" and group "Users" column are therefore rendered as
-  em-dash placeholders. Implementing them means either a privacy-preserving
-  cohort/aggregate approach or an explicit decision to collect a rotating
-  device token — do not add user identity without that decision.

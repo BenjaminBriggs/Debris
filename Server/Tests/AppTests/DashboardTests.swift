@@ -1104,6 +1104,44 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testUsersColumnAndCrashFreeUsersFromInstallTokens() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+
+        // Three active production devices; one of them crashes twice in
+        // production (the fixture defaults to TestFlight — overridden here).
+        let crasher = UUID()
+        for token in [crasher, UUID(), UUID()] {
+            try await seedMetrics(apiKey: registered.apiKey, report: TestFixtures.metricsReport(
+                installToken: token, isTestFlight: false
+            ))
+        }
+        for _ in 0..<2 {
+            try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+                submission.reports[0].installToken = crasher
+                submission.reports[0].isTestFlightApp = false
+            }
+        }
+
+        let sessionCookie = try await login()
+        // Crash-free users: 1 - 1/3, production tokens only.
+        try await app.test(.GET, "/dashboard?app=\(registered.id!.uuidString)", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("66.67%"))
+        })
+        // The groups list counts one distinct device, not two crashes.
+        try await app.test(.GET, "/dashboard/groups", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let row = self.tableRow(containing: "/dashboard/groups/", in: res.body.string)
+            XCTAssertTrue(row.contains("<td class=\"num\">2</td>"), "crash count")
+            XCTAssertTrue(row.contains("<td class=\"num\">1</td>"), "distinct users")
+        })
+    }
+
     func testSingleAppOverviewRendersHeroDonutsAndTopGroups() async throws {
         let alpha = AppModel(name: "Alpha", bundleID: "com.example.alpha")
         try await alpha.create(on: app.db)

@@ -208,7 +208,7 @@ struct MetricsController: RouteCollection {
         "id", "client_report_id", "app_id", "received_on",
         "window_start", "window_end", "app_version", "build_number",
         "os_version", "platform", "device_model", "is_testflight_app",
-        "includes_multiple_app_versions", "payload",
+        "includes_multiple_app_versions", "payload", "install_token",
     ]
 
     /// Rows per INSERT statement (see IngestController.insertChunkRows for the
@@ -237,6 +237,7 @@ struct MetricsController: RouteCollection {
             optional(model.isTestFlightApp),
             optional(model.includesMultipleAppVersions),
             SQLJSONB(json: payload),
+            optional(model.installToken),
         ]
     }
 }

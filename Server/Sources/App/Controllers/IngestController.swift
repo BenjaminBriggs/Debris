@@ -196,6 +196,7 @@ struct IngestController: RouteCollection {
         "hang_duration_s", "signature", "window_start", "window_end", "received_on",
         "call_stack_tree", "diagnostic_raw", "breadcrumbs",
         "termination_category", "is_testflight_app", "platform", "low_power_mode",
+        "install_token",
     ]
 
     /// Rows per INSERT statement. Each row binds at most one parameter per
@@ -240,6 +241,7 @@ struct IngestController: RouteCollection {
             optional(model.isTestFlightApp),
             optional(model.platform),
             optional(model.lowPowerModeEnabled),
+            optional(model.installToken),
         ]
     }
 }

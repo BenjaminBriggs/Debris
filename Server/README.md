@@ -184,8 +184,11 @@ stored `created_on` is day-coarse.
 
 ## Privacy properties
 
-- No device or install identifiers anywhere in the schema; reports are
-  uncorrelatable across launches.
+- No permanent identifiers anywhere in the schema. The only identifier is the
+  SDK's **30-day rotating install token** (random, app-scoped, destroyed on
+  rotation), which powers distinct-device counts: reports more than a month
+  apart are unlinkable, and the cap is enforced client-side — nothing this
+  server stores can extend it.
 - Client IPs are never read (`remoteAddress` is unused), stored, or logged;
   there is no access-log middleware. Configure any fronting proxy accordingly.
 - `received_on` is a DATE, not a timestamp; diagnostic windows are day-coarse.

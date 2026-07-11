@@ -31,6 +31,7 @@ func configure(_ app: Application) async throws {
     app.migrations.add(CreateDashboardAccess())
     app.migrations.add(AddInstallToken())
     app.migrations.add(CreateReleaseMarker())
+    app.migrations.add(AddSampleRate())
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"
@@ -63,11 +64,17 @@ func configure(_ app: Application) async throws {
     // directly, so the scheduler stays off in the test environment.
     if app.environment != .testing {
         app.lifecycle.use(RetentionScheduler())
+        // Opt-in demo data: seeds once on boot when DEMO_SEED is truthy and the
+        // database has no apps yet. Explicit — never runs unless asked for.
+        if DemoData.isEnabled() {
+            app.lifecycle.use(DemoSeeder())
+        }
     }
 
     app.asyncCommands.use(RegisterAppCommand(), as: "register-app")
     app.asyncCommands.use(RotateKeyCommand(), as: "rotate-key")
     app.asyncCommands.use(PurgeCommand(), as: "purge")
+    app.asyncCommands.use(SeedDemoCommand(), as: "seed-demo")
 
     try routes(app)
 }

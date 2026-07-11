@@ -39,6 +39,15 @@
         #endif
     </div>
 
+    #if(count(eventContext) > 0):
+    <div class="card">
+        <div class="card-head"><h2>Context</h2><span class="card-note">developer-set</span></div>
+        #for(pair in eventContext):
+        <div class="kv-row"><span class="k mono">#(pair.key)</span><span class="v">#(pair.value)</span></div>
+        #endfor
+    </div>
+    #endif
+
     #if(count(breadcrumbs) > 0):
     <div class="card">
         <div class="card-head"><h2>Breadcrumbs</h2><span class="card-note">oldest first</span></div>

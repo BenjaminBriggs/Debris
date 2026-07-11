@@ -310,7 +310,9 @@ final class DashboardTests: XCTestCase {
             windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
             diagnostics: [Diagnostic(
                 kind: .nonFatal, nonFatalMessage: "payment decode failed",
-                nonFatalKey: "payment-decode", callStackTree: TestFixtures.emptyTree
+                nonFatalKey: "payment-decode",
+                nonFatalContext: ["endpoint": "/v2/checkout", "status": "422"],
+                callStackTree: TestFixtures.emptyTree
             )]
         )])
         let body = try CrashReportCoding.encoder().encode(submission)
@@ -338,6 +340,57 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             XCTAssertTrue(res.body.string.contains("payment decode failed"))
         })
+        // The detail page shows the developer-set context pairs.
+        let stored = try await XCTUnwrapAsync(await CrashReportModel.query(on: app.db).first())
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("endpoint"))
+                XCTAssertTrue(html.contains("/v2/checkout"))
+                XCTAssertTrue(html.contains("422"))
+            }
+        )
+    }
+
+    func testAdminSetsSampleRateAndPlistCarriesIt() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let sessionCookie = try await login()
+        let token = try await appsPageCSRFToken(cookie: sessionCookie)
+
+        try await app.test(
+            .POST, "/dashboard/apps/\(registered.id!.uuidString)/sample-rate",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+                try req.content.encode(
+                    ["csrfToken": token, "samplePercent": "10"], as: .urlEncodedForm
+                )
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .seeOther)
+            }
+        )
+        let reloaded = try await XCTUnwrapAsync(await AppModel.find(registered.id, on: app.db))
+        XCTAssertEqual(reloaded.sampleRate, 0.1)
+
+        // Out-of-range percent rejected.
+        try await app.test(
+            .POST, "/dashboard/apps/\(registered.id!.uuidString)/sample-rate",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+                try req.content.encode(
+                    ["csrfToken": token, "samplePercent": "0"], as: .urlEncodedForm
+                )
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .badRequest)
+            }
+        )
     }
 
     func testCrashesKeysetPagination() async throws {

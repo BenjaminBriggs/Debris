@@ -11,6 +11,9 @@ struct IngestController: RouteCollection {
     static let maxBreadcrumbMessageLength = 500
     static let maxNonFatalMessageLength = 500
     static let maxNonFatalKeyLength = 200
+    static let maxNonFatalContextPairs = 20
+    static let maxNonFatalContextKeyLength = 64
+    static let maxNonFatalContextValueLength = 200
 
     func boot(routes: RoutesBuilder) throws {
         let api = routes.grouped("api", "v1")
@@ -76,8 +79,13 @@ struct IngestController: RouteCollection {
             throw Abort(
                 .unprocessableEntity,
                 reason: "Non-fatal diagnostics need a message ≤ \(Self.maxNonFatalMessageLength) "
-                    + "chars (key ≤ \(Self.maxNonFatalKeyLength))"
+                    + "chars (key ≤ \(Self.maxNonFatalKeyLength), context ≤ "
+                    + "\(Self.maxNonFatalContextPairs) pairs)"
             )
+        }
+        // Rate 0 or negative would divide by zero in the scaled aggregates.
+        guard submission.reports.allSatisfy(Self.sampleRateValid) else {
+            throw Abort(.unprocessableEntity, reason: "sampleRate must be in (0...1]")
         }
         // The key only permits submitting reports for its own bundle ID.
         guard submission.reports.allSatisfy({ $0.appBundleID == app.bundleID }) else {
@@ -196,30 +204,41 @@ struct IngestController: RouteCollection {
         }
     }
 
-    /// Non-fatal messages/keys are developer-set (like breadcrumbs), so their
-    /// lengths are capped here rather than trusted; a non-fatal without a
-    /// message has no identity and is rejected.
+    /// Non-fatal messages/keys/context are developer-set (like breadcrumbs),
+    /// so their sizes are capped here rather than trusted; a non-fatal
+    /// without a message has no identity and is rejected.
     private static func nonFatalsWithinLimits(_ report: CrashReport) -> Bool {
         report.diagnostics.allSatisfy { diagnostic in
             guard diagnostic.kind == .nonFatal else { return true }
             guard let message = diagnostic.nonFatalMessage, message.isEmpty == false else {
                 return false
             }
+            let context = diagnostic.nonFatalContext ?? [:]
             return message.count <= maxNonFatalMessageLength
                 && (diagnostic.nonFatalKey?.count ?? 0) <= maxNonFatalKeyLength
+                && context.count <= maxNonFatalContextPairs
+                && context.allSatisfy {
+                    $0.key.count <= maxNonFatalContextKeyLength
+                        && $0.value.count <= maxNonFatalContextValueLength
+                }
         }
+    }
+
+    private static func sampleRateValid(_ report: CrashReport) -> Bool {
+        guard let rate = report.sampleRate else { return true }
+        return rate > 0 && rate <= 1
     }
 
     // MARK: - Raw insert
 
-    private static let insertColumns = [
+    static let insertColumns = [
         "id", "client_report_id", "diagnostic_index", "app_id", "kind",
         "app_version", "build_number", "os_version", "device_model",
         "signal", "exception_type", "exception_code", "termination_reason",
         "hang_duration_s", "signature", "window_start", "window_end", "received_on",
         "call_stack_tree", "diagnostic_raw", "breadcrumbs",
         "termination_category", "is_testflight_app", "platform", "low_power_mode",
-        "install_token",
+        "install_token", "sample_rate",
     ]
 
     /// Rows per INSERT statement. Each row binds at most one parameter per
@@ -227,7 +246,7 @@ struct IngestController: RouteCollection {
     /// (a UInt16 count on the wire — exceeding it traps inside PostgresNIO).
     static let insertChunkRows = 65_535 / insertColumns.count
 
-    private static func insertRow(for model: CrashReportModel) throws -> [any SQLExpression] {
+    static func insertRow(for model: CrashReportModel) throws -> [any SQLExpression] {
         let encoder = JSONEncoder()
         func json(_ value: some Encodable) throws -> String {
             String(decoding: try encoder.encode(value), as: UTF8.self)
@@ -265,6 +284,7 @@ struct IngestController: RouteCollection {
             optional(model.platform),
             optional(model.lowPowerModeEnabled),
             optional(model.installToken),
+            optional(model.sampleRate),
         ]
     }
 }

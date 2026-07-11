@@ -21,6 +21,11 @@ services:
       OIDC_CLIENT_ID: debris-dashboard
       OIDC_CLIENT_SECRET: debris-dev-secret
       DASHBOARD_ALLOWED_EMAILS: admin@debris.dev
+      # Populate the dashboard with realistic demo data (apps, crashes,
+      # metrics) on first boot, when the database is empty. Set to "true" to
+      # explore the UI without a live SDK; remove/false for a clean instance.
+      # You can also run it on demand: `docker compose run --rm app seed-demo`.
+      DEMO_SEED: "false"
     ports:
       - '8080:8080'
     # auth.localhost must reach dex (published on the host) from inside the

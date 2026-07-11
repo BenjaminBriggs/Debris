@@ -24,6 +24,12 @@ final class AppModel: Model, @unchecked Sendable {
     @Field(key: "created_on")
     var createdOn: Date
 
+    /// Install-cohort sampling fraction ((0...1], default 1) baked into the
+    /// generated DebrisConfig.plist. Client-enforced: changing it here only
+    /// affects builds that bundle a newly issued plist.
+    @Field(key: "sample_rate")
+    var sampleRate: Double
+
     /// Plaintext key, populated only when this instance generated it
     /// (registration or rotation). Empty on models loaded from the database —
     /// only the digest is persisted.
@@ -37,6 +43,7 @@ final class AppModel: Model, @unchecked Sendable {
         self.apiKey = apiKey
         self.apiKeyDigest = AppModel.digest(apiKey)
         self.createdOn = Date()
+        self.sampleRate = 1
     }
 
     static func generateAPIKey() -> String {

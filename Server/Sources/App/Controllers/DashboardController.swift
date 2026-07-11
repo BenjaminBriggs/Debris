@@ -58,6 +58,7 @@ struct DashboardController: RouteCollection {
         authed.get("apps", use: apps)
         authed.post("apps", use: createApp)
         authed.post("apps", ":id", "rotate-key", use: rotateKey)
+        authed.post("apps", ":id", "sample-rate", use: setSampleRate)
         authed.get("apps", ":id", "versions", use: appVersions)
         authed.post("apps", ":id", "release-date", use: setReleaseDate)
         authed.get("apps", ":id", "metrics", use: appMetrics)
@@ -813,6 +814,11 @@ struct DashboardController: RouteCollection {
         let message: String
     }
 
+    struct ContextPair: Codable {
+        let key: String
+        let value: String
+    }
+
     struct CrashDetailContext: Codable {
         let id: String
         let kind: String
@@ -833,6 +839,9 @@ struct DashboardController: RouteCollection {
         let virtualMemoryRegionInfo: String
         let threads: [ThreadContext]
         let breadcrumbs: [BreadcrumbContext]
+        /// Developer-set non-fatal context pairs, key-sorted; empty for
+        /// MetricKit kinds.
+        let eventContext: [ContextPair]
         let rawJSON: String
         let activeTab: String
         let email: String
@@ -903,6 +912,9 @@ struct DashboardController: RouteCollection {
                     message: $0.message
                 )
             },
+            eventContext: (raw.nonFatalContext ?? [:])
+                .sorted { $0.key < $1.key }
+                .map { ContextPair(key: $0.key, value: $0.value) },
             rawJSON: rawJSON,
             activeTab: "crashes",
             email: req.dashboardEmail,
@@ -1334,6 +1346,8 @@ struct DashboardController: RouteCollection {
         let bundleID: String
         let reportCount: Int
         let createdOn: String
+        /// Install-cohort sampling as a whole percent (100 = everyone).
+        let samplePercent: Int
         let symbolMaps: [SymbolMapRow]
     }
 
@@ -1379,6 +1393,7 @@ struct DashboardController: RouteCollection {
                 bundleID: model.bundleID,
                 reportCount: model.id.flatMap { countsByApp[$0] } ?? 0,
                 createdOn: dayString(model.createdOn),
+                samplePercent: Int((model.sampleRate * 100).rounded()),
                 symbolMaps: (model.id.flatMap { symbolMapsByApp[$0] } ?? []).map {
                     SymbolMapRow(
                         version: "\($0.appVersion) (\($0.buildNumber))",
@@ -1483,7 +1498,7 @@ struct DashboardController: RouteCollection {
             appName: app.name,
             bundleID: app.bundleID,
             apiKey: app.apiKey,
-            plistBase64: Data(Self.configPlist(apiKey: app.apiKey).utf8).base64EncodedString(),
+            plistBase64: Data(Self.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate).utf8).base64EncodedString(),
             activeTab: "apps",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
@@ -1498,9 +1513,18 @@ struct DashboardController: RouteCollection {
     }
 
     /// DebrisConfig.plist contents (Bunting bootstrap pattern): everything the
-    /// client package needs.
-    static func configPlist(apiKey: String) -> String {
+    /// client package needs. The sampling fraction is emitted only when the
+    /// app sets one below 1 — client-enforced, so it only affects builds that
+    /// bundle this plist.
+    static func configPlist(apiKey: String, sampleRate: Double = 1) -> String {
         let endpoint = Environment.get("PUBLIC_BASE_URL") ?? "http://localhost:8080"
+        let sampling = sampleRate < 1
+            ? """
+
+                <key>sample_rate</key>
+                <real>\(sampleRate)</real>
+            """
+            : ""
         return """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1517,7 +1541,7 @@ struct DashboardController: RouteCollection {
                 <string>memory_exceptions</string>
                 <string>non_fatals</string>
                 <string>metrics</string>
-            </array>
+            </array>\(sampling)
             <!-- Optional: minimum seconds between upload drains (default
                  86400 — one drain per day; 0 uploads at every opportunity).
             <key>upload_interval</key>
@@ -1682,6 +1706,34 @@ struct DashboardController: RouteCollection {
                 users: usersBySignature[summary.signature] ?? 0
             )
         }
+    }
+
+    /// Sets an app's install-cohort sampling percentage (admin-only). Client-
+    /// enforced: it lands in newly issued plists, so it takes effect as builds
+    /// bundling one ship. Stored as a fraction; the form speaks percent.
+    @Sendable
+    func setSampleRate(_ req: Request) async throws -> Response {
+        try requireAdmin(req)
+        struct Form: Content {
+            let csrfToken: String?
+            let samplePercent: Int?
+        }
+        let form = try req.content.decode(Form.self)
+        guard req.isValidCSRF(form.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let app = try await AppModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+        guard let percent = form.samplePercent, (1...100).contains(percent) else {
+            throw Abort(.badRequest, reason: "samplePercent must be 1...100")
+        }
+        app.sampleRate = Double(percent) / 100
+        try await app.save(on: req.db)
+        return req.redirect(to: "/dashboard/apps")
     }
 
     /// Sets or overrides a version's release date (admin-only; the symbols

@@ -117,6 +117,77 @@ enum StatsQueries {
         ).all(decoding: AppDayCount.self)
     }
 
+    /// Distinct install tokens per crash group over the last `days` days, one
+    /// grouped query. Tokens rotate monthly client-side, so this reads as
+    /// "users affected (30d)"; groups whose reports carry no token (pre-token
+    /// clients) are simply absent — the dashboard shows an em dash.
+    static func usersPerGroup(
+        on db: Database, signatures: [String], days: Int = 30, appID: UUID? = nil
+    ) async throws -> [String: Int] {
+        guard let sql = db as? SQLDatabase, signatures.isEmpty == false else { return [:] }
+        struct Row: Codable {
+            let signature: String
+            let users: Int
+        }
+        let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
+        let rows = try await sql.raw(
+            """
+            SELECT signature, count(DISTINCT install_token)::int AS users
+            FROM crash_reports
+            WHERE signature = ANY(\(bind: signatures))
+              AND install_token IS NOT NULL
+              AND received_on > CURRENT_DATE - \(literal: days) \(scope)
+            GROUP BY signature
+            """
+        ).all(decoding: Row.self)
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.signature, $0.users) })
+    }
+
+    /// Distinct production install tokens per app over the last `days` days:
+    /// active devices from metric reports (the denominator) and crashed
+    /// devices from crash/OOM reports (the numerator) for crash-free users.
+    /// Production-only (NULL channel counts as production), matching the
+    /// session-rate rule that beta never blends into a headline.
+    static func userCounts(on db: Database, days: Int = 30) async throws -> [UUID: (active: Int, crashed: Int)] {
+        guard let sql = db as? SQLDatabase else { return [:] }
+        struct Row: Codable {
+            let appID: UUID
+            let users: Int
+
+            enum CodingKeys: String, CodingKey {
+                case appID = "app_id"
+                case users
+            }
+        }
+        let active = try await sql.raw(
+            """
+            SELECT app_id, count(DISTINCT install_token)::int AS users
+            FROM metrics_reports
+            WHERE install_token IS NOT NULL
+              AND COALESCE(is_testflight_app, false) = false
+              AND received_on > CURRENT_DATE - \(literal: days)
+            GROUP BY app_id
+            """
+        ).all(decoding: Row.self)
+        let crashed = try await sql.raw(
+            """
+            SELECT app_id, count(DISTINCT install_token)::int AS users
+            FROM crash_reports
+            WHERE install_token IS NOT NULL
+              AND COALESCE(is_testflight_app, false) = false
+              AND kind IN (\(bind: DiagnosticKind.crash.rawValue), \(bind: DiagnosticKind.memoryException.rawValue))
+              AND received_on > CURRENT_DATE - \(literal: days)
+            GROUP BY app_id
+            """
+        ).all(decoding: Row.self)
+        let crashedByApp = Dictionary(uniqueKeysWithValues: crashed.map { ($0.appID, $0.users) })
+        var counts: [UUID: (active: Int, crashed: Int)] = [:]
+        for row in active {
+            counts[row.appID] = (active: row.users, crashed: crashedByApp[row.appID] ?? 0)
+        }
+        return counts
+    }
+
     static func countsByKind(on db: Database, appID: UUID? = nil) async throws -> [LabelCount] {
         guard let sql = db as? SQLDatabase else { return [] }
         let query: SQLQueryString

@@ -1,0 +1,154 @@
+import DebrisModels
+import Fluent
+import XCTVapor
+
+@testable import App
+
+/// Distinct-device counting via the 30-day rotating install token.
+final class UserCountsTests: XCTestCase {
+    var app: Application!
+    var registeredApp: AppModel!
+
+    override func setUp() async throws {
+        setenv("OIDC_ISSUER", "https://idp.test", 1)
+        setenv("OIDC_CLIENT_ID", "debris-dashboard", 1)
+        setenv("OIDC_CLIENT_SECRET", "test-secret", 1)
+        setenv("DASHBOARD_ALLOWED_EMAILS", "admin@debris.dev", 1)
+        setenv("PUBLIC_BASE_URL", "http://localhost:8080", 1)
+        app = try await Application.make(.testing)
+        try await configure(app)
+        try await app.autoRevert()
+        try await app.autoMigrate()
+        registeredApp = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registeredApp.create(on: app.db)
+    }
+
+    override func tearDown() async throws {
+        try await app.asyncShutdown()
+        app = nil
+        registeredApp = nil
+    }
+
+    func daysAgo(_ offset: Int) -> Date {
+        let calendar = Calendar(identifier: .gregorian)
+        return calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: Date()))!
+    }
+
+    @discardableResult
+    func makeReport(
+        kind: DiagnosticKind = .crash, signature: String? = "A",
+        receivedOn: Date, token: UUID?, testFlight: Bool? = nil
+    ) async throws -> CrashReportModel {
+        let model = CrashReportModel()
+        model.clientReportID = UUID()
+        model.diagnosticIndex = 0
+        model.$app.id = registeredApp.id!
+        model.kind = kind.rawValue
+        model.appVersion = "1.0.0"
+        model.buildNumber = "1"
+        model.osVersion = "iPhone OS 27.0 (27A100)"
+        model.deviceModel = "iPhone15,3"
+        model.isTestFlightApp = testFlight
+        model.installToken = token
+        model.signature = signature
+        model.windowStart = receivedOn
+        model.windowEnd = receivedOn
+        model.receivedOn = receivedOn
+        model.callStackTree = TestFixtures.emptyTree
+        model.diagnosticRaw = Diagnostic(kind: kind, callStackTree: TestFixtures.emptyTree)
+        try await model.create(on: app.db)
+        return model
+    }
+
+    func makeMetrics(receivedOn: Date, token: UUID?, testFlight: Bool? = false) async throws {
+        let model = MetricsReportModel(
+            report: TestFixtures.metricsReport(installToken: token, isTestFlight: testFlight ?? false),
+            appID: registeredApp.id!
+        )
+        model.receivedOn = receivedOn
+        model.isTestFlightApp = testFlight
+        try await model.create(on: app.db)
+    }
+
+    func testUsersPerGroupCountsDistinctTokens() async throws {
+        let device1 = UUID(), device2 = UUID()
+        // Device 1 hits group A twice — one user, not two.
+        try await makeReport(signature: "A", receivedOn: daysAgo(1), token: device1)
+        try await makeReport(signature: "A", receivedOn: daysAgo(3), token: device1)
+        try await makeReport(signature: "A", receivedOn: daysAgo(2), token: device2)
+        // Token-less (old client) reports never count.
+        try await makeReport(signature: "A", receivedOn: daysAgo(1), token: nil)
+        // Outside the window.
+        try await makeReport(signature: "A", receivedOn: daysAgo(40), token: UUID())
+        // Group B has only token-less reports: absent from the result.
+        try await makeReport(signature: "B", receivedOn: daysAgo(1), token: nil)
+
+        let users = try await StatsQueries.usersPerGroup(on: app.db, signatures: ["A", "B"])
+        XCTAssertEqual(users["A"], 2)
+        XCTAssertNil(users["B"])
+    }
+
+    func testCrashFreeUserCountsAreProductionOnly() async throws {
+        let healthy = UUID(), crasher = UUID(), betaDevice = UUID()
+        // Three active production devices (NULL channel counts as production)…
+        try await makeMetrics(receivedOn: daysAgo(1), token: healthy, testFlight: false)
+        try await makeMetrics(receivedOn: daysAgo(1), token: crasher, testFlight: nil)
+        try await makeMetrics(receivedOn: daysAgo(2), token: UUID(), testFlight: false)
+        // …one of which crashed twice (still one crashed device).
+        try await makeReport(receivedOn: daysAgo(1), token: crasher, testFlight: false)
+        try await makeReport(kind: .memoryException, receivedOn: daysAgo(2), token: crasher, testFlight: nil)
+        // TestFlight activity and crashes stay out of both sides.
+        try await makeMetrics(receivedOn: daysAgo(1), token: betaDevice, testFlight: true)
+        try await makeReport(receivedOn: daysAgo(1), token: betaDevice, testFlight: true)
+        // Hangs are not crashes: a hanging device is still crash-free.
+        try await makeReport(kind: .hang, receivedOn: daysAgo(1), token: healthy, testFlight: false)
+
+        let counts = try await StatsQueries.userCounts(on: app.db)
+        let mine = try XCTUnwrap(counts[registeredApp.id!])
+        XCTAssertEqual(mine.active, 3)
+        XCTAssertEqual(mine.crashed, 1)
+    }
+
+    func testIngestPersistsInstallTokenFromWire() async throws {
+        // The shared fixture carries a token; both endpoints store it.
+        let submission = try TestFixtures.submission()
+        let expected = try XCTUnwrap(submission.reports[0].installToken)
+        let body = try CrashReportCoding.encoder().encode(submission)
+        try await app.test(.POST, "/api/v1/reports", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: "X-API-Key", value: registeredApp.apiKey)
+            req.headers.contentType = .json
+            req.body = ByteBuffer(data: body)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .accepted)
+        })
+        let stored = try await XCTUnwrapAsync(
+            await CrashReportModel.query(on: app.db).first()
+        )
+        XCTAssertEqual(stored.installToken, expected)
+
+        let token = UUID()
+        let metricsBody = try CrashReportCoding.encoder().encode(
+            TestFixtures.metricsSubmission(reports: [TestFixtures.metricsReport(installToken: token)])
+        )
+        try await app.test(.POST, "/api/v1/metrics", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: "X-API-Key", value: registeredApp.apiKey)
+            req.headers.contentType = .json
+            req.body = ByteBuffer(data: metricsBody)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .accepted)
+        })
+        let storedMetrics = try await XCTUnwrapAsync(
+            await MetricsReportModel.query(on: app.db).first()
+        )
+        XCTAssertEqual(storedMetrics.installToken, token)
+    }
+
+    /// XCTUnwrap over an async optional expression.
+    func XCTUnwrapAsync<T>(
+        _ expression: @autoclosure () async throws -> T?,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws -> T {
+        let value = try await expression()
+        return try XCTUnwrap(value, file: file, line: line)
+    }
+}

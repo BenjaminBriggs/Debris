@@ -24,11 +24,11 @@
 <div class="card flush">
     <table>
         <thead>
-            <tr><th>Group</th><th>Kind</th><th>State</th><th>Trend</th><th class="num">Count</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
+            <tr><th>Group</th><th>Kind</th><th>State</th><th>Trend</th><th class="num">Count</th><th class="num">Users</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
         </thead>
         <tbody>
             #if(count(groups) == 0):
-            <tr><td colspan="8"><p class="empty">No crash groups match.</p></td></tr>
+            <tr><td colspan="9"><p class="empty">No crash groups match.</p></td></tr>
             #else:
             #for(group in groups):
             <tr>
@@ -37,6 +37,7 @@
                 <td><span class="badge badge-#(group.state)">#(group.state)</span></td>
                 <td class="trend-cell">#if(group.trendSpark != ""):#unsafeHTML(group.trendSpark)<span class="trend-label #(group.trend)">#(group.trend)</span>#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#(group.count)</td>
+                <td class="num">#if(group.users > 0):#(group.users)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#(group.versions)</td>
                 <td class="num">#(group.firstSeen)</td>
                 <td class="num">#(group.lastSeen)</td>
@@ -45,6 +46,10 @@
             #endif
         </tbody>
     </table>
+    <p class="footnote">Users is distinct devices in the last 30 days, counted
+    via a 30-day rotating install token — reports more than a month apart are
+    unlinkable by design, so counts read slightly high across a rotation. An
+    em dash means no token-carrying reports yet.</p>
     <nav class="pagination in-card">
         #if(hasPrevious):
         <a href="/dashboard/groups?page=#(page - 1)#(filterQuery)">← Prev</a>

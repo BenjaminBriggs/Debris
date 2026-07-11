@@ -87,6 +87,7 @@ enum TestFixtures {
     /// One wire metrics report matching the registered test app's bundle ID.
     static func metricsReport(
         reportID: UUID = UUID(),
+        installToken: UUID? = nil,
         appBundleID: String? = "com.example.demo",
         appVersion: String? = "1.2.0",
         isTestFlight: Bool = false,
@@ -94,6 +95,7 @@ enum TestFixtures {
     ) -> MetricsReport {
         MetricsReport(
             reportID: reportID,
+            installToken: installToken,
             windowStart: Date(timeIntervalSince1970: 1_752_000_000),
             windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
             appBundleID: appBundleID,

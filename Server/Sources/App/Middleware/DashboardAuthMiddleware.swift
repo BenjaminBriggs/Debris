@@ -37,14 +37,34 @@ struct DashboardAuthMiddleware: AsyncMiddleware {
             request.session.destroy()
             return request.redirect(to: "/dashboard/login")
         }
+        // The role re-resolves from the access list on every request, so
+        // removing an entry revokes access immediately — not at session
+        // expiry, up to seven days later.
+        guard
+            let email = request.session.data[Self.emailKey],
+            let role = try await AccessList.role(for: email, on: request.db)
+        else {
+            request.session.destroy()
+            return request.redirect(to: "/dashboard/login")
+        }
+        request.storage[DashboardRoleKey.self] = role
         return try await next.respond(to: request)
     }
+}
+
+struct DashboardRoleKey: StorageKey {
+    typealias Value = DashboardRole
 }
 
 extension Request {
     /// The signed-in user's email, or empty when unauthenticated.
     var dashboardEmail: String {
         session.data[DashboardAuthMiddleware.emailKey] ?? ""
+    }
+
+    /// The signed-in user's access-list role, set by DashboardAuthMiddleware.
+    var isDashboardAdmin: Bool {
+        storage[DashboardRoleKey.self] == .admin
     }
 }
 

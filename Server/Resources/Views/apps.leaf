@@ -6,6 +6,7 @@
 <code>DebrisConfig.plist</code> are shown once, at registration or rotation —
 keys are stored hashed and cannot be retrieved later.</p>
 
+#if(isAdmin):
 <section class="card">
     <h2>Register an app</h2>
     #if(formError != ""):
@@ -24,6 +25,7 @@ keys are stored hashed and cannot be retrieved later.</p>
     <p class="hint">Scripted setups can use the CLI instead:
     <code>swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</code>.</p>
 </section>
+#endif
 
 <section class="card">
     #if(count(apps) == 0):
@@ -43,12 +45,14 @@ keys are stored hashed and cannot be retrieved later.</p>
                 <td><a href="/dashboard/apps/#(app.id)/metrics">Metrics</a></td>
                 <td>#(app.createdOn)</td>
                 <td>
+                    #if(isAdmin):
                     <form method="post" action="/dashboard/apps/#(app.id)/rotate-key" class="rotate-key">
                         <input type="hidden" name="csrfToken" value="#(csrfToken)">
                         <button type="submit">Rotate key</button>
                         <span class="error">Rotating takes effect immediately: the old key
                         stops working and builds need the newly issued plist.</span>
                     </form>
+                    #endif
                 </td>
             </tr>
             <tr class="symbol-maps">

@@ -26,19 +26,19 @@ rule) rather than a fabricated number.
   the single-app overview shows crash-free users (production tokens with no
   crash/OOM ÷ active tokens). Pre-token clients render as em dashes.
 
-## Deferred from the redesign
+- **Per-version adoption % and release date** — shipped as decided
+  2026-07-11: adoption is device share (distinct production install tokens
+  per version ÷ per app, 30 days, day-delayed by metric delivery — accepted);
+  release dates live in `release_markers`, stamped by the first
+  `debris-symbols` upload and settable/overridable on the Versions page.
 
-- **Per-version adoption % and true release date.** The mockup shows
-  "62% adoption · shipped 3d ago". Approach decided 2026-07-11:
-  - *Adoption* = device share from install tokens — distinct tokens carrying
-    a version in metric reports ÷ distinct tokens for the app, production
-    only, trailing 30 days. Metric delivery is day-delayed, which is accepted
-    for totals; the denominator is "devices still using the app", the right
-    one for adoption. Label honestly ("device share", not installs).
-  - *Release date* = stamped by the first `debris-symbols` upload for a
-    version (CI runs it at release time), with a manual set/override on the
-    dashboard and `firstSeen` as the fallback proxy. App Store Connect
-    integration rejected (external requests, credential coupling).
+- **Non-fatal events** — `DebrisReporter.capture(_:key:)`, shipped. A
+  `nonFatal` diagnostic kind on the existing wire/table: synthetic
+  unsymbolicated stack from the calling thread (dladdr + LC_UUID, same
+  binary+offset shape as MetricKit), current-session breadcrumbs, grouping by
+  developer key (else message) in the shared CrashSignature, 100-per-session
+  cap, `non_fatals` collect flag (default on). Triage, trends, users-affected
+  and symbolication work unchanged.
 
 ## Planned
 
@@ -54,25 +54,4 @@ rule) rather than a fabricated number.
   READMEs link to; the privacy claims should be verifiable by reading it
   next to `DiagnosticMapper`/`MetricsMapper`.
 
-- **Non-fatal events.** A developer API on `DebrisReporter` — e.g.
-  `capture("payment decode failed")` / `capture(error)` — that records a
-  developer-defined event, queues it in the pending store, and uploads it
-  with the same batched drain as the system reports. Design constraints and
-  open questions for when this is picked up:
-  - Same privacy rules as breadcrumbs: messages are developer-authored, no
-    user content (documented, and the server caps lengths); day-coarse
-    timestamps; the install token attaches like any other report.
-  - MetricKit-only stays true for *crashes* — a non-fatal is an explicit API
-    call, not a signal handler. Capturing a synthetic call stack at the call
-    site (`Thread.callStackReturnAddresses`, unsymbolicated binary+offset
-    like everything else) is compatible with the invariants; decide whether
-    the stack is default-on or opt-in per call.
-  - Grouping: signature from a developer-supplied key when given (stable
-    grouping across releases), else from the capture call stack. New
-    diagnostic kind (`nonFatal`) on the existing wire/table so triage,
-    trends, and users-affected work unchanged; a collect flag
-    (`non_fatals`) in DebrisConfig.plist like the other kinds.
-  - Rate limiting: a hot loop calling `capture` must not flood the queue —
-    cap pending non-fatals per session (breadcrumbs already set the
-    precedent, 100/session).
 

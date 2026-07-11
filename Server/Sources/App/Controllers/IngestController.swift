@@ -9,6 +9,8 @@ struct IngestController: RouteCollection {
     static let maxDiagnosticsPerReport = 100
     static let maxBreadcrumbsPerDiagnostic = 100
     static let maxBreadcrumbMessageLength = 500
+    static let maxNonFatalMessageLength = 500
+    static let maxNonFatalKeyLength = 200
 
     func boot(routes: RoutesBuilder) throws {
         let api = routes.grouped("api", "v1")
@@ -68,6 +70,13 @@ struct IngestController: RouteCollection {
                 .unprocessableEntity,
                 reason: "Diagnostic exceeds \(Self.maxBreadcrumbsPerDiagnostic) breadcrumbs "
                     + "or \(Self.maxBreadcrumbMessageLength) chars per message"
+            )
+        }
+        guard submission.reports.allSatisfy(Self.nonFatalsWithinLimits) else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Non-fatal diagnostics need a message ≤ \(Self.maxNonFatalMessageLength) "
+                    + "chars (key ≤ \(Self.maxNonFatalKeyLength))"
             )
         }
         // The key only permits submitting reports for its own bundle ID.
@@ -184,6 +193,20 @@ struct IngestController: RouteCollection {
             guard let crumbs = diagnostic.breadcrumbs else { return true }
             return crumbs.count <= maxBreadcrumbsPerDiagnostic
                 && crumbs.allSatisfy { $0.message.count <= maxBreadcrumbMessageLength }
+        }
+    }
+
+    /// Non-fatal messages/keys are developer-set (like breadcrumbs), so their
+    /// lengths are capped here rather than trusted; a non-fatal without a
+    /// message has no identity and is rejected.
+    private static func nonFatalsWithinLimits(_ report: CrashReport) -> Bool {
+        report.diagnostics.allSatisfy { diagnostic in
+            guard diagnostic.kind == .nonFatal else { return true }
+            guard let message = diagnostic.nonFatalMessage, message.isEmpty == false else {
+                return false
+            }
+            return message.count <= maxNonFatalMessageLength
+                && (diagnostic.nonFatalKey?.count ?? 0) <= maxNonFatalKeyLength
         }
     }
 

@@ -9,8 +9,9 @@
     <div class="aside">Dates are day-coarse by design</div>
 </div>
 
-<div class="card hero-cf">
-    <div class="eyebrow">Crash-free sessions</div>
+<div class="hero-grid">
+    <div class="card hero-cf">
+        <div class="eyebrow">Crash-free sessions</div>
         <div class="big">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
         <div class="caption">production · weighted · last 30 days</div>
         <div class="hero-stats">
@@ -28,29 +29,23 @@
         #else:
         <table>
             <thead>
-                <tr>
-                    <th>App</th><th>Version</th>
-                    <th class="num">Crash-free (prod)</th><th class="num">Crash-free (TestFlight)</th>
-                    <th class="num">Crashes</th><th class="num">OOMs</th><th>Regressed</th>
-                </tr>
+                <tr><th>App</th><th>Version</th><th class="num">Crash-free</th><th>Regressed</th></tr>
             </thead>
             <tbody>
                 #for(release in releaseRows):
                 <tr>
                     <td class="primary">#(release.appName)</td>
-                    <td><a href="/dashboard/apps/#(release.appID)/versions" class="mono">#(release.version)</a></td>
-                    <td class="num">#if(release.prodRate != ""):#(release.prodRate)#else:&mdash;#endif</td>
-                    <td class="num">#if(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
-                    <td class="num">#(release.crashes)#if(release.betaCrashes > 0): <span class="muted">+#(release.betaCrashes)</span>#endif</td>
-                    <td class="num">#(release.ooms)#if(release.betaOOMs > 0): <span class="muted">+#(release.betaOOMs)</span>#endif</td>
+                    <td><a href="/dashboard/apps/#(release.appID)/versions" class="mono">#(release.version)</a>#if(release.prodRate == "" && release.betaRate != ""): <span class="badge chan-tf">TestFlight</span>#endif</td>
+                    <td class="num">#if(release.prodRate != ""):#(release.prodRate)#elseif(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
                     <td>#if(release.regressed > 0):<span class="badge badge-regressed">regressed (#(release.regressed))</span>#else:<span class="muted">&mdash;</span>#endif</td>
                 </tr>
                 #endfor
             </tbody>
         </table>
-        <p class="footnote">Latest version by last-seen date; rates use metric reports carrying that version (attribution is approximate). A missing rate is an em dash, never 0%/100%. Crash and OOM counts are production; a muted +n is TestFlight.</p>
+        <p class="footnote">Latest version by last-seen date. The rate is production crash-free sessions, or TestFlight (badged) when a version has no production data yet — beta never blends into a production figure. A missing rate is an em dash, never 0%/100%.</p>
         #endif
     </div>
+</div>
 
 <div class="card">
     <div class="card-head"><h2>Reports per day</h2><span class="card-note">all apps · last 30 days</span></div>

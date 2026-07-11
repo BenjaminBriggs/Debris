@@ -71,10 +71,12 @@ fields for them.
 Uploads are throttled: pending diagnostics and metrics drain together at
 `start()`, when the app returns to the foreground, and after each MetricKit
 delivery — but only when the last *successful* upload is older than
-`upload_interval` seconds (plist key; default 3600, `0` uploads at every
-opportunity). Transient failures keep reports queued with retry/backoff and
-do not advance the throttle clock. MetricKit delivery is already day/launch
-delayed, so the added latency is immaterial.
+`upload_interval` seconds (plist key; default 86400 — one drain per day, at
+the first opportunity past the interval; `0` uploads at every opportunity).
+Transient failures keep reports queued with retry/backoff and do not advance
+the throttle clock. MetricKit delivery is already day/launch delayed and the
+dashboard resolves nothing finer than a day, so daily draining adds no
+visible latency.
 
 ## Debug status view (`DebrisDebugUI`)
 

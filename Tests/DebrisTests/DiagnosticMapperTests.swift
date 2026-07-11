@@ -353,7 +353,7 @@ enum AppleFixture {
             .decode(BootstrapConfig.self, from: Data(plist.utf8))
         let configuration = try config.configuration()
         #expect(configuration.metricsCollects == [])
-        #expect(configuration.uploadInterval == 3600)
+        #expect(configuration.uploadInterval == DebrisConfiguration.dailyUploadInterval)
     }
 
     @Test func missingCollectsDefaultsMetricsToPerformance() throws {

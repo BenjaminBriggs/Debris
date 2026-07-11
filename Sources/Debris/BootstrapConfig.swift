@@ -72,8 +72,14 @@ public struct DebrisConfiguration: Sendable {
     public var collects: DiagnosticCollection
     public var metricsCollects: MetricsCollection
     /// Minimum seconds between successful upload drains; `0` uploads at every
-    /// opportunity. Plist key `upload_interval`.
+    /// opportunity. Plist key `upload_interval`. Defaults to daily: MetricKit
+    /// delivery is already day-delayed and the dashboard resolves nothing
+    /// finer than a day, so one drain per day (at the first launch/foreground
+    /// past the interval) adds no visible latency.
     public var uploadInterval: TimeInterval
+
+    /// 24 hours — the default `upload_interval`.
+    public static let dailyUploadInterval: TimeInterval = 86_400
 
     /// The metrics ingest URL, derived as a sibling of `endpoint`:
     /// `https://host/api/v1/metrics`.
@@ -86,7 +92,7 @@ public struct DebrisConfiguration: Sendable {
         apiKey: String,
         collects: DiagnosticCollection = .default,
         metricsCollects: MetricsCollection = .default,
-        uploadInterval: TimeInterval = 3600
+        uploadInterval: TimeInterval = DebrisConfiguration.dailyUploadInterval
     ) {
         self.endpoint = endpoint
         self.apiKey = apiKey
@@ -138,7 +144,7 @@ struct BootstrapConfig: Codable {
             apiKey: apiKey,
             collects: collects.map(DiagnosticCollection.init(kindStrings:)) ?? .default,
             metricsCollects: collects.map(MetricsCollection.init(kindStrings:)) ?? .default,
-            uploadInterval: uploadInterval ?? 3600
+            uploadInterval: uploadInterval ?? DebrisConfiguration.dailyUploadInterval
         )
     }
 }

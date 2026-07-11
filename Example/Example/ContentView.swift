@@ -17,6 +17,9 @@ struct ContentView: View {
     var body: some View {
         Text("Hello, world!")
             .padding()
+            .onAppear {
+                DebrisReporter.shared.addBreadcrumb("Main content shown")
+            }
     }
 }
 

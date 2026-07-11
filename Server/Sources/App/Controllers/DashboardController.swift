@@ -58,7 +58,6 @@ struct DashboardController: RouteCollection {
         authed.get("apps", use: apps)
         authed.post("apps", use: createApp)
         authed.post("apps", ":id", "rotate-key", use: rotateKey)
-        authed.get("apps", ":id", "config.plist", use: configPlist)
         authed.get("apps", ":id", "versions", use: appVersions)
         authed.get("apps", ":id", "metrics", use: appMetrics)
         authed.get("versions", use: versionsRedirect)
@@ -1104,8 +1103,9 @@ struct DashboardController: RouteCollection {
         guard req.isValidCSRF(form.csrfToken) else {
             throw Abort(.forbidden, reason: "Invalid CSRF token")
         }
+        let registered: AppModel
         do {
-            _ = try await AppRegistration.register(
+            registered = try await AppRegistration.register(
                 name: form.name ?? "", bundleID: form.bundleID ?? "", on: req.db
             )
         } catch let error as AppRegistrationError {
@@ -1118,12 +1118,12 @@ struct DashboardController: RouteCollection {
             response.headers.contentType = .html
             return response
         }
-        return req.redirect(to: "/dashboard/apps")
+        return try await keyShownOnce(req, app: registered, heading: "App registered")
     }
 
     /// Rotates an app's ingest API key (single click, no confirmation — the
     /// form carries the warning). The old key stops working immediately;
-    /// the plist download serves the new one.
+    /// the response shows the new one, once.
     @Sendable
     func rotateKey(_ req: Request) async throws -> Response {
         struct Form: Content {
@@ -1140,22 +1140,44 @@ struct DashboardController: RouteCollection {
             throw Abort(.notFound)
         }
         try await AppRegistration.rotateKey(for: app, on: req.db)
-        return req.redirect(to: "/dashboard/apps")
+        return try await keyShownOnce(req, app: app, heading: "Key rotated")
     }
 
-    /// DebrisConfig.plist download: everything the
-    /// client package needs, generated from the registration record.
-    @Sendable
-    func configPlist(_ req: Request) async throws -> Response {
-        guard
-            let id = req.parameters.get("id", as: UUID.self),
-            let app = try await AppModel.find(id, on: req.db)
-        else {
-            throw Abort(.notFound)
-        }
-        let endpoint = Environment.get("PUBLIC_BASE_URL") ?? "http://localhost:8080"
+    struct AppKeyContext: Codable {
+        let heading: String
+        let appName: String
+        let bundleID: String
+        let apiKey: String
+        let plistBase64: String
+        let email: String
+        let csrfToken: String
+    }
 
-        let plist = """
+    /// The show-once key page after registration or rotation. The plaintext
+    /// key exists only in this response — storage holds its digest — so
+    /// DebrisConfig.plist is delivered inline as a data: URI download rather
+    /// than a regenerable endpoint.
+    private func keyShownOnce(_ req: Request, app: AppModel, heading: String) async throws -> Response {
+        let context = AppKeyContext(
+            heading: heading,
+            appName: app.name,
+            bundleID: app.bundleID,
+            apiKey: app.apiKey,
+            plistBase64: Data(Self.configPlist(apiKey: app.apiKey).utf8).base64EncodedString(),
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+        let view = try await req.view.render("app-key", context)
+        let response = Response(status: .ok, body: .init(buffer: view.data))
+        response.headers.contentType = .html
+        return response
+    }
+
+    /// DebrisConfig.plist contents: everything the
+    /// client package needs.
+    static func configPlist(apiKey: String) -> String {
+        let endpoint = Environment.get("PUBLIC_BASE_URL") ?? "http://localhost:8080"
+        return """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
         <plist version="1.0">
@@ -1163,7 +1185,7 @@ struct DashboardController: RouteCollection {
             <key>endpoint_url</key>
             <string>\(endpoint)/api/v1/reports</string>
             <key>api_key</key>
-            <string>\(app.apiKey)</string>
+            <string>\(apiKey)</string>
             <key>collects</key>
             <array>
                 <string>crashes</string>
@@ -1180,13 +1202,6 @@ struct DashboardController: RouteCollection {
         </dict>
         </plist>
         """
-
-        let response = Response(status: .ok, body: .init(string: plist))
-        response.headers.replaceOrAdd(name: .contentType, value: "application/x-plist")
-        response.headers.replaceOrAdd(
-            name: .contentDisposition, value: #"attachment; filename="DebrisConfig.plist""#
-        )
-        return response
     }
 
     // MARK: - Helpers

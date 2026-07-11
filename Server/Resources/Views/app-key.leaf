@@ -1,0 +1,17 @@
+#extend("layout"):
+#export("title"):#(heading)#endexport
+#export("body"):
+<h1>#(heading)</h1>
+
+<section class="card">
+    <h2>#(appName) <code>#(bundleID)</code></h2>
+    <p class="error">This key is shown once. It is stored hashed, so it cannot
+    be retrieved later — download the plist now, or rotate to get a new key.</p>
+    <p>API key: <code>#(apiKey)</code></p>
+    <p><a href="data:application/x-plist;base64,#(plistBase64)"
+          download="DebrisConfig.plist">Download DebrisConfig.plist</a>
+    and bundle it with the app.</p>
+    <p><a href="/dashboard/apps">&larr; Back to apps</a></p>
+</section>
+#endexport
+#endextend

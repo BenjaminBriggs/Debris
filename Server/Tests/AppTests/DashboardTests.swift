@@ -438,27 +438,15 @@ final class DashboardTests: XCTestCase {
         return String(rest[..<end])
     }
 
-    func testConfigPlistDownload() async throws {
-        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
-        try await registered.create(on: app.db)
-        let sessionCookie = try await login()
+    // MARK: - App registration (roadmap #10) and key hashing (roadmap #13)
 
-        try await app.test(
-            .GET, "/dashboard/apps/\(registered.id!.uuidString)/config.plist",
-            beforeRequest: { req in
-                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
-            },
-            afterResponse: { res async in
-                XCTAssertEqual(res.status, .ok)
-                let body = res.body.string
-                XCTAssertTrue(body.contains("<key>endpoint_url</key>"))
-                XCTAssertTrue(body.contains(registered.apiKey))
-                XCTAssertTrue(body.contains("/api/v1/reports"))
-            }
-        )
+    /// The `dbr_` key from a show-once page's `API key: <code>…</code>` line.
+    func shownKey(in html: String) -> String {
+        guard let range = html.range(
+            of: "API key: <code>dbr_[A-Za-z0-9_-]+</code>", options: .regularExpression
+        ) else { return "" }
+        return String(html[range].dropFirst("API key: <code>".count).dropLast("</code>".count))
     }
-
-    // MARK: - App registration (roadmap #10)
 
     /// GETs the apps page and returns the CSRF token embedded in its forms.
     func appsPageCSRFToken(cookie: String) async throws -> String {
@@ -477,7 +465,9 @@ final class DashboardTests: XCTestCase {
         let sessionCookie = try await login()
         let token = try await appsPageCSRFToken(cookie: sessionCookie)
 
-        // Inputs are trimmed; the row is created with a fresh dbr_ key.
+        // Inputs are trimmed; the response is the show-once key page with the
+        // fresh dbr_ key and an inline data: plist download carrying it.
+        var key = ""
         try await app.test(.POST, "/dashboard/apps", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
             try req.content.encode(
@@ -485,37 +475,36 @@ final class DashboardTests: XCTestCase {
                 as: .urlEncodedForm
             )
         }, afterResponse: { res async in
-            XCTAssertEqual(res.status, .seeOther)
-            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/apps")
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            key = self.shownKey(in: html)
+            XCTAssertTrue(key.hasPrefix("dbr_"))
+            XCTAssertTrue(html.contains("data:application/x-plist;base64,"))
+            let plist = DashboardController.configPlist(apiKey: key)
+            XCTAssertTrue(html.contains(Data(plist.utf8).base64EncodedString()))
         })
 
+        // Only the digest is at rest; the plaintext never touches the row.
         let created = try await XCTUnwrapAsync(
             await AppModel.query(on: app.db).filter(\.$bundleID == "com.example.demo").first()
         )
         XCTAssertEqual(created.name, "Demo")
-        XCTAssertTrue(created.apiKey.hasPrefix("dbr_"))
+        XCTAssertEqual(created.apiKeyDigest, AppModel.digest(key))
+        XCTAssertTrue(created.apiKey.isEmpty)
 
-        // The apps page lists the new row with its plist download link.
+        // The shown key authenticates ingest via its digest.
+        try await seedFixtureCrash(apiKey: key)
+
+        // The apps page lists the new row; no retrievable plist link remains.
         try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
             XCTAssertTrue(html.contains("com.example.demo"))
-            XCTAssertTrue(html.contains("/dashboard/apps/\(created.id!.uuidString)/config.plist"))
+            XCTAssertFalse(html.contains("config.plist"))
+            XCTAssertFalse(html.contains(key))
         })
-
-        // The plist downloads with the newly generated key.
-        try await app.test(
-            .GET, "/dashboard/apps/\(created.id!.uuidString)/config.plist",
-            beforeRequest: { req in
-                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
-            },
-            afterResponse: { res async in
-                XCTAssertEqual(res.status, .ok)
-                XCTAssertTrue(res.body.string.contains(created.apiKey))
-            }
-        )
     }
 
     func testCreateAppDuplicateBundleIDRejected() async throws {
@@ -594,10 +583,10 @@ final class DashboardTests: XCTestCase {
             }
         )
         let reloaded = try await XCTUnwrapAsync(await AppModel.find(registered.id, on: app.db))
-        XCTAssertEqual(reloaded.apiKey, oldKey)
+        XCTAssertEqual(reloaded.apiKeyDigest, AppModel.digest(oldKey))
     }
 
-    func testRotateKeyInvalidatesOldKeyAndServesNewPlist() async throws {
+    func testRotateKeyInvalidatesOldKeyAndShowsNewOnce() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)
         let oldKey = registered.apiKey
@@ -607,6 +596,7 @@ final class DashboardTests: XCTestCase {
 
         let sessionCookie = try await login()
         let token = try await appsPageCSRFToken(cookie: sessionCookie)
+        var newKey = ""
         try await app.test(
             .POST, "/dashboard/apps/\(registered.id!.uuidString)/rotate-key",
             beforeRequest: { req in
@@ -614,15 +604,20 @@ final class DashboardTests: XCTestCase {
                 try req.content.encode(["csrfToken": token], as: .urlEncodedForm)
             },
             afterResponse: { res async in
-                XCTAssertEqual(res.status, .seeOther)
-                XCTAssertEqual(res.headers.first(name: .location), "/dashboard/apps")
+                // The show-once page carries the new key and its plist.
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                newKey = self.shownKey(in: html)
+                XCTAssertTrue(newKey.hasPrefix("dbr_"))
+                XCTAssertFalse(html.contains(oldKey))
+                XCTAssertTrue(html.contains("data:application/x-plist;base64,"))
             }
         )
-
-        let reloaded = try await XCTUnwrapAsync(await AppModel.find(registered.id, on: app.db))
-        let newKey = reloaded.apiKey
         XCTAssertNotEqual(newKey, oldKey)
-        XCTAssertTrue(newKey.hasPrefix("dbr_"))
+
+        // Only the new key's digest is at rest.
+        let reloaded = try await XCTUnwrapAsync(await AppModel.find(registered.id, on: app.db))
+        XCTAssertEqual(reloaded.apiKeyDigest, AppModel.digest(newKey))
 
         // The old key no longer authenticates against ingest.
         let body = try CrashReportCoding.encoder().encode(TestFixtures.submission())
@@ -633,19 +628,6 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .unauthorized)
         })
-
-        // The plist download serves the new key, never the old one.
-        try await app.test(
-            .GET, "/dashboard/apps/\(registered.id!.uuidString)/config.plist",
-            beforeRequest: { req in
-                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
-            },
-            afterResponse: { res async in
-                XCTAssertEqual(res.status, .ok)
-                XCTAssertTrue(res.body.string.contains(newKey))
-                XCTAssertFalse(res.body.string.contains(oldKey))
-            }
-        )
 
         // And the new key ingests.
         try await seedFixtureCrash(apiKey: newKey)
@@ -999,20 +981,12 @@ final class DashboardTests: XCTestCase {
         })
     }
 
-    func testConfigPlistIncludesMetricsCollect() async throws {
-        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
-        try await registered.create(on: app.db)
-        let sessionCookie = try await login()
-        try await app.test(
-            .GET, "/dashboard/apps/\(registered.id!.uuidString)/config.plist",
-            beforeRequest: { req in
-                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
-            },
-            afterResponse: { res async in
-                XCTAssertEqual(res.status, .ok)
-                XCTAssertTrue(res.body.string.contains("<string>metrics</string>"))
-            }
-        )
+    func testConfigPlistIncludesMetricsCollect() {
+        let plist = DashboardController.configPlist(apiKey: "dbr_example")
+        XCTAssertTrue(plist.contains("<key>endpoint_url</key>"))
+        XCTAssertTrue(plist.contains("/api/v1/reports"))
+        XCTAssertTrue(plist.contains("<string>dbr_example</string>"))
+        XCTAssertTrue(plist.contains("<string>metrics</string>"))
     }
 
     // MARK: - Overview (per-app health, channel split, latest release)

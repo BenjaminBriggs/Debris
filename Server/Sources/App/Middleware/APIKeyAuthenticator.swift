@@ -15,7 +15,7 @@ struct APIKeyAuthenticator: AsyncMiddleware {
         }
         guard
             let app = try await AppModel.query(on: request.db)
-                .filter(\.$apiKey == key)
+                .filter(\.$apiKeyDigest == AppModel.digest(key))
                 .first(),
             let appID = app.id
         else {

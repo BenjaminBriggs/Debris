@@ -5,6 +5,12 @@ API, and a self-contained web dashboard (server-rendered SVG charts, zero
 JavaScript, no external assets) for browsing crashes, hangs, memory exceptions
 (OOM terminations), and crash groups.
 
+The SDK's DocC catalog documents the whole system: [How Debris
+Works](../Debris/Sources/Debris/Debris.docc/HowDebrisWorks.md) walks the
+pipeline from device to dashboard, and the [Data
+Inventory](../Debris/Sources/Debris/Debris.docc/DataInventory.md) lists every
+field clients send, why, and what is never collected.
+
 ## Development
 
 The repos must be checked out as siblings — `Package.swift` depends on

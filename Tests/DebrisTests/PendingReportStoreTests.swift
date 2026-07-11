@@ -21,7 +21,7 @@ import Testing
             deviceModel: "iPhone15,3",
             windowStart: Date(timeIntervalSince1970: 1_752_000_000),
             windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
-            diagnostics: [Diagnostic(kind: .crash, signal: 11, callStackTree: .object([:]))]
+            diagnostics: [Diagnostic(kind: .crash, signal: 11, callStackTree: CallStackTree(callStackPerThread: true, threads: [], binaryInfo: [:]))]
         )
     }
 
@@ -77,5 +77,70 @@ import Testing
         for evicted in reports.prefix(5) {
             #expect(pendingIDs.contains(evicted.reportID) == false)
         }
+    }
+
+    @Test func countMatchesPendingFiles() async throws {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        #expect(await store.count() == 0)
+        try await store.save(makeReport())
+        try await store.save(makeReport())
+        #expect(await store.count() == 2)
+    }
+}
+
+/// The same disk queue, instantiated for the metrics wire type.
+@Suite struct PendingMetricsStoreTests {
+    private func makeStore() -> (PendingStore<MetricsReport>, URL) {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(component: "debris-metrics-store-tests-\(UUID().uuidString)")
+        return (PendingStore<MetricsReport>(directory: directory), directory)
+    }
+
+    private func makeReport(reportID: UUID = UUID()) -> MetricsReport {
+        MetricsReport(
+            reportID: reportID,
+            windowStart: Date(timeIntervalSince1970: 1_752_000_000),
+            windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
+            appBundleID: "com.example.demo",
+            metrics: MetricsPayload(
+                hangTime: HistogramPayload(buckets: [
+                    HistogramPayload.Bucket(lower: 0, upper: 1, count: 3)
+                ])
+            )
+        )
+    }
+
+    @Test func savedReportsRoundTrip() async throws {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let report = makeReport()
+        try await store.save(report)
+        let pending = await store.pendingReports()
+        #expect(pending == [report])
+        #expect(await store.count() == 1)
+    }
+
+    @Test func removeDeletesFiles() async throws {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let report = makeReport()
+        try await store.save(report)
+        await store.remove(reportIDs: [report.reportID])
+        #expect(await store.count() == 0)
+    }
+
+    @Test func metricsCapIs30() async throws {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        #expect(store.maxPending == 30)
+        for _ in 0..<35 {
+            try await store.save(makeReport())
+        }
+        #expect(await store.count() == 30)
     }
 }

@@ -1,0 +1,38 @@
+{
+  "timeRange": { "begin": 773452800, "end": 773539200 },
+  "stateEntries": [],
+  "intervalEntries": [
+    {
+      "states": [],
+      "duration": { "value": 86400, "unit": "s" },
+      "values": [
+        { "totalWiFiUploadMetric": { "value": { "value": 123456, "unit": "B" } } },
+        {
+          "signpostIntervalMetric": {
+            "signpostName": "purchase",
+            "signpostCategory": "commerce",
+            "totalCount": 5,
+            "signpostDuration": {
+              "buckets": [
+                { "lowerBound": { "value": 0, "unit": "s" }, "upperBound": { "value": 1, "unit": "s" }, "count": 5 }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "regionFormat": "GB",
+    "osVersion": { "platform": "iOS", "number": "27.0", "buildNumber": "24A5355p" },
+    "deviceType": "iPhone15,3",
+    "platformArchitecture": "arm64",
+    "lowPowerModeEnabled": false,
+    "isTestFlightApp": false,
+    "bundleIdentifier": "com.example.demo",
+    "applicationBuildVersion": "42",
+    "latestApplicationVersion": "1.2.0",
+    "includesMultipleApplicationVersions": false,
+    "hasExceededStateLimit": false
+  }
+}

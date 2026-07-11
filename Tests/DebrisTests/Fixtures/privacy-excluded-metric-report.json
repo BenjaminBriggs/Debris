@@ -1,0 +1,108 @@
+{
+  "timeRange": { "begin": 773452800, "end": 773539200 },
+  "stateEntries": {
+    "com.example.checkout": [
+      {
+        "state": {
+          "domain": "com.example.checkout",
+          "label": "checkout",
+          "duration": { "value": 120, "unit": "s" },
+          "stableMetadata": {}
+        },
+        "values": [
+          { "cpuTimeMetric": { "value": { "value": 5, "unit": "s" } } }
+        ]
+      }
+    ]
+  },
+  "intervalEntries": [
+    {
+      "states": [],
+      "duration": { "value": 86400, "unit": "s" },
+      "values": [
+        {
+          "hangTimeMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 0, "unit": "s" }, "upperBound": { "value": 1, "unit": "s" }, "count": 12 }
+              ]
+            }
+          }
+        },
+        {
+          "foregroundTerminationMetric": {
+            "normalTerminationCount": 40,
+            "memoryLimitTerminationCount": 1,
+            "badAccessTerminationCount": 2,
+            "abnormalTerminationCount": 3,
+            "illegalInstructionTerminationCount": 0,
+            "watchdogTerminationCount": 1
+          }
+        },
+        {
+          "locationActivityTimeMetric": {
+            "bestAccuracyForNavigation": { "value": 0, "unit": "s" },
+            "bestAccuracy": { "value": 0, "unit": "s" },
+            "tenMeters": { "value": 60, "unit": "s" },
+            "oneHundredMeter": { "value": 0, "unit": "s" },
+            "oneKilometer": { "value": 0, "unit": "s" },
+            "threeKilometers": { "value": 0, "unit": "s" }
+          }
+        },
+        {
+          "cellularConditionTimeMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 0, "unit": "bars" }, "upperBound": { "value": 1, "unit": "bars" }, "count": 30 }
+              ]
+            }
+          }
+        },
+        {
+          "pixelLuminanceMetric": {
+            "value": {
+              "average": { "value": 50, "unit": "apl" },
+              "count": 100,
+              "standardDeviation": 4
+            }
+          }
+        },
+        {
+          "totalFileSizeMetric": {
+            "binaryFileSize": { "value": 100000, "unit": "B" },
+            "cacheFolderSize": { "value": 200000, "unit": "B" },
+            "cloneSize": { "value": 0, "unit": "B" },
+            "dataFileSize": { "value": 300000, "unit": "B" }
+          }
+        },
+        {
+          "signpostIntervalMetric": {
+            "signpostName": "purchase",
+            "signpostCategory": "commerce",
+            "totalCount": 5,
+            "signpostDuration": {
+              "buckets": [
+                { "lowerBound": { "value": 0, "unit": "s" }, "upperBound": { "value": 1, "unit": "s" }, "count": 5 }
+              ]
+            }
+          }
+        },
+        { "totalWiFiUploadMetric": { "value": { "value": 123456, "unit": "B" } } },
+        { "totalWiFiDownloadMetric": { "value": { "value": 654321, "unit": "B" } } }
+      ]
+    }
+  ],
+  "environment": {
+    "regionFormat": "GB",
+    "osVersion": { "platform": "iOS", "number": "27.0", "buildNumber": "24A5355p" },
+    "deviceType": "iPhone15,3",
+    "platformArchitecture": "arm64",
+    "lowPowerModeEnabled": false,
+    "isTestFlightApp": false,
+    "bundleIdentifier": "com.example.demo",
+    "applicationBuildVersion": "42",
+    "latestApplicationVersion": "1.2.0",
+    "includesMultipleApplicationVersions": false,
+    "hasExceededStateLimit": true
+  }
+}

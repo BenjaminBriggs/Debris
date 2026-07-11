@@ -1,0 +1,1375 @@
+{
+  "timeRange": {
+    "begin": 773452800,
+    "end": 773539200
+  },
+  "stateEntries": [],
+  "intervalEntries": [
+    {
+      "states": [],
+      "duration": {
+        "value": 86400,
+        "unit": "s"
+      },
+      "values": [
+        {
+          "hangTimeMetric": {
+            "histogram": {
+              "buckets": [
+                {
+                  "lowerBound": {
+                    "value": 0,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 1,
+                    "unit": "s"
+                  },
+                  "count": 1
+                },
+                {
+                  "lowerBound": {
+                    "value": 1,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 2,
+                    "unit": "s"
+                  },
+                  "count": 2
+                },
+                {
+                  "lowerBound": {
+                    "value": 2,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 3,
+                    "unit": "s"
+                  },
+                  "count": 3
+                },
+                {
+                  "lowerBound": {
+                    "value": 3,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 4,
+                    "unit": "s"
+                  },
+                  "count": 4
+                },
+                {
+                  "lowerBound": {
+                    "value": 4,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 5,
+                    "unit": "s"
+                  },
+                  "count": 5
+                },
+                {
+                  "lowerBound": {
+                    "value": 5,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 6,
+                    "unit": "s"
+                  },
+                  "count": 6
+                },
+                {
+                  "lowerBound": {
+                    "value": 6,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 7,
+                    "unit": "s"
+                  },
+                  "count": 7
+                },
+                {
+                  "lowerBound": {
+                    "value": 7,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 8,
+                    "unit": "s"
+                  },
+                  "count": 8
+                },
+                {
+                  "lowerBound": {
+                    "value": 8,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 9,
+                    "unit": "s"
+                  },
+                  "count": 9
+                },
+                {
+                  "lowerBound": {
+                    "value": 9,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 10,
+                    "unit": "s"
+                  },
+                  "count": 10
+                },
+                {
+                  "lowerBound": {
+                    "value": 10,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 11,
+                    "unit": "s"
+                  },
+                  "count": 11
+                },
+                {
+                  "lowerBound": {
+                    "value": 11,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 12,
+                    "unit": "s"
+                  },
+                  "count": 12
+                },
+                {
+                  "lowerBound": {
+                    "value": 12,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 13,
+                    "unit": "s"
+                  },
+                  "count": 13
+                },
+                {
+                  "lowerBound": {
+                    "value": 13,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 14,
+                    "unit": "s"
+                  },
+                  "count": 14
+                },
+                {
+                  "lowerBound": {
+                    "value": 14,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 15,
+                    "unit": "s"
+                  },
+                  "count": 15
+                },
+                {
+                  "lowerBound": {
+                    "value": 15,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 16,
+                    "unit": "s"
+                  },
+                  "count": 16
+                },
+                {
+                  "lowerBound": {
+                    "value": 16,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 17,
+                    "unit": "s"
+                  },
+                  "count": 17
+                },
+                {
+                  "lowerBound": {
+                    "value": 17,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 18,
+                    "unit": "s"
+                  },
+                  "count": 18
+                },
+                {
+                  "lowerBound": {
+                    "value": 18,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 19,
+                    "unit": "s"
+                  },
+                  "count": 19
+                },
+                {
+                  "lowerBound": {
+                    "value": 19,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 20,
+                    "unit": "s"
+                  },
+                  "count": 20
+                },
+                {
+                  "lowerBound": {
+                    "value": 20,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 21,
+                    "unit": "s"
+                  },
+                  "count": 21
+                },
+                {
+                  "lowerBound": {
+                    "value": 21,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 22,
+                    "unit": "s"
+                  },
+                  "count": 22
+                },
+                {
+                  "lowerBound": {
+                    "value": 22,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 23,
+                    "unit": "s"
+                  },
+                  "count": 23
+                },
+                {
+                  "lowerBound": {
+                    "value": 23,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 24,
+                    "unit": "s"
+                  },
+                  "count": 24
+                },
+                {
+                  "lowerBound": {
+                    "value": 24,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 25,
+                    "unit": "s"
+                  },
+                  "count": 25
+                },
+                {
+                  "lowerBound": {
+                    "value": 25,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 26,
+                    "unit": "s"
+                  },
+                  "count": 26
+                },
+                {
+                  "lowerBound": {
+                    "value": 26,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 27,
+                    "unit": "s"
+                  },
+                  "count": 27
+                },
+                {
+                  "lowerBound": {
+                    "value": 27,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 28,
+                    "unit": "s"
+                  },
+                  "count": 28
+                },
+                {
+                  "lowerBound": {
+                    "value": 28,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 29,
+                    "unit": "s"
+                  },
+                  "count": 29
+                },
+                {
+                  "lowerBound": {
+                    "value": 29,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 30,
+                    "unit": "s"
+                  },
+                  "count": 30
+                },
+                {
+                  "lowerBound": {
+                    "value": 30,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 31,
+                    "unit": "s"
+                  },
+                  "count": 31
+                },
+                {
+                  "lowerBound": {
+                    "value": 31,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 32,
+                    "unit": "s"
+                  },
+                  "count": 32
+                },
+                {
+                  "lowerBound": {
+                    "value": 32,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 33,
+                    "unit": "s"
+                  },
+                  "count": 33
+                },
+                {
+                  "lowerBound": {
+                    "value": 33,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 34,
+                    "unit": "s"
+                  },
+                  "count": 34
+                },
+                {
+                  "lowerBound": {
+                    "value": 34,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 35,
+                    "unit": "s"
+                  },
+                  "count": 35
+                },
+                {
+                  "lowerBound": {
+                    "value": 35,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 36,
+                    "unit": "s"
+                  },
+                  "count": 36
+                },
+                {
+                  "lowerBound": {
+                    "value": 36,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 37,
+                    "unit": "s"
+                  },
+                  "count": 37
+                },
+                {
+                  "lowerBound": {
+                    "value": 37,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 38,
+                    "unit": "s"
+                  },
+                  "count": 38
+                },
+                {
+                  "lowerBound": {
+                    "value": 38,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 39,
+                    "unit": "s"
+                  },
+                  "count": 39
+                },
+                {
+                  "lowerBound": {
+                    "value": 39,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 40,
+                    "unit": "s"
+                  },
+                  "count": 40
+                },
+                {
+                  "lowerBound": {
+                    "value": 40,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 41,
+                    "unit": "s"
+                  },
+                  "count": 41
+                },
+                {
+                  "lowerBound": {
+                    "value": 41,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 42,
+                    "unit": "s"
+                  },
+                  "count": 42
+                },
+                {
+                  "lowerBound": {
+                    "value": 42,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 43,
+                    "unit": "s"
+                  },
+                  "count": 43
+                },
+                {
+                  "lowerBound": {
+                    "value": 43,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 44,
+                    "unit": "s"
+                  },
+                  "count": 44
+                },
+                {
+                  "lowerBound": {
+                    "value": 44,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 45,
+                    "unit": "s"
+                  },
+                  "count": 45
+                },
+                {
+                  "lowerBound": {
+                    "value": 45,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 46,
+                    "unit": "s"
+                  },
+                  "count": 46
+                },
+                {
+                  "lowerBound": {
+                    "value": 46,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 47,
+                    "unit": "s"
+                  },
+                  "count": 47
+                },
+                {
+                  "lowerBound": {
+                    "value": 47,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 48,
+                    "unit": "s"
+                  },
+                  "count": 48
+                },
+                {
+                  "lowerBound": {
+                    "value": 48,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 49,
+                    "unit": "s"
+                  },
+                  "count": 49
+                },
+                {
+                  "lowerBound": {
+                    "value": 49,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 50,
+                    "unit": "s"
+                  },
+                  "count": 50
+                },
+                {
+                  "lowerBound": {
+                    "value": 50,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 51,
+                    "unit": "s"
+                  },
+                  "count": 51
+                },
+                {
+                  "lowerBound": {
+                    "value": 51,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 52,
+                    "unit": "s"
+                  },
+                  "count": 52
+                },
+                {
+                  "lowerBound": {
+                    "value": 52,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 53,
+                    "unit": "s"
+                  },
+                  "count": 53
+                },
+                {
+                  "lowerBound": {
+                    "value": 53,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 54,
+                    "unit": "s"
+                  },
+                  "count": 54
+                },
+                {
+                  "lowerBound": {
+                    "value": 54,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 55,
+                    "unit": "s"
+                  },
+                  "count": 55
+                },
+                {
+                  "lowerBound": {
+                    "value": 55,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 56,
+                    "unit": "s"
+                  },
+                  "count": 56
+                },
+                {
+                  "lowerBound": {
+                    "value": 56,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 57,
+                    "unit": "s"
+                  },
+                  "count": 57
+                },
+                {
+                  "lowerBound": {
+                    "value": 57,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 58,
+                    "unit": "s"
+                  },
+                  "count": 58
+                },
+                {
+                  "lowerBound": {
+                    "value": 58,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 59,
+                    "unit": "s"
+                  },
+                  "count": 59
+                },
+                {
+                  "lowerBound": {
+                    "value": 59,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 60,
+                    "unit": "s"
+                  },
+                  "count": 60
+                },
+                {
+                  "lowerBound": {
+                    "value": 60,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 61,
+                    "unit": "s"
+                  },
+                  "count": 61
+                },
+                {
+                  "lowerBound": {
+                    "value": 61,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 62,
+                    "unit": "s"
+                  },
+                  "count": 62
+                },
+                {
+                  "lowerBound": {
+                    "value": 62,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 63,
+                    "unit": "s"
+                  },
+                  "count": 63
+                },
+                {
+                  "lowerBound": {
+                    "value": 63,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 64,
+                    "unit": "s"
+                  },
+                  "count": 64
+                },
+                {
+                  "lowerBound": {
+                    "value": 64,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 65,
+                    "unit": "s"
+                  },
+                  "count": 65
+                },
+                {
+                  "lowerBound": {
+                    "value": 65,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 66,
+                    "unit": "s"
+                  },
+                  "count": 66
+                },
+                {
+                  "lowerBound": {
+                    "value": 66,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 67,
+                    "unit": "s"
+                  },
+                  "count": 67
+                },
+                {
+                  "lowerBound": {
+                    "value": 67,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 68,
+                    "unit": "s"
+                  },
+                  "count": 68
+                },
+                {
+                  "lowerBound": {
+                    "value": 68,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 69,
+                    "unit": "s"
+                  },
+                  "count": 69
+                },
+                {
+                  "lowerBound": {
+                    "value": 69,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 70,
+                    "unit": "s"
+                  },
+                  "count": 70
+                },
+                {
+                  "lowerBound": {
+                    "value": 70,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 71,
+                    "unit": "s"
+                  },
+                  "count": 71
+                },
+                {
+                  "lowerBound": {
+                    "value": 71,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 72,
+                    "unit": "s"
+                  },
+                  "count": 72
+                },
+                {
+                  "lowerBound": {
+                    "value": 72,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 73,
+                    "unit": "s"
+                  },
+                  "count": 73
+                },
+                {
+                  "lowerBound": {
+                    "value": 73,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 74,
+                    "unit": "s"
+                  },
+                  "count": 74
+                },
+                {
+                  "lowerBound": {
+                    "value": 74,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 75,
+                    "unit": "s"
+                  },
+                  "count": 75
+                },
+                {
+                  "lowerBound": {
+                    "value": 75,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 76,
+                    "unit": "s"
+                  },
+                  "count": 76
+                },
+                {
+                  "lowerBound": {
+                    "value": 76,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 77,
+                    "unit": "s"
+                  },
+                  "count": 77
+                },
+                {
+                  "lowerBound": {
+                    "value": 77,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 78,
+                    "unit": "s"
+                  },
+                  "count": 78
+                },
+                {
+                  "lowerBound": {
+                    "value": 78,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 79,
+                    "unit": "s"
+                  },
+                  "count": 79
+                },
+                {
+                  "lowerBound": {
+                    "value": 79,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 80,
+                    "unit": "s"
+                  },
+                  "count": 80
+                },
+                {
+                  "lowerBound": {
+                    "value": 80,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 81,
+                    "unit": "s"
+                  },
+                  "count": 81
+                },
+                {
+                  "lowerBound": {
+                    "value": 81,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 82,
+                    "unit": "s"
+                  },
+                  "count": 82
+                },
+                {
+                  "lowerBound": {
+                    "value": 82,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 83,
+                    "unit": "s"
+                  },
+                  "count": 83
+                },
+                {
+                  "lowerBound": {
+                    "value": 83,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 84,
+                    "unit": "s"
+                  },
+                  "count": 84
+                },
+                {
+                  "lowerBound": {
+                    "value": 84,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 85,
+                    "unit": "s"
+                  },
+                  "count": 85
+                },
+                {
+                  "lowerBound": {
+                    "value": 85,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 86,
+                    "unit": "s"
+                  },
+                  "count": 86
+                },
+                {
+                  "lowerBound": {
+                    "value": 86,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 87,
+                    "unit": "s"
+                  },
+                  "count": 87
+                },
+                {
+                  "lowerBound": {
+                    "value": 87,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 88,
+                    "unit": "s"
+                  },
+                  "count": 88
+                },
+                {
+                  "lowerBound": {
+                    "value": 88,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 89,
+                    "unit": "s"
+                  },
+                  "count": 89
+                },
+                {
+                  "lowerBound": {
+                    "value": 89,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 90,
+                    "unit": "s"
+                  },
+                  "count": 90
+                },
+                {
+                  "lowerBound": {
+                    "value": 90,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 91,
+                    "unit": "s"
+                  },
+                  "count": 91
+                },
+                {
+                  "lowerBound": {
+                    "value": 91,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 92,
+                    "unit": "s"
+                  },
+                  "count": 92
+                },
+                {
+                  "lowerBound": {
+                    "value": 92,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 93,
+                    "unit": "s"
+                  },
+                  "count": 93
+                },
+                {
+                  "lowerBound": {
+                    "value": 93,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 94,
+                    "unit": "s"
+                  },
+                  "count": 94
+                },
+                {
+                  "lowerBound": {
+                    "value": 94,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 95,
+                    "unit": "s"
+                  },
+                  "count": 95
+                },
+                {
+                  "lowerBound": {
+                    "value": 95,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 96,
+                    "unit": "s"
+                  },
+                  "count": 96
+                },
+                {
+                  "lowerBound": {
+                    "value": 96,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 97,
+                    "unit": "s"
+                  },
+                  "count": 97
+                },
+                {
+                  "lowerBound": {
+                    "value": 97,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 98,
+                    "unit": "s"
+                  },
+                  "count": 98
+                },
+                {
+                  "lowerBound": {
+                    "value": 98,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 99,
+                    "unit": "s"
+                  },
+                  "count": 99
+                },
+                {
+                  "lowerBound": {
+                    "value": 99,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 100,
+                    "unit": "s"
+                  },
+                  "count": 100
+                },
+                {
+                  "lowerBound": {
+                    "value": 100,
+                    "unit": "s"
+                  },
+                  "upperBound": {
+                    "value": 101,
+                    "unit": "s"
+                  },
+                  "count": 101
+                }
+              ]
+            }
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1000,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1001,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer1"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1002,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer2"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1003,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer3"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1004,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer4"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1005,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer5"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1006,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer6"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1007,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer7"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1008,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer8"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1009,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer9"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1010,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer10"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1011,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer11"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1012,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer12"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1013,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer13"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1014,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer14"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1015,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer15"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": {
+              "value": 60,
+              "unit": "Hz"
+            },
+            "frameCount": 1016,
+            "activeDrawingDuration": {
+              "value": 10,
+              "unit": "s"
+            },
+            "layerName": "Layer16"
+          }
+        }
+      ]
+    }
+  ]
+}

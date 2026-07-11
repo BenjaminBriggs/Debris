@@ -1,0 +1,2 @@
+UUID: 9F0DA0DE-3C7B-3E4F-8F6E-0102030405AB (arm64) /Users/dev/MyApp.dSYM/Contents/Resources/DWARF/MyApp
+UUID: 1A2B3C4D-5E6F-3A4B-8C9D-0E1F20304050 (x86_64) /Users/dev/MyApp.dSYM/Contents/Resources/DWARF/MyApp

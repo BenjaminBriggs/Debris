@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The SDK targets the 27 SDKs (MetricKit.DiagnosticReport etc.), so every job
+# needs Xcode 27; pre-27 toolchains fail with "no type named 'DiagnosticReport'
+# in module 'MetricKit'". The image ships it as Xcode_27* (beta suffix varies),
+# hence the glob in the select step.
+jobs:
+  test-macos:
+    name: swift build & test (macOS host)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_27* | sort -V | tail -n 1)"
+      - name: Build
+        run: swift build
+      # The DiagnosticMapper suite is @available(macOS 27)-gated and skips on
+      # this macOS 26 host; it executes for real in the ios-simulator-test job
+      # below. This job still covers DebrisModels/DebrisSymbolsKit and the
+      # non-MetricKit Debris tests.
+      - name: Test
+        run: swift test
+
+  ios-simulator-test:
+    name: iOS 27 simulator tests (full suite)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_27* | sort -V | tail -n 1)"
+      # A freshly created device targeted by id is deterministic;
+      # 'OS=27.0' destination matching against pre-provisioned devices is
+      # not reliable across Xcode 27 betas.
+      - name: Create iOS 27 simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl create "debris-ci" "iPhone 17" \
+            com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Test on iOS 27 simulator
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme Debris-Package \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            2>&1 | tee xcodebuild-test.log
+      # The privacy-exclusion tests only run on OS 27 hosts and silently skip
+      # elsewhere; fail loudly if they did not actually execute and pass here.
+      - name: Verify privacy-exclusion tests executed
+        run: |
+          grep -E "mapperNeverCarriesPrivacyExcludedFields.+passed" xcodebuild-test.log
+          grep -E "metricsMapperNeverCarriesPrivacyExcludedFields.+passed" xcodebuild-test.log
+
+  tvos-build:
+    # The tvOS SDK ships MetricKit with the diagnostic types marked
+    # unavailable; Debris must keep compiling into tvOS targets as an empty
+    # module so multiplatform packages that depend on it keep building.
+    name: tvOS build (empty-module compatibility)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_27* | sort -V | tail -n 1)"
+      - name: Build Debris for tvOS Simulator
+        run: |
+          xcodebuild build -scheme Debris \
+            -destination 'generic/platform=tvOS Simulator'

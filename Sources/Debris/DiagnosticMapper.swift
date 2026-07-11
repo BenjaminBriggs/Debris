@@ -1,108 +1,160 @@
+#if canImport(MetricKit)
 import DebrisModels
 import Foundation
+import MetricKit
 
-/// Translates delivered MetricKit diagnostics into the wire model.
+/// Translates delivered MetricKit diagnostic reports into the wire model.
 ///
-/// The privacy exclusions live here: `composedMessage` (can echo user strings)
-/// and `regionFormat` are never read; no identifier of any kind is attached.
+/// The privacy exclusions live here. From `DiagnosticReport.Environment` only
+/// osVersion (platform + number), deviceType, platformArchitecture,
+/// applicationVersion, applicationBuildVersion, bundleIdentifier,
+/// isTestFlightApp, and lowPowerModeEnabled are read — `regionFormat`, `pid`,
+/// `signpostData`, and `states` are deliberately never touched (privacy). No
+/// identifier of any kind is attached; no wall-clock time beyond MetricKit's
+/// day-coarse `timeRange` is collected.
+@available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
+@available(tvOS, unavailable) // The diagnostic types are unavailable in the tvOS SDK.
 enum DiagnosticMapper {
-    struct AppInfo {
-        var bundleID: String
-        var version: String
+    /// Attaches a breadcrumb trail to every crash and memory-exception
+    /// diagnostic — both end the session that recorded the trail (a deliberate
+    /// v2 change: v1 annotated crashes only). Hangs and CPU exceptions span
+    /// sessions less predictably and are left without one.
+    static func attach(_ breadcrumbs: [Breadcrumb], to reports: [CrashReport]) -> [CrashReport] {
+        guard breadcrumbs.isEmpty == false else { return reports }
+        var reports = reports
+        for reportIndex in reports.indices {
+            for index in reports[reportIndex].diagnostics.indices
+            where [.crash, .memoryException]
+                .contains(reports[reportIndex].diagnostics[index].kind) {
+                reports[reportIndex].diagnostics[index].breadcrumbs = breadcrumbs
+            }
+        }
+        return reports
+    }
 
-        static func fromMainBundle() -> AppInfo {
-            AppInfo(
-                bundleID: Bundle.main.bundleIdentifier ?? "unknown",
-                version: Bundle.main
-                    .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+    /// Returns nil when the report's diagnostic is not collected (or is a
+    /// future kind this SDK does not know).
+    static func report(
+        from diagnosticReport: MetricKit.DiagnosticReport,
+        collects: DiagnosticCollection
+    ) -> CrashReport? {
+        guard let diagnostic = diagnostic(from: diagnosticReport.result, collects: collects) else {
+            return nil
+        }
+
+        let environment = diagnosticReport.environment
+        // environment.regionFormat, .pid, .signpostData, and .states are
+        // deliberately unread (privacy).
+        return CrashReport(
+            appBundleID: environment.bundleIdentifier,
+            appVersion: environment.applicationVersion,
+            buildNumber: environment.applicationBuildVersion,
+            // osVersion.buildNumber deliberately not collected — day-coarse
+            // fleet data doesn't need it.
+            osVersion: environment.osVersion.number,
+            platform: environment.osVersion.platform,
+            deviceModel: environment.deviceType,
+            platformArchitecture: environment.platformArchitecture,
+            isTestFlightApp: environment.isTestFlightApp,
+            lowPowerModeEnabled: environment.lowPowerModeEnabled,
+            windowStart: diagnosticReport.timeRange.start,
+            windowEnd: diagnosticReport.timeRange.end,
+            diagnostics: [diagnostic]
+        )
+    }
+
+    private static func diagnostic(
+        from result: DiagnosticResult,
+        collects: DiagnosticCollection
+    ) -> Diagnostic? {
+        switch result {
+        case .crash(let crash):
+            guard collects.contains(.crashes) else { return nil }
+            // exceptionReason.composedMessage/formatString/arguments are
+            // deliberately unread (privacy) — only the exception identity
+            // strings (exceptionName, className) are collected.
+            return Diagnostic(
+                kind: .crash,
+                terminationReason: crash.terminationReason?.rawValue,
+                terminationCategory: crash.terminationCategory?.rawValue,
+                exceptionType: crash.exceptionType,
+                exceptionCode: crash.exceptionCode,
+                signal: crash.signal,
+                virtualMemoryRegionInfo: crash.virtualMemoryRegionInfo,
+                objcExceptionName: crash.exceptionReason?.exceptionName,
+                objcExceptionClassName: crash.exceptionReason?.className,
+                callStackTree: tree(from: crash.callStackTree)
             )
+        case .hang(let hang):
+            guard collects.contains(.hangs) else { return nil }
+            return Diagnostic(
+                kind: .hang,
+                hangDurationSeconds: hang.hangDuration.converted(to: .seconds).value,
+                callStackTree: tree(from: hang.callStackTree)
+            )
+        case .cpuException(let cpu):
+            guard collects.contains(.cpuExceptions) else { return nil }
+            return Diagnostic(
+                kind: .cpuException,
+                totalCPUTimeSeconds: cpu.totalCPUTime.converted(to: .seconds).value,
+                totalSampledTimeSeconds: cpu.totalSampledTime.converted(to: .seconds).value,
+                callStackTree: tree(from: cpu.callStackTree)
+            )
+        case .diskWriteException(let diskWrite):
+            guard collects.contains(.diskWriteExceptions) else { return nil }
+            return Diagnostic(
+                kind: .diskWriteException,
+                writesCausedBytes: diskWrite.totalBytesWritten.converted(to: .bytes).value,
+                callStackTree: tree(from: diskWrite.callStackTree)
+            )
+        case .appLaunch(let appLaunch):
+            guard collects.contains(.appLaunches) else { return nil }
+            return Diagnostic(
+                kind: .appLaunch,
+                launchDurationSeconds: appLaunch.launchDuration.converted(to: .seconds).value,
+                callStackTree: tree(from: appLaunch.callStackTree)
+            )
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        case .memoryException(let memoryException):
+            guard collects.contains(.memoryExceptions) else { return nil }
+            // Kind + tree only; MemoryExceptionDiagnostic has no scalar fields.
+            return Diagnostic(
+                kind: .memoryException,
+                callStackTree: tree(from: memoryException.callStackTree)
+            )
+        #endif
+        @unknown default:
+            // DiagnosticResult is a library-evolution enum; future kinds are
+            // dropped rather than guessed at.
+            return nil
         }
     }
 
-    /// Returns nil when the payload contains no collected diagnostics.
-    static func report(
-        from payload: DiagnosticPayloadProviding,
-        appInfo: AppInfo,
-        collects: DiagnosticCollection
-    ) -> CrashReport? {
-        var diagnostics: [Diagnostic] = []
-        var metadata: DiagnosticMetadataProviding?
+    // MARK: - Tree conversion (struct-to-struct)
 
-        func add(_ providers: [AnyDiagnosticProviding], _ build: (AnyDiagnosticProviding, JSONValue) -> Diagnostic) {
-            for provider in providers {
-                guard let tree = try? JSONValue(data: provider.callStackTreeJSON) else { continue }
-                metadata = metadata ?? provider.wireMetadata
-                diagnostics.append(build(provider, tree))
-            }
-        }
+    static func tree(from tree: MetricKit.CallStackTree) -> DebrisModels.CallStackTree {
+        DebrisModels.CallStackTree(
+            callStackPerThread: tree.callStackPerThread,
+            threads: tree.callStackThreads.map { thread in
+                DebrisModels.CallStackTree.Thread(
+                    threadAttributed: thread.threadAttributed,
+                    rootFrames: thread.rootFrames.map(frame(from:))
+                )
+            },
+            binaryInfo: Dictionary(uniqueKeysWithValues: tree.binaryInfo.map { key, info in
+                (key.uuidString, DebrisModels.CallStackTree.BinaryInfo(name: info.name))
+            })
+        )
+    }
 
-        if collects.contains(.crashes) {
-            add(payload.wireCrashes) { provider, tree in
-                let crash = provider as! CrashDiagnosticProviding
-                return Diagnostic(
-                    kind: .crash,
-                    terminationReason: crash.wireTerminationReason,
-                    exceptionType: crash.wireExceptionType,
-                    exceptionCode: crash.wireExceptionCode,
-                    signal: crash.wireSignal,
-                    virtualMemoryRegionInfo: crash.wireVirtualMemoryRegionInfo,
-                    objcExceptionName: crash.wireObjCExceptionName,
-                    objcExceptionClassName: crash.wireObjCExceptionClassName,
-                    callStackTree: tree
-                )
-            }
-        }
-        if collects.contains(.hangs) {
-            add(payload.wireHangs) { provider, tree in
-                Diagnostic(
-                    kind: .hang,
-                    hangDurationSeconds: (provider as! HangDiagnosticProviding).wireHangDurationSeconds,
-                    callStackTree: tree
-                )
-            }
-        }
-        if collects.contains(.cpuExceptions) {
-            add(payload.wireCPUExceptions) { provider, tree in
-                let cpu = provider as! CPUExceptionDiagnosticProviding
-                return Diagnostic(
-                    kind: .cpuException,
-                    totalCPUTimeSeconds: cpu.wireTotalCPUTimeSeconds,
-                    totalSampledTimeSeconds: cpu.wireTotalSampledTimeSeconds,
-                    callStackTree: tree
-                )
-            }
-        }
-        if collects.contains(.diskWriteExceptions) {
-            add(payload.wireDiskWriteExceptions) { provider, tree in
-                Diagnostic(
-                    kind: .diskWriteException,
-                    writesCausedBytes: (provider as! DiskWriteExceptionDiagnosticProviding).wireWritesCausedBytes,
-                    callStackTree: tree
-                )
-            }
-        }
-        if collects.contains(.appLaunches) {
-            add(payload.wireAppLaunches) { provider, tree in
-                Diagnostic(
-                    kind: .appLaunch,
-                    launchDurationSeconds: (provider as! AppLaunchDiagnosticProviding).wireLaunchDurationSeconds,
-                    callStackTree: tree
-                )
-            }
-        }
-
-        guard diagnostics.isEmpty == false, let metadata else { return nil }
-
-        return CrashReport(
-            appBundleID: appInfo.bundleID,
-            appVersion: appInfo.version,
-            buildNumber: metadata.wireBuildNumber,
-            osVersion: metadata.wireOSVersion,
-            deviceModel: metadata.wireDeviceModel,
-            platformArchitecture: metadata.wirePlatformArchitecture,
-            windowStart: payload.wireWindowStart,
-            windowEnd: payload.wireWindowEnd,
-            diagnostics: diagnostics
+    private static func frame(from frame: CallStackFrame) -> DebrisModels.CallStackTree.Frame {
+        DebrisModels.CallStackTree.Frame(
+            binaryUUID: frame.binaryUUID?.uuidString,
+            address: frame.address,
+            offsetIntoBinaryTextSegment: frame.offsetIntoBinaryTextSegment,
+            sampleCount: frame.sampleCount,
+            subFrames: frame.subFrames.isEmpty ? nil : frame.subFrames.map(Self.frame(from:))
         )
     }
 }
+#endif

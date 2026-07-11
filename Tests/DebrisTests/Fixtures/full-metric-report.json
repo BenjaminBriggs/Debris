@@ -1,0 +1,138 @@
+{
+  "timeRange": { "begin": 773452800, "end": 773539200 },
+  "stateEntries": [],
+  "intervalEntries": [
+    {
+      "states": [],
+      "duration": { "value": 86400, "unit": "s" },
+      "values": [
+        {
+          "hangTimeMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 0, "unit": "s" }, "upperBound": { "value": 1, "unit": "s" }, "count": 12 },
+                { "lowerBound": { "value": 1000, "unit": "ms" }, "upperBound": { "value": 2000, "unit": "ms" }, "count": 3 }
+              ]
+            }
+          }
+        },
+        {
+          "hitchTimeMetric": {
+            "ratio": { "value": 3.5, "unit": "ms per s" },
+            "totalHitchTime": { "value": 0.7, "unit": "s" },
+            "totalAnimationTime": { "value": 200, "unit": "s" }
+          }
+        },
+        {
+          "scrollHitchTimeMetric": {
+            "ratio": { "value": 1.25, "unit": "ms per s" },
+            "totalHitchTime": { "value": 0.25, "unit": "s" },
+            "totalScrollTime": { "value": 200, "unit": "s" }
+          }
+        },
+        {
+          "applicationResumeTimeMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 0, "unit": "s" }, "upperBound": { "value": 0.5, "unit": "s" }, "count": 9 }
+              ]
+            }
+          }
+        },
+        {
+          "timeToFirstDrawMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 0.5, "unit": "s" }, "upperBound": { "value": 1, "unit": "s" }, "count": 4 }
+              ]
+            }
+          }
+        },
+        {
+          "optimizedTimeToFirstDrawMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 0.25, "unit": "s" }, "upperBound": { "value": 0.5, "unit": "s" }, "count": 6 }
+              ]
+            }
+          }
+        },
+        {
+          "extendedLaunchMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 1, "unit": "s" }, "upperBound": { "value": 2, "unit": "s" }, "count": 2 }
+              ]
+            }
+          }
+        },
+        {
+          "foregroundTerminationMetric": {
+            "normalTerminationCount": 40,
+            "memoryLimitTerminationCount": 1,
+            "badAccessTerminationCount": 2,
+            "abnormalTerminationCount": 3,
+            "illegalInstructionTerminationCount": 0,
+            "watchdogTerminationCount": 1
+          }
+        },
+        {
+          "backgroundTerminationMetric": {
+            "normalTerminationCount": 20,
+            "memoryLimitTerminationCount": 4,
+            "highCPUTerminationCount": 1,
+            "systemPressureTerminationCount": 5,
+            "badAccessTerminationCount": 0,
+            "abnormalTerminationCount": 2,
+            "illegalInstructionTerminationCount": 0,
+            "watchdogTerminationCount": 0,
+            "fileLockTerminationCount": 1,
+            "taskTimeoutTerminationCount": 2
+          }
+        },
+        { "cpuTimeMetric": { "value": { "value": 1234.5, "unit": "s" } } },
+        { "cpuInstructionsCountMetric": { "value": 987654321 } },
+        { "peakMemoryMetric": { "value": { "value": 524288000, "unit": "B" } } },
+        {
+          "suspendedMemoryMetric": {
+            "value": {
+              "average": { "value": 104857600, "unit": "B" },
+              "count": 12,
+              "standardDeviation": 1048576
+            }
+          }
+        },
+        { "gpuTimeMetric": { "value": { "value": 45.25, "unit": "s" } } },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": { "value": 59.5, "unit": "Hz" },
+            "frameCount": 42840,
+            "activeDrawingDuration": { "value": 720, "unit": "s" },
+            "layerName": "GameLayer"
+          }
+        },
+        {
+          "metalFrameRateMetric": {
+            "framesPerSecond": { "value": 120, "unit": "Hz" },
+            "frameCount": 1000,
+            "activeDrawingDuration": { "value": 10, "unit": "s" },
+            "layerName": "HUDLayer"
+          }
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "regionFormat": "GB",
+    "osVersion": { "platform": "iOS", "number": "27.0", "buildNumber": "24A5355p" },
+    "deviceType": "iPhone15,3",
+    "platformArchitecture": "arm64",
+    "lowPowerModeEnabled": true,
+    "isTestFlightApp": true,
+    "bundleIdentifier": "com.example.demo",
+    "applicationBuildVersion": "42",
+    "latestApplicationVersion": "1.2.0",
+    "includesMultipleApplicationVersions": true,
+    "hasExceededStateLimit": true
+  }
+}

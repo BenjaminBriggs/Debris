@@ -11,13 +11,16 @@ public enum CrashSignature {
     public static let frameCount = 8
 
     /// Returns nil when there is no stack to group on.
+    ///
+    /// Formula-compatible with wire schema v1 by construction: the component
+    /// string is byte-identical for an equivalent stack (v1 read `binaryName`
+    /// per-frame; v2 reads the same name via the `binaryInfo` map), so equal
+    /// crashes hash equally across schema versions.
     public static func compute(for diagnostic: Diagnostic) -> String? {
-        guard
-            let tree = CallStackTree(jsonValue: diagnostic.callStackTree),
-            let stack = tree.attributedCallStack
-        else { return nil }
+        let tree = diagnostic.callStackTree
+        guard let thread = tree.attributedThread else { return nil }
 
-        let frames = stack.flattenedFrames.prefix(frameCount)
+        let frames = thread.flattenedFrames.prefix(frameCount)
         guard frames.isEmpty == false else { return nil }
 
         var components: [String] = [
@@ -26,7 +29,8 @@ public enum CrashSignature {
             diagnostic.signal.map(String.init) ?? "-",
         ]
         components.append(contentsOf: frames.map { frame in
-            "\(frame.binaryName ?? "?")+\(frame.offsetIntoBinaryTextSegment ?? 0)"
+            let name = frame.binaryUUID.flatMap { tree.binaryInfo[$0]?.name }
+            return "\(name ?? "?")+\(frame.offsetIntoBinaryTextSegment ?? 0)"
         })
 
         let digest = SHA256.hash(Array(components.joined(separator: "|").utf8))

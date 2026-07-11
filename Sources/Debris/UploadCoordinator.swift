@@ -1,0 +1,64 @@
+import DebrisModels
+import Foundation
+
+/// Owns both uploaders and the throttle clock: a drain happens at most once
+/// per `interval` seconds of *successful* uploading. Failures keep per-batch
+/// retry/backoff inside `BatchUploader` and never touch the clock.
+actor UploadCoordinator {
+    private let diagnosticsUploader: BatchUploader<CrashReport>
+    private let metricsUploader: BatchUploader<MetricsReport>
+    private let status: StatusStore
+    /// Minimum seconds between successful drains; `0` means always due.
+    private let interval: TimeInterval
+    /// Injected for tests.
+    private let now: @Sendable () -> Date
+    /// Actors are reentrant: without this guard, a second drain entering
+    /// while the first awaits inside a flush would hit `BatchUploader`'s
+    /// own `isFlushing` guard (returning `.nothingPending` for work the
+    /// first caller is still failing at), flush the *other* queue itself,
+    /// and record success — advancing the throttle clock mid-transient-
+    /// failure and re-queuing an immediate retry burst. Riding callers
+    /// drop out instead; the in-flight drain sends everything pending, and
+    /// anything saved after its read waits for the next trigger, exactly
+    /// as it would have under sequential execution of the two calls.
+    private var isDraining = false
+
+    init(
+        diagnosticsUploader: BatchUploader<CrashReport>,
+        metricsUploader: BatchUploader<MetricsReport>,
+        status: StatusStore,
+        interval: TimeInterval,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.diagnosticsUploader = diagnosticsUploader
+        self.metricsUploader = metricsUploader
+        self.status = status
+        self.interval = interval
+        self.now = now
+    }
+
+    func drainIfDue() async {
+        let last = await status.lastSuccessfulUploadDate()
+        // nil last (first-ever run) → due.
+        if let last, now().timeIntervalSince(last) < interval { return }
+        await drainNow()
+    }
+
+    /// Drains without the due-check. Diagnostics first, then metrics.
+    /// No-op while another drain is in flight (see `isDraining`).
+    func drainNow() async {
+        if isDraining { return }
+        isDraining = true
+        defer { isDraining = false }
+        let diagnostics = await diagnosticsUploader.flush()
+        let metrics = await metricsUploader.flush()
+        // Clock advances only when something was actually sent and nothing
+        // failed transiently. An empty queue leaves the clock untouched, so
+        // the next real payload isn't delayed. Permanent rejections count as
+        // "sent" (`.allAccepted`) — retrying can't help, so the clock advances.
+        if (diagnostics == .allAccepted || metrics == .allAccepted)
+            && diagnostics != .failed && metrics != .failed {
+            await status.recordSuccessfulUpload(now())
+        }
+    }
+}

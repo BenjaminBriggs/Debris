@@ -11,10 +11,16 @@ public struct DiagnosticCollection: OptionSet, Sendable {
     public static let diskWriteExceptions = DiagnosticCollection(rawValue: 1 << 3)
     public static let appLaunches = DiagnosticCollection(rawValue: 1 << 4)
     public static let memoryExceptions = DiagnosticCollection(rawValue: 1 << 5)
+    /// Developer-recorded events via `DebrisReporter.capture` — the call is
+    /// explicit, but the plist flag still gates it like every other kind.
+    public static let nonFatals = DiagnosticCollection(rawValue: 1 << 6)
 
     /// OOM terminations are core crash-reporting value, so memory exceptions
-    /// are collected by default alongside crashes and hangs.
-    public static let `default`: DiagnosticCollection = [.crashes, .hangs, .memoryExceptions]
+    /// are collected by default alongside crashes and hangs; non-fatals are
+    /// explicit API calls, so they default on too.
+    public static let `default`: DiagnosticCollection = [
+        .crashes, .hangs, .memoryExceptions, .nonFatals,
+    ]
 
     init(kindStrings: [String]) {
         var collection: DiagnosticCollection = []
@@ -26,6 +32,7 @@ public struct DiagnosticCollection: OptionSet, Sendable {
             case "disk_write_exceptions": collection.insert(.diskWriteExceptions)
             case "app_launches": collection.insert(.appLaunches)
             case "memory_exceptions": collection.insert(.memoryExceptions)
+            case "non_fatals": collection.insert(.nonFatals)
             default: break
             }
         }

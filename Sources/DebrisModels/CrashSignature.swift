@@ -17,6 +17,16 @@ public enum CrashSignature {
     /// per-frame; v2 reads the same name via the `binaryInfo` map), so equal
     /// crashes hash equally across schema versions.
     public static func compute(for diagnostic: Diagnostic) -> String? {
+        // Non-fatals group on identity, not the stack: the developer key when
+        // given (stable across releases as call sites move), else the message.
+        if diagnostic.kind == .nonFatal {
+            guard let identity = diagnostic.nonFatalKey ?? diagnostic.nonFatalMessage else {
+                return nil
+            }
+            let digest = SHA256.hash(Array("nonFatal|\(identity)".utf8))
+            return digest.map { String(format: "%02x", $0) }.joined()
+        }
+
         let tree = diagnostic.callStackTree
         guard let thread = tree.attributedThread else { return nil }
 

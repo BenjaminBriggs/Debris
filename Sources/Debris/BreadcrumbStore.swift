@@ -49,6 +49,12 @@ actor BreadcrumbStore {
         persist()
     }
 
+    /// This session's trail so far, oldest first — attached to non-fatals,
+    /// which happen mid-session (crashes get the *previous* session's trail).
+    func currentSessionBreadcrumbs() -> [Breadcrumb] {
+        crumbs
+    }
+
     /// The most recent completed session's trail, oldest first.
     func previousSessionBreadcrumbs() -> [Breadcrumb] {
         ensureSessionFile()

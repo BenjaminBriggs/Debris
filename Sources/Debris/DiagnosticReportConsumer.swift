@@ -1,0 +1,41 @@
+#if canImport(MetricKit)
+import DebrisModels
+import Foundation
+import MetricKit
+
+/// Consumes `MetricManager.diagnosticReports` for the app's lifetime, mapping
+/// each delivered report to the wire model and queueing it for upload.
+///
+/// The `MetricManager` is shared with `MetricsConsumer` (docs: one instance
+/// registering everything) and kept alive by the for-await; the task itself is
+/// retained in `DebrisReporter.Started`. Uploads ride the coordinator's
+/// throttled drain — a mid-session hang report is queued and sent with the
+/// next due drain rather than immediately.
+@available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
+@available(tvOS, unavailable) // MetricManager is unavailable in the tvOS SDK.
+final class DiagnosticReportConsumer: Sendable {
+    private let task: Task<Void, Never>
+
+    init(
+        manager: MetricManager,
+        configuration: DebrisConfiguration,
+        store: PendingStore<CrashReport>,
+        coordinator: UploadCoordinator,
+        breadcrumbs: BreadcrumbStore
+    ) {
+        task = Task {
+            // Reports generally arrive on the launch after the incident, so
+            // the trail that led up to a crash is the previous session's log.
+            for await diagnosticReport in manager.diagnosticReports {
+                guard let report = DiagnosticMapper.report(
+                    from: diagnosticReport, collects: configuration.collects) else { continue }
+                let trail = await breadcrumbs.previousSessionBreadcrumbs()
+                for annotated in DiagnosticMapper.attach(trail, to: [report]) {
+                    try? await store.save(annotated)
+                }
+                await coordinator.drainIfDue()
+            }
+        }
+    }
+}
+#endif

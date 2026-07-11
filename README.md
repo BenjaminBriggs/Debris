@@ -1,17 +1,21 @@
 # Debris
 
-Privacy-preserving crash reporting for iOS, built on MetricKit. Debris collects
-the diagnostics Apple already generates on-device (crashes, hangs, and
-optionally CPU/disk-write exceptions and slow launches), converts them to a
-compact JSON wire format, and uploads them to your own
-[DebrisServer](../DebrisServer).
+Privacy-preserving crash reporting for iOS and macOS, built on MetricKit.
+Debris collects the diagnostics Apple already generates on-device (crashes,
+hangs, memory exceptions, and optionally CPU/disk-write exceptions and slow
+launches) plus daily performance metrics (hangs, hitches, launch/resume times,
+termination counts), converts them to a compact typed JSON wire format
+(schema v2), and uploads them to your own [DebrisServer](../DebrisServer).
 
-- **iOS 18+**, Swift 6, zero dependencies.
+- **iOS 27+ / macOS 27+** (MetricKit's Swift Codable diagnostics API), Swift 6,
+  zero dependencies. `DebrisModels` (the wire package) still builds and runs on
+  macOS 15+ and Linux for the server.
 - **No identifiers.** No device ID, no install ID, no IPs stored server-side.
   Reports are deliberately uncorrelatable across launches.
 - **Offline-safe.** MetricKit persists diagnostics on-device until the next
-  launch; Debris then queues reports on disk and retries upload every launch
-  until the server accepts them (capped at 100 pending reports).
+  launch; Debris then queues reports on disk and retries upload until the
+  server accepts them (capped at 100 pending diagnostic reports and 30 pending
+  metric reports).
 
 ## Integration
 
@@ -33,35 +37,138 @@ struct DemoApp: App {
 ```
 
 `start()` reads `DebrisConfig.plist` (`endpoint_url`, `api_key`, optional
-`collects` array: `crashes`, `hangs`, `cpu_exceptions`, `disk_write_exceptions`,
-`app_launches`). Use `start(configuration:)` to configure in code instead.
+`collects` array: `crashes`, `hangs`, `memory_exceptions` (iOS-only OOM
+terminations), `cpu_exceptions`, `disk_write_exceptions`, `app_launches`,
+`metrics`, `resource_metrics`). When `collects` is absent the default is
+crashes + hangs + memory exceptions + performance metrics; when present,
+exactly what's listed is collected. Use `start(configuration:)` to configure
+in code instead.
+
+## Performance metrics
+
+With `metrics` enabled (the default), Debris consumes MetricKit's daily metric
+reports and uploads the performance/stability families only: hang time,
+hitch/scroll-hitch time, application resume time, time to first draw
+(plus the optimized and extended-launch variants), and foreground/background
+termination counts (`memoryLimitTerminationCount` ≈ OOM count; normal vs
+abnormal counts feed the dashboard's crash-free rate). `resource_metrics`
+opts into the CPU/GPU/memory tier: CPU time and instruction count, peak and
+suspended memory, GPU time, and per-layer Metal frame rates.
+
+Only the full-day aggregate of each report is used — hour-granularity
+breakdown entries are dropped, matching Debris's day-coarse reporting
+invariant. Never collected: location activity, cellular condition or
+transfer, pixel luminance, battery, file counts/sizes, disk capacity, WiFi
+transfer, signposts, and StateReporting entries — the wire types have no
+fields for them.
+
+## Upload batching
+
+Uploads are throttled: pending diagnostics and metrics drain together at
+`start()`, when the app returns to the foreground, and after each MetricKit
+delivery — but only when the last *successful* upload is older than
+`upload_interval` seconds (plist key; default 3600, `0` uploads at every
+opportunity). Transient failures keep reports queued with retry/backoff and
+do not advance the throttle clock. MetricKit delivery is already day/launch
+delayed, so the added latency is immaterial.
+
+## Debug status view (`DebrisDebugUI`)
+
+The `DebrisDebugUI` product (a separate library so the reporter stays UI-free)
+ships `DebrisStatusView`, a SwiftUI readout for your app's debug menu: the
+latest metric report's hang/resume histograms and termination counts, pending
+upload queue depths, and the last successful upload.
+
+```swift
+import DebrisDebugUI
+
+NavigationLink("Debris status") { DebrisStatusView() }
+```
+
+For programmatic access, `DebrisReporter.shared.statusSnapshot()` returns the
+same data as a `DebrisStatusSnapshot` (nil before `start()`).
+
+## Breadcrumbs
+
+Record app events to see what led up to a crash:
+
+```swift
+DebrisReporter.shared.addBreadcrumb("opened checkout")
+```
+
+Crumbs are kept on disk per app session (last 100, messages capped at 200
+characters) and attached to any crash or memory exception MetricKit later
+reports for that session (both end the recorded session); the dashboard shows
+them on the crash page. Timestamps are offsets
+from session start — wall-clock time never leaves the device. Attribution is
+best-effort: MetricKit delivers crashes on a later launch, and the previous
+session's trail is the one attached. Do **not** put user content in messages;
+they are uploaded verbatim with crash reports.
+
+## Symbolication
+
+Crash call stacks arrive as `binary name + UUID + offset`. Upload symbol maps
+extracted from your dSYMs and the dashboard resolves each frame to a symbol
+name (symbol-level only; file/line stays offline).
+
+1. Archive your app (Product ▸ Archive, or `xcodebuild archive`). dSYMs land
+   in `MyApp.xcarchive/dSYMs/`.
+2. Run the `debris-symbols` CLI (built from this package, macOS only) over
+   the dSYMs — or the binaries themselves — and upload with your app's API
+   key:
+
+```sh
+swift run debris-symbols MyApp.xcarchive/dSYMs/MyApp.app.dSYM \
+    --app-version 1.2.0 --build-number 42 \
+    --upload https://debris.example.com --api-key <key>
+```
+
+`--output symbols.json` writes the payload instead of (or as well as)
+uploading; `--no-demangle` keeps mangled names. Each architecture slice
+becomes its own symbol map keyed by its Mach-O UUID, so device crashes match
+the arm64 slice exactly. Re-uploading a UUID replaces its map. Extraction
+shells out to `dwarfdump`, `otool`, `nm`, and `swift demangle` — no dSYMs are
+parsed server-side.
+
+Uploads contain only build artifacts (binary UUIDs, `__TEXT`-relative offsets,
+symbol names) — nothing user-identifying.
 
 ## Products
 
 | Product | Use |
 |---|---|
-| `Debris` | The iOS reporter (imports MetricKit). |
+| `Debris` | The iOS/macOS reporter (imports MetricKit). |
 | `DebrisModels` | Platform-agnostic wire models shared with DebrisServer. |
+| `debris-symbols` | macOS CLI that extracts and uploads symbol maps. |
 
 ## What gets collected
 
-Per diagnostic: exception type/code/signal, termination reason, hang/launch
-durations, the unsymbolicated call stack tree (binary name + UUID + offset),
-app version/build, OS version, and hardware family (e.g. `iPhone15,3`). Call
-stacks are **not symbolicated** — symbolicate offline with your dSYMs using the
-stored binary UUIDs and offsets.
+Per diagnostic: exception type/code/signal, termination reason and category
+(e.g. `badAccess`, `watchdog`), hang/launch durations, the typed
+unsymbolicated call stack tree (frames as binary UUID + offset, with binary
+names deduplicated in a `binaryInfo` map), app version/build, OS version and
+platform (e.g. `iOS 27.0` — no OS build number), hardware family (e.g.
+`iPhone15,3`), architecture, a TestFlight flag, and Low Power Mode state.
+Call stacks are **not symbolicated** on-device — upload symbol maps with
+`debris-symbols` (see [Symbolication](#symbolication)) or symbolicate offline
+with your dSYMs using the stored binary UUIDs and offsets.
 
-Deliberately not collected: `MXMetricPayload` metrics (battery, location
-activity, cellular), NSException `composedMessage` (can embed user content),
-region/locale, and any identifier.
+Deliberately not collected: MetricKit metric reports (battery, location
+activity, cellular), NSException message strings (`composedMessage`/
+`formatString`/`arguments` can embed user content — only the exception name
+and class are kept), region/locale, pid, signpost data, reported app states,
+any identifier, and any wall-clock time beyond MetricKit's day-coarse
+reporting window.
 
 ## Testing
 
-MetricKit does not produce diagnostics in the Simulator. Unit tests run against
-protocol mocks and a captured payload fixture (`swift test`, or via Xcode on an
-iOS Simulator destination). To test end to end: run your app on a device, crash
-it, relaunch — the diagnostic is delivered on the next launch. Xcode's
-Debug ▸ Simulate MetricKit Payload also works on a physical device.
+MetricKit does not produce diagnostics in the Simulator. MetricKit 27's
+diagnostics are plain Codable structs, so unit tests decode JSON fixtures
+shaped like real payloads and run the mapper over them (`swift test` on a
+macOS 27 host, or via Xcode on an iOS 27 Simulator destination; on older
+macOS hosts the mapper tests report skipped). To test end to end: run your
+app on a device, crash it, relaunch — the diagnostic is delivered on the next
+launch.
 
 ## Development
 

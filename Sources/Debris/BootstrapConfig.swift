@@ -10,8 +10,11 @@ public struct DiagnosticCollection: OptionSet, Sendable {
     public static let cpuExceptions = DiagnosticCollection(rawValue: 1 << 2)
     public static let diskWriteExceptions = DiagnosticCollection(rawValue: 1 << 3)
     public static let appLaunches = DiagnosticCollection(rawValue: 1 << 4)
+    public static let memoryExceptions = DiagnosticCollection(rawValue: 1 << 5)
 
-    public static let `default`: DiagnosticCollection = [.crashes, .hangs]
+    /// OOM terminations are core crash-reporting value, so memory exceptions
+    /// are collected by default alongside crashes and hangs.
+    public static let `default`: DiagnosticCollection = [.crashes, .hangs, .memoryExceptions]
 
     init(kindStrings: [String]) {
         var collection: DiagnosticCollection = []
@@ -22,6 +25,37 @@ public struct DiagnosticCollection: OptionSet, Sendable {
             case "cpu_exceptions": collection.insert(.cpuExceptions)
             case "disk_write_exceptions": collection.insert(.diskWriteExceptions)
             case "app_launches": collection.insert(.appLaunches)
+            case "memory_exceptions": collection.insert(.memoryExceptions)
+            default: break
+            }
+        }
+        self = collection
+    }
+}
+
+/// Which MetricKit metric tiers Debris collects.
+public struct MetricsCollection: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    /// Performance/stability families: hangTime, hitchTime, scrollHitchTime,
+    /// applicationResumeTime, timeToFirstDraw, optimizedTimeToFirstDraw,
+    /// extendedLaunch, foreground/backgroundTermination.
+    public static let performance = MetricsCollection(rawValue: 1 << 0)
+    /// Opt-in CPU/GPU/memory tier: cpuTime, cpuInstructionsCount, peakMemory,
+    /// suspendedMemory, gpuTime, metalFrameRate.
+    public static let resource = MetricsCollection(rawValue: 1 << 1)
+
+    public static let `default`: MetricsCollection = [.performance]
+
+    /// Parsed from the same `collects` plist array as `DiagnosticCollection`;
+    /// each parser ignores the other's strings, so one array serves both.
+    init(kindStrings: [String]) {
+        var collection: MetricsCollection = []
+        for string in kindStrings {
+            switch string {
+            case "metrics": collection.insert(.performance)
+            case "resource_metrics": collection.insert(.resource)
             default: break
             }
         }
@@ -30,14 +64,35 @@ public struct DiagnosticCollection: OptionSet, Sendable {
 }
 
 public struct DebrisConfiguration: Sendable {
+    /// The full reports ingest URL, e.g. `https://host/api/v1/reports`
+    /// (the plist's `endpoint_url` value, unchanged so existing plists keep
+    /// working).
     public var endpoint: URL
     public var apiKey: String
     public var collects: DiagnosticCollection
+    public var metricsCollects: MetricsCollection
+    /// Minimum seconds between successful upload drains; `0` uploads at every
+    /// opportunity. Plist key `upload_interval`.
+    public var uploadInterval: TimeInterval
 
-    public init(endpoint: URL, apiKey: String, collects: DiagnosticCollection = .default) {
+    /// The metrics ingest URL, derived as a sibling of `endpoint`:
+    /// `https://host/api/v1/metrics`.
+    public var metricsEndpoint: URL {
+        endpoint.deletingLastPathComponent().appending(path: "metrics")
+    }
+
+    public init(
+        endpoint: URL,
+        apiKey: String,
+        collects: DiagnosticCollection = .default,
+        metricsCollects: MetricsCollection = .default,
+        uploadInterval: TimeInterval = 3600
+    ) {
         self.endpoint = endpoint
         self.apiKey = apiKey
         self.collects = collects
+        self.metricsCollects = metricsCollects
+        self.uploadInterval = uploadInterval
     }
 }
 
@@ -53,29 +108,37 @@ struct BootstrapConfig: Codable {
     let endpointURL: String
     let apiKey: String
     let collects: [String]?
+    let uploadInterval: Double?
 
     enum CodingKeys: String, CodingKey {
         case endpointURL = "endpoint_url"
         case apiKey = "api_key"
         case collects
+        case uploadInterval = "upload_interval"
     }
 
     static func load(from bundle: Bundle = .main) throws -> BootstrapConfig {
-        guard let url = bundle.url(forResource: "DebrisConfig", withExtension: "plist") else {
+        guard
+            let url = bundle.url(forResource: "DebrisConfig", withExtension: "plist"),
+            let data = try? Data(contentsOf: url),
+            let config = try? PropertyListDecoder().decode(BootstrapConfig.self, from: data)
+        else {
             throw DebrisError.missingOrInvalidConfiguration
         }
-        let data = try Data(contentsOf: url)
-        return try PropertyListDecoder().decode(BootstrapConfig.self, from: data)
+        return config
     }
 
     func configuration() throws -> DebrisConfiguration {
         guard let endpoint = URL(string: endpointURL), apiKey.isEmpty == false else {
             throw DebrisError.missingOrInvalidConfiguration
         }
+        // `collects` absent → all defaults; present → exactly what's listed.
         return DebrisConfiguration(
             endpoint: endpoint,
             apiKey: apiKey,
-            collects: collects.map(DiagnosticCollection.init(kindStrings:)) ?? .default
+            collects: collects.map(DiagnosticCollection.init(kindStrings:)) ?? .default,
+            metricsCollects: collects.map(MetricsCollection.init(kindStrings:)) ?? .default,
+            uploadInterval: uploadInterval ?? 3600
         )
     }
 }

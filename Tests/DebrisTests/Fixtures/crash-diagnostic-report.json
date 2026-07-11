@@ -1,0 +1,106 @@
+{
+  "timeRange": { "begin": 773452800, "end": 773539200 },
+  "crashDiagnostic": {
+    "callStackTree": {
+      "callStackPerThread": true,
+      "callStackThreads": [
+        {
+          "threadAttributed": true,
+          "rootFrames": [
+            {
+              "binaryUUID": "8ea6fe07-cd91-3d42-bb7a-4e3832aa9e5a",
+              "address": 9223372036854775793,
+              "offsetIntoBinaryTextSegment": 123,
+              "sampleCount": 1,
+              "subFrames": [
+                {
+                  "binaryUUID": "8ea6fe07-cd91-3d42-bb7a-4e3832aa9e5a",
+                  "address": 74896,
+                  "offsetIntoBinaryTextSegment": 456,
+                  "sampleCount": 1,
+                  "subFrames": [
+                    {
+                      "binaryUUID": "c3a1b0d2-88f1-3c55-9a0e-ee2b7a1c9f44",
+                      "address": 6091840,
+                      "offsetIntoBinaryTextSegment": 789,
+                      "sampleCount": 1,
+                      "subFrames": [
+                        {
+                          "binaryUUID": "d6e7f8a9-1122-3344-5566-77889900aabb",
+                          "address": 7000000,
+                          "offsetIntoBinaryTextSegment": 1024,
+                          "sampleCount": 1,
+                          "subFrames": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "threadAttributed": false,
+          "rootFrames": [
+            {
+              "binaryUUID": "aa11bb22-cc33-4455-6677-8899aabbccdd",
+              "address": 8000000,
+              "offsetIntoBinaryTextSegment": 9007199254740993,
+              "sampleCount": 1,
+              "subFrames": []
+            }
+          ]
+        }
+      ],
+      "binaryInfo": [
+        { "uuid": "8ea6fe07-cd91-3d42-bb7a-4e3832aa9e5a", "name": "DemoApp" },
+        { "uuid": "c3a1b0d2-88f1-3c55-9a0e-ee2b7a1c9f44", "name": "UIKitCore" },
+        { "uuid": "d6e7f8a9-1122-3344-5566-77889900aabb", "name": "libdyld.dylib" },
+        { "uuid": "aa11bb22-cc33-4455-6677-8899aabbccdd", "name": "libsystem_pthread.dylib" }
+      ]
+    },
+    "terminationReason": "Namespace SIGNAL, Code 0xb",
+    "terminationCategory": "badAccess",
+    "virtualMemoryRegionInfo": "0 is not in any region.  Bytes before following region: 4000000000",
+    "exceptionType": 1,
+    "exceptionCode": 13835058055282163713,
+    "signal": 11,
+    "exceptionReason": {
+      "composedMessage": "index 7 beyond bounds for user secret",
+      "formatString": "index %d beyond bounds for %@",
+      "arguments": ["7", "user secret"],
+      "exceptionType": "objc-exception",
+      "className": "NSException",
+      "exceptionName": "NSRangeException"
+    }
+  },
+  "environment": {
+    "regionFormat": "GB",
+    "osVersion": { "platform": "iOS", "number": "27.0", "buildNumber": "24A5355p" },
+    "deviceType": "iPhone15,3",
+    "platformArchitecture": "arm64",
+    "lowPowerModeEnabled": true,
+    "isTestFlightApp": true,
+    "applicationVersion": "1.2.0",
+    "applicationBuildVersion": "42",
+    "pid": 1234,
+    "bundleIdentifier": "com.example.demo",
+    "signpostData": [
+      {
+        "subsystem": "com.example.demo",
+        "category": "checkout",
+        "name": "purchase",
+        "interval": { "begin": 773452800, "end": 773452860 }
+      }
+    ],
+    "states": [
+      {
+        "domain": "com.example.demo.state",
+        "label": "checkout",
+        "duration": { "value": 60, "unit": "s" },
+        "stableMetadata": {}
+      }
+    ]
+  }
+}

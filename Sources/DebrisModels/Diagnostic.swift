@@ -6,19 +6,27 @@ public enum DiagnosticKind: String, Codable, Sendable, CaseIterable {
     case cpuException
     case diskWriteException
     case appLaunch
+    /// Out-of-memory termination (iOS-only in practice; the wire doesn't care).
+    case memoryException
 }
 
 /// One MetricKit diagnostic, flattened to the fields Debris collects.
 ///
-/// Privacy: `composedMessage` (NSException reasons can embed user strings) and
-/// `regionFormat` are deliberately not part of the wire contract.
+/// Privacy: `ObjectiveCExceptionReason`'s `composedMessage`/`formatString`/
+/// `arguments` (NSException reasons can embed user strings) and `regionFormat`
+/// are deliberately not part of the wire contract; only the `exceptionName`
+/// and `className` identity strings are carried.
 public struct Diagnostic: Codable, Sendable, Equatable {
     public var kind: DiagnosticKind
 
     // crash
+    /// `CrashDiagnostic.TerminationReason.rawValue`.
     public var terminationReason: String?
+    /// `CrashDiagnostic.TerminationCategory.rawValue`, e.g. "badAccess", "watchdog".
+    public var terminationCategory: String?
     public var exceptionType: Int?
-    public var exceptionCode: Int?
+    /// Full-width Mach exception code; JSON numbers carry UInt64 losslessly.
+    public var exceptionCode: UInt64?
     public var signal: Int?
     public var virtualMemoryRegionInfo: String?
     public var objcExceptionName: String?
@@ -37,14 +45,20 @@ public struct Diagnostic: Codable, Sendable, Equatable {
     // appLaunch
     public var launchDurationSeconds: Double?
 
-    /// Verbatim `MXCallStackTree.jsonRepresentation()`.
-    public var callStackTree: JSONValue
+    /// Typed wire mirror of MetricKit's call stack tree.
+    public var callStackTree: CallStackTree
+
+    /// App-recorded events from the session the diagnostic is attributed to,
+    /// oldest first. Attached to crashes and memory exceptions (both end the
+    /// recorded session).
+    public var breadcrumbs: [Breadcrumb]?
 
     public init(
         kind: DiagnosticKind,
         terminationReason: String? = nil,
+        terminationCategory: String? = nil,
         exceptionType: Int? = nil,
-        exceptionCode: Int? = nil,
+        exceptionCode: UInt64? = nil,
         signal: Int? = nil,
         virtualMemoryRegionInfo: String? = nil,
         objcExceptionName: String? = nil,
@@ -54,10 +68,12 @@ public struct Diagnostic: Codable, Sendable, Equatable {
         totalSampledTimeSeconds: Double? = nil,
         writesCausedBytes: Double? = nil,
         launchDurationSeconds: Double? = nil,
-        callStackTree: JSONValue
+        callStackTree: CallStackTree,
+        breadcrumbs: [Breadcrumb]? = nil
     ) {
         self.kind = kind
         self.terminationReason = terminationReason
+        self.terminationCategory = terminationCategory
         self.exceptionType = exceptionType
         self.exceptionCode = exceptionCode
         self.signal = signal
@@ -70,5 +86,6 @@ public struct Diagnostic: Codable, Sendable, Equatable {
         self.writesCausedBytes = writesCausedBytes
         self.launchDurationSeconds = launchDurationSeconds
         self.callStackTree = callStackTree
+        self.breadcrumbs = breadcrumbs
     }
 }

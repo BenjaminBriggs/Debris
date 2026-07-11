@@ -4,23 +4,42 @@ import PackageDescription
 let package = Package(
     name: "Debris",
     platforms: [
-        .iOS(.v18),
-        // macOS entry exists only so DebrisModels builds for the server; the
-        // Debris target itself is compiled for iOS only.
+        .iOS("27.0"),
+        // The macOS floor stays at 15 so DebrisModels builds and runs on the
+        // server (macOS 26 hosts and Linux); the macOS-27-only MetricKit API
+        // in the Debris target is gated purely by @available annotations.
         .macOS(.v15),
     ],
     products: [
         .library(name: "Debris", targets: ["Debris"]),
         .library(name: "DebrisModels", targets: ["DebrisModels"]),
+        // Debug status UI for host apps' debug menus; separate product so the
+        // reporter stays UI-free.
+        .library(name: "DebrisDebugUI", targets: ["DebrisDebugUI"]),
+        .executable(name: "debris-symbols", targets: ["debris-symbols"]),
     ],
     targets: [
         .target(name: "DebrisModels"),
         .target(name: "Debris", dependencies: ["DebrisModels"]),
+        .target(name: "DebrisDebugUI", dependencies: ["Debris"]),
+        // Symbol-map extraction for the `debris-symbols` CLI. Parsers are
+        // portable pure functions; process spawning is #if os(macOS) only.
+        .target(name: "DebrisSymbolsKit"),
+        .executableTarget(name: "debris-symbols", dependencies: ["DebrisSymbolsKit"]),
         .testTarget(
             name: "DebrisModelsTests",
             dependencies: ["DebrisModels"],
             resources: [.copy("Fixtures")]
         ),
-        .testTarget(name: "DebrisTests", dependencies: ["Debris", "DebrisModels"]),
+        .testTarget(
+            name: "DebrisTests",
+            dependencies: ["Debris", "DebrisModels"],
+            resources: [.copy("Fixtures")]
+        ),
+        .testTarget(
+            name: "DebrisSymbolsKitTests",
+            dependencies: ["DebrisSymbolsKit"],
+            resources: [.copy("Fixtures")]
+        ),
     ]
 )

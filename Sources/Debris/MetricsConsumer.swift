@@ -1,0 +1,39 @@
+#if canImport(MetricKit)
+import DebrisModels
+import Foundation
+import MetricKit
+
+/// Consumes `MetricManager.metricReports` for the app's lifetime, mapping each
+/// daily delivery to the wire model, queueing it for upload, and keeping the
+/// latest report available for the debug UI.
+///
+/// Shares the one `MetricManager` with `DiagnosticReportConsumer` (docs: one
+/// instance registering everything; late subscription loses data); the
+/// for-await task is retained in `DebrisReporter.Started`.
+@available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
+@available(tvOS, unavailable) // MetricManager is unavailable in the tvOS SDK.
+// `metricReports` is visionOS-unavailable in the SDK even though
+// `MetricManager` isn't; DebrisReporter wraps metrics wiring in #if !os(visionOS).
+@available(visionOS, unavailable)
+final class MetricsConsumer: Sendable {
+    private let task: Task<Void, Never>
+
+    init(
+        manager: MetricManager,
+        configuration: DebrisConfiguration,
+        metricsStore: PendingStore<MetricsReport>,
+        statusStore: StatusStore,
+        coordinator: UploadCoordinator
+    ) {
+        task = Task {
+            for await report in manager.metricReports {
+                guard let wire = MetricsMapper.report(
+                    from: report, collects: configuration.metricsCollects) else { continue }
+                try? await metricsStore.save(wire)
+                await statusStore.saveLatestMetrics(wire)
+                await coordinator.drainIfDue()
+            }
+        }
+    }
+}
+#endif

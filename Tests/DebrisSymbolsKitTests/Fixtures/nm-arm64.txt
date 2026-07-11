@@ -1,0 +1,12 @@
+0000000100008010 d __dyld_private
+                 U _objc_msgSend
+0000000100003e50 t _helperFunction
+0000000100000000 T __mh_execute_header
+0000000100003f10 T _main
+00000001000041a0 T _$s5MyApp4blowyyF
+0000000100004000 t +[Model description]
+0000000100004000 T _duplicateWinner
+000000000000fff0 t _belowTextSegment
+0000000100008000 D _globalData
+0000000100005000 S _someOther
+garbage line that should be skipped

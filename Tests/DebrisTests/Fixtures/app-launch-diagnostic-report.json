@@ -1,0 +1,49 @@
+{
+  "timeRange": { "begin": 773452800, "end": 773539200 },
+  "appLaunchDiagnostic": {
+    "callStackTree": {
+      "callStackPerThread": true,
+      "callStackThreads": [
+        {
+          "threadAttributed": true,
+          "rootFrames": [
+            {
+              "binaryUUID": "8ea6fe07-cd91-3d42-bb7a-4e3832aa9e5a",
+              "address": 74565,
+              "offsetIntoBinaryTextSegment": 123,
+              "sampleCount": 1,
+              "subFrames": [
+                {
+                  "binaryUUID": "c3a1b0d2-88f1-3c55-9a0e-ee2b7a1c9f44",
+                  "address": 6091840,
+                  "offsetIntoBinaryTextSegment": 789,
+                  "sampleCount": 1,
+                  "subFrames": []
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "binaryInfo": [
+        { "uuid": "8ea6fe07-cd91-3d42-bb7a-4e3832aa9e5a", "name": "DemoApp" },
+        { "uuid": "c3a1b0d2-88f1-3c55-9a0e-ee2b7a1c9f44", "name": "UIKitCore" }
+      ]
+    },
+    "launchDuration": { "value": 8.1, "unit": "s" }
+  },
+  "environment": {
+    "regionFormat": "GB",
+    "osVersion": { "platform": "iOS", "number": "27.0", "buildNumber": "24A5355p" },
+    "deviceType": "iPhone15,3",
+    "platformArchitecture": "arm64",
+    "lowPowerModeEnabled": false,
+    "isTestFlightApp": false,
+    "applicationVersion": "1.2.0",
+    "applicationBuildVersion": "42",
+    "pid": 1234,
+    "bundleIdentifier": "com.example.demo",
+    "signpostData": [],
+    "states": []
+  }
+}

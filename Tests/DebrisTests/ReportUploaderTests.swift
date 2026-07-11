@@ -4,10 +4,12 @@ import Testing
 
 @testable import Debris
 
-/// URLProtocol stub returning canned status codes; records request bodies.
+/// URLProtocol stub returning canned status codes; records request bodies
+/// and URLs.
 final class URLProtocolStub: URLProtocol {
     nonisolated(unsafe) static var responseCodes: [Int] = []
     nonisolated(unsafe) static var receivedBodies: [Data] = []
+    nonisolated(unsafe) static var receivedURLs: [URL] = []
     private static let lock = NSLock()
 
     static func reset(responseCodes: [Int]) {
@@ -15,6 +17,7 @@ final class URLProtocolStub: URLProtocol {
         defer { lock.unlock() }
         self.responseCodes = responseCodes
         receivedBodies = []
+        receivedURLs = []
     }
 
     private static func nextCode() -> Int {
@@ -29,10 +32,19 @@ final class URLProtocolStub: URLProtocol {
         receivedBodies.append(body)
     }
 
+    private static func record(url: URL?) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let url {
+            receivedURLs.append(url)
+        }
+    }
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        Self.record(url: request.url)
         if let stream = request.httpBodyStream {
             stream.open()
             var body = Data()
@@ -96,7 +108,7 @@ final class URLProtocolStub: URLProtocol {
                     deviceModel: "iPhone15,3",
                     windowStart: Date(timeIntervalSince1970: 1_752_000_000),
                     windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
-                    diagnostics: [Diagnostic(kind: .crash, signal: 11, callStackTree: .object([:]))]
+                    diagnostics: [Diagnostic(kind: .crash, signal: 11, callStackTree: CallStackTree(callStackPerThread: true, threads: [], binaryInfo: [:]))]
                 )
             )
         }
@@ -160,12 +172,74 @@ final class URLProtocolStub: URLProtocol {
         #expect(URLProtocolStub.receivedBodies.count == 2)
     }
 
+    @Test func morePendingThanBatchSizeUploadsInBatches() async throws {
+        let (uploader, store, directory) = try await makeUploader()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        URLProtocolStub.reset(responseCodes: [202, 202])
+
+        try await seed(store, count: ReportUploader.maxReportsPerBatch + 1)
+        await uploader.flush()
+
+        let pending = await store.pendingReports()
+        #expect(pending.isEmpty)
+        #expect(URLProtocolStub.receivedBodies.count == 2)
+
+        let decoder = CrashReportCoding.decoder()
+        let first = try decoder.decode(CrashReportSubmission.self, from: URLProtocolStub.receivedBodies[0])
+        let second = try decoder.decode(CrashReportSubmission.self, from: URLProtocolStub.receivedBodies[1])
+        #expect(first.reports.count == ReportUploader.maxReportsPerBatch)
+        #expect(second.reports.count == 1)
+    }
+
+    @Test func transientFailureMidRunKeepsLaterBatches() async throws {
+        let (uploader, store, directory) = try await makeUploader()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // First batch accepted; second fails all attempts.
+        URLProtocolStub.reset(responseCodes: [202, 500, 500, 500])
+
+        try await seed(store, count: ReportUploader.maxReportsPerBatch + 3)
+        await uploader.flush()
+
+        let pending = await store.pendingReports()
+        #expect(pending.count == 3)
+        #expect(URLProtocolStub.receivedBodies.count == 4)
+    }
+
     @Test func nothingPendingMakesNoRequest() async throws {
         let (uploader, _, directory) = try await makeUploader()
         defer { try? FileManager.default.removeItem(at: directory) }
         URLProtocolStub.reset(responseCodes: [202])
 
-        await uploader.flush()
+        let outcome = await uploader.flush()
         #expect(URLProtocolStub.receivedBodies.isEmpty)
+        #expect(outcome == .nothingPending)
+    }
+
+    @Test func flushOutcomeReflectsDrainResult() async throws {
+        // Accepted → .allAccepted.
+        do {
+            let (uploader, store, directory) = try await makeUploader()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            URLProtocolStub.reset(responseCodes: [202])
+            try await seed(store)
+            #expect(await uploader.flush() == .allAccepted)
+        }
+        // Transient failure → .failed.
+        do {
+            let (uploader, store, directory) = try await makeUploader()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            URLProtocolStub.reset(responseCodes: [500, 500, 500])
+            try await seed(store)
+            #expect(await uploader.flush() == .failed)
+        }
+        // Permanent rejection deletes files; retrying can't help, so the
+        // drain still counts as complete.
+        do {
+            let (uploader, store, directory) = try await makeUploader()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            URLProtocolStub.reset(responseCodes: [403])
+            try await seed(store)
+            #expect(await uploader.flush() == .allAccepted)
+        }
     }
 }

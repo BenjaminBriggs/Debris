@@ -11,30 +11,93 @@ enum Fixture {
         return try Data(contentsOf: url)
     }
 
-    static func callStackTree() throws -> JSONValue {
-        let payload = try JSONValue(data: data("simulated-crash-diagnostic"))
-        return try #require(payload["callStackTree"])
+    static func submission() throws -> CrashReportSubmission {
+        try CrashReportCoding.decoder()
+            .decode(CrashReportSubmission.self, from: data("simulated-crash-diagnostic"))
     }
 
-    static func crashReport(reportID: UUID = UUID()) throws -> CrashReport {
+    static let demoAppUUID = "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A"
+    static let uiKitUUID = "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44"
+    static let dyldUUID = "D6E7F8A9-1122-3344-5566-77889900AABB"
+
+    /// The same stack as the fixture's attributed thread, built in code.
+    static func callStackTree() -> CallStackTree {
+        CallStackTree(
+            callStackPerThread: true,
+            threads: [
+                CallStackTree.Thread(
+                    threadAttributed: true,
+                    rootFrames: [
+                        CallStackTree.Frame(
+                            binaryUUID: demoAppUUID,
+                            address: 74565,
+                            offsetIntoBinaryTextSegment: 123,
+                            sampleCount: 1,
+                            subFrames: [
+                                CallStackTree.Frame(
+                                    binaryUUID: demoAppUUID,
+                                    address: 74896,
+                                    offsetIntoBinaryTextSegment: 456,
+                                    sampleCount: 1,
+                                    subFrames: [
+                                        CallStackTree.Frame(
+                                            binaryUUID: uiKitUUID,
+                                            address: 6_091_840,
+                                            offsetIntoBinaryTextSegment: 789,
+                                            sampleCount: 1,
+                                            subFrames: [
+                                                CallStackTree.Frame(
+                                                    binaryUUID: dyldUUID,
+                                                    address: 7_000_000,
+                                                    offsetIntoBinaryTextSegment: 1024,
+                                                    sampleCount: 1
+                                                )
+                                            ]
+                                        )
+                                    ]
+                                )
+                            ]
+                        )
+                    ]
+                )
+            ],
+            binaryInfo: [
+                demoAppUUID: CallStackTree.BinaryInfo(name: "DemoApp"),
+                uiKitUUID: CallStackTree.BinaryInfo(name: "UIKitCore"),
+                dyldUUID: CallStackTree.BinaryInfo(name: "libdyld.dylib"),
+            ]
+        )
+    }
+
+    /// A report with every optional field populated (privacy tests rely on
+    /// this being maximal: anything excluded here can never be on the wire).
+    static func crashReport(reportID: UUID = UUID()) -> CrashReport {
         CrashReport(
             reportID: reportID,
             appBundleID: "com.example.demo",
             appVersion: "1.2.0",
             buildNumber: "42",
-            osVersion: "iPhone OS 18.5 (22F76)",
+            osVersion: "27.0",
+            platform: "iOS",
             deviceModel: "iPhone15,3",
             platformArchitecture: "arm64",
+            isTestFlightApp: true,
+            lowPowerModeEnabled: false,
             windowStart: Date(timeIntervalSince1970: 1_752_000_000),
             windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
             diagnostics: [
                 Diagnostic(
                     kind: .crash,
                     terminationReason: "Namespace SIGNAL, Code 0xb",
+                    terminationCategory: "badAccess",
                     exceptionType: 1,
                     exceptionCode: 0,
                     signal: 11,
-                    callStackTree: try callStackTree()
+                    virtualMemoryRegionInfo: "0 is not in any region.",
+                    objcExceptionName: "NSRangeException",
+                    objcExceptionClassName: "NSException",
+                    callStackTree: callStackTree(),
+                    breadcrumbs: [Breadcrumb(sessionOffsetSeconds: 1.5, message: "opened checkout")]
                 )
             ]
         )
@@ -43,21 +106,79 @@ enum Fixture {
 
 @Suite struct RoundTripTests {
     @Test func submissionRoundTripsLosslessly() throws {
-        let submission = CrashReportSubmission(reports: [try Fixture.crashReport()])
+        let submission = CrashReportSubmission(reports: [Fixture.crashReport()])
+        #expect(submission.schemaVersion == 2)
         let data = try CrashReportCoding.encoder().encode(submission)
         let decoded = try CrashReportCoding.decoder().decode(CrashReportSubmission.self, from: data)
         #expect(decoded == submission)
     }
 
-    @Test func callStackTreeSurvivesRoundTripStructurally() throws {
-        let original = try Fixture.callStackTree()
-        let data = try original.encodedData()
-        let decoded = try JSONValue(data: data)
-        #expect(decoded == original)
+    @Test func fixtureDecodesAndRoundTrips() throws {
+        let submission = try Fixture.submission()
+        #expect(submission.schemaVersion == 2)
+
+        let report = try #require(submission.reports.first)
+        #expect(report.platform == "iOS")
+        #expect(report.osVersion == "27.0")
+        #expect(report.isTestFlightApp == true)
+        #expect(report.lowPowerModeEnabled == false)
+
+        let crash = try #require(report.diagnostics.first)
+        #expect(crash.kind == .crash)
+        #expect(crash.terminationCategory == "badAccess")
+        #expect(crash.exceptionCode == 13_835_058_055_282_163_713)  // > Int64.max
+        #expect(crash.callStackTree.threads.count == 2)
+        #expect(crash.callStackTree.binaryInfo.count == 4)
+
+        let attributed = try #require(crash.callStackTree.attributedThread)
+        #expect(attributed.threadAttributed == true)
+        let frames = attributed.flattenedFrames
+        #expect(frames.count == 4)
+        #expect(frames.first?.address == 9_223_372_036_854_775_793)
+        #expect(crash.callStackTree.binaryInfo[frames.first?.binaryUUID ?? ""]?.name == "DemoApp")
+        #expect(crash.callStackTree.binaryInfo[frames.last?.binaryUUID ?? ""]?.name == "libdyld.dylib")
+
+        let reencoded = try CrashReportCoding.encoder().encode(submission)
+        let decoded = try CrashReportCoding.decoder()
+            .decode(CrashReportSubmission.self, from: reencoded)
+        #expect(decoded == submission)
+    }
+
+    @Test func integersAbove2To53SurviveExactly() throws {
+        var report = Fixture.crashReport()
+        report.diagnostics[0].exceptionCode = UInt64.max
+        report.diagnostics[0].callStackTree.threads[0].rootFrames[0].address = 0x7FFF_FFFF_FFFF_FFF1
+        report.diagnostics[0].callStackTree.threads[0].rootFrames[0]
+            .offsetIntoBinaryTextSegment = 0x7FFF_FFFF_FFFF_FFF1
+
+        let submission = CrashReportSubmission(reports: [report])
+        let data = try CrashReportCoding.encoder().encode(submission)
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(json.contains("18446744073709551615"))  // UInt64.max, not rounded
+        #expect(json.contains("9223372036854775793"))  // 0x7FFF_FFFF_FFFF_FFF1
+
+        let decoded = try CrashReportCoding.decoder().decode(CrashReportSubmission.self, from: data)
+        #expect(decoded == submission)
+        #expect(decoded.reports[0].diagnostics[0].exceptionCode == UInt64.max)
+        let frame = decoded.reports[0].diagnostics[0].callStackTree.threads[0].rootFrames[0]
+        #expect(frame.address == 0x7FFF_FFFF_FFFF_FFF1)
+        #expect(frame.offsetIntoBinaryTextSegment == 0x7FFF_FFFF_FFFF_FFF1)
+    }
+
+    @Test func memoryExceptionKindRoundTrips() throws {
+        var report = Fixture.crashReport()
+        report.diagnostics = [
+            Diagnostic(kind: .memoryException, callStackTree: Fixture.callStackTree())
+        ]
+        let submission = CrashReportSubmission(reports: [report])
+        let data = try CrashReportCoding.encoder().encode(submission)
+        let decoded = try CrashReportCoding.decoder().decode(CrashReportSubmission.self, from: data)
+        #expect(decoded == submission)
+        #expect(decoded.reports[0].diagnostics[0].kind == .memoryException)
     }
 
     @Test func datesEncodeAsISO8601() throws {
-        let submission = CrashReportSubmission(reports: [try Fixture.crashReport()])
+        let submission = CrashReportSubmission(reports: [Fixture.crashReport()])
         let data = try CrashReportCoding.encoder().encode(submission)
         let json = try #require(String(data: data, encoding: .utf8))
         #expect(json.contains("2025-07-08T18:40:00.000Z"))
@@ -69,47 +190,127 @@ enum Fixture {
         #expect(date == Date(timeIntervalSince1970: 1_752_000_000))
     }
 
-    @Test func unknownJSONFieldsAreCarried() throws {
-        let raw = #"{"future_field": {"nested": [1, true, null, "x"]}}"#
-        let value = try JSONValue(data: Data(raw.utf8))
-        let reencoded = try JSONValue(data: value.encodedData())
-        #expect(reencoded == value)
+    @Test func breadcrumbsRoundTripOnDiagnostics() throws {
+        var report = Fixture.crashReport()
+        report.diagnostics[0].breadcrumbs = [
+            Breadcrumb(sessionOffsetSeconds: 1.5, message: "opened checkout"),
+            Breadcrumb(sessionOffsetSeconds: 12.25, message: "tapped pay"),
+        ]
+        let submission = CrashReportSubmission(reports: [report])
+        let data = try CrashReportCoding.encoder().encode(submission)
+        let decoded = try CrashReportCoding.decoder().decode(CrashReportSubmission.self, from: data)
+        #expect(decoded == submission)
+
+        // Absent on the wire stays nil (old clients).
+        var bareReport = Fixture.crashReport()
+        bareReport.diagnostics[0].breadcrumbs = nil
+        let bare = try CrashReportCoding.encoder()
+            .encode(CrashReportSubmission(reports: [bareReport]))
+        let bareDecoded = try CrashReportCoding.decoder()
+            .decode(CrashReportSubmission.self, from: bare)
+        #expect(bareDecoded.reports[0].diagnostics[0].breadcrumbs == nil)
     }
 }
 
-@Suite struct CallStackTreeDecodingTests {
-    @Test func decodesFixture() throws {
-        let tree = try #require(CallStackTree(jsonValue: try Fixture.callStackTree()))
-        #expect(tree.callStackPerThread == true)
-        #expect(tree.callStacks?.count == 2)
+@Suite struct PrivacyExclusionTests {
+    /// The wire types simply have no fields for these; encoding a maximal
+    /// submission proves nothing sensitive can appear.
+    @Test func maximalSubmissionEncodesNoExcludedKeys() throws {
+        let submission = CrashReportSubmission(reports: [Fixture.crashReport()])
+        let data = try CrashReportCoding.encoder().encode(submission)
+        let json = try #require(String(data: data, encoding: .utf8))
 
-        let attributed = try #require(tree.attributedCallStack)
+        for excluded in [
+            "regionFormat",
+            "composedMessage",
+            "formatString",
+            "arguments",
+            "signpostData",
+            "states",
+            "\"pid\"",
+            "bundleIdentifier",  // only appBundleID is carried
+        ] {
+            #expect(json.contains(excluded) == false, "wire must never carry \(excluded)")
+        }
+    }
+
+    @Test func onlyWallClockValuesAreTheDayCoarseWindowDates() throws {
+        let submission = CrashReportSubmission(reports: [Fixture.crashReport()])
+        let data = try CrashReportCoding.encoder().encode(submission)
+        let json = try #require(String(data: data, encoding: .utf8))
+
+        // Exactly two ISO-8601 timestamps per report: windowStart + windowEnd.
+        let isoDates = json.matches(of: /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)
+        #expect(isoDates.count == 2)
+        #expect(json.contains("windowStart"))
+        #expect(json.contains("windowEnd"))
+    }
+}
+
+@Suite struct CallStackTreeTests {
+    @Test func attributedThreadPrefersMarkedThread() throws {
+        let crash = try #require(try Fixture.submission().reports.first?.diagnostics.first)
+        let attributed = try #require(crash.callStackTree.attributedThread)
         #expect(attributed.threadAttributed == true)
-
-        let frames = attributed.flattenedFrames
-        #expect(frames.count == 4)
-        #expect(frames.first?.binaryName == "DemoApp")
-        #expect(frames.last?.binaryName == "libdyld.dylib")
     }
 
-    @Test func toleratesMissingFields() throws {
-        let raw = #"{"callStacks": [{"callStackRootFrames": [{"binaryName": "App"}]}]}"#
-        let tree = try #require(CallStackTree(jsonValue: JSONValue(data: Data(raw.utf8))))
-        let attributed = try #require(tree.attributedCallStack)
-        #expect(attributed.flattenedFrames.count == 1)
+    @Test func attributedThreadFallsBackToFirst() {
+        let tree = CallStackTree(
+            callStackPerThread: true,
+            threads: [CallStackTree.Thread(rootFrames: [CallStackTree.Frame(address: 1)])],
+            binaryInfo: [:]
+        )
+        #expect(tree.attributedThread?.rootFrames.first?.address == 1)
     }
 
-    @Test func toleratesUnknownSchema() throws {
-        let raw = #"{"somethingElse": 1}"#
-        let tree = CallStackTree(jsonValue: try JSONValue(data: Data(raw.utf8)))
-        #expect(tree != nil)
-        #expect(tree?.attributedCallStack == nil)
+    @Test func emptyTreeHasNoAttributedThread() {
+        let tree = CallStackTree(callStackPerThread: true, threads: [], binaryInfo: [:])
+        #expect(tree.attributedThread == nil)
+    }
+
+    @Test func flattenedFramesAreDepthFirst() {
+        let thread = CallStackTree.Thread(rootFrames: [
+            CallStackTree.Frame(address: 1, subFrames: [
+                CallStackTree.Frame(address: 2, subFrames: [CallStackTree.Frame(address: 3)]),
+                CallStackTree.Frame(address: 4),
+            ]),
+            CallStackTree.Frame(address: 5),
+        ])
+        #expect(thread.flattenedFrames.map(\.address) == [1, 2, 3, 4, 5])
+    }
+
+    @Test func emptySubFramesAreOmittedFromTheWire() throws {
+        let frame = CallStackTree.Frame(address: 1, subFrames: nil)
+        let json = try #require(String(data: JSONEncoder().encode(frame), encoding: .utf8))
+        #expect(json.contains("subFrames") == false)
     }
 }
 
 @Suite struct CrashSignatureTests {
+    @Test func signatureMatchesPinnedDigest() throws {
+        let crash = try #require(try Fixture.submission().reports.first?.diagnostics.first)
+        let signature = try #require(CrashSignature.compute(for: crash))
+        // Pinned: any change here is a wire-visible regrouping event.
+        #expect(signature == "87037cb082a9a5561d4a67279dc65e8155f4fbb76a6f37c0b046e911e9d2b04f")
+    }
+
+    /// Documents formula compatibility with wire schema v1: the v1 component
+    /// string (per-frame `binaryName`) is byte-identical to v2's (name via the
+    /// `binaryInfo` map), so equal crashes hash equally across schema versions
+    /// and existing `group_states` rows stay meaningful.
+    @Test func signatureMatchesV1FormulaDigest() throws {
+        let crash = try #require(try Fixture.submission().reports.first?.diagnostics.first)
+        let signature = try #require(CrashSignature.compute(for: crash))
+
+        let v1Components =
+            "crash|1|11|DemoApp+123|DemoApp+456|UIKitCore+789|libdyld.dylib+1024"
+        let v1Digest = SHA256.hash(Array(v1Components.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        #expect(signature == v1Digest)
+    }
+
     @Test func signatureIsStable() throws {
-        let diagnostic = try Fixture.crashReport().diagnostics[0]
+        let diagnostic = Fixture.crashReport().diagnostics[0]
         let first = try #require(CrashSignature.compute(for: diagnostic))
         let second = try #require(CrashSignature.compute(for: diagnostic))
         #expect(first == second)
@@ -117,37 +318,50 @@ enum Fixture {
     }
 
     @Test func signatureChangesWithSignal() throws {
-        var diagnostic = try Fixture.crashReport().diagnostics[0]
+        var diagnostic = Fixture.crashReport().diagnostics[0]
         let original = try #require(CrashSignature.compute(for: diagnostic))
         diagnostic.signal = 6
         let changed = try #require(CrashSignature.compute(for: diagnostic))
         #expect(original != changed)
     }
 
-    @Test func signatureIgnoresFramesBeyondLimit() throws {
-        func tree(deepFrameName: String) throws -> JSONValue {
-            var frame: [String: Any] = ["binaryName": deepFrameName, "offsetIntoBinaryTextSegment": 999]
+    @Test func unknownBinaryFallsBackToPlaceholder() throws {
+        var diagnostic = Fixture.crashReport().diagnostics[0]
+        diagnostic.callStackTree.binaryInfo = [:]
+        let signature = try #require(CrashSignature.compute(for: diagnostic))
+
+        let components = "crash|1|11|?+123|?+456|?+789|?+1024"
+        let digest = SHA256.hash(Array(components.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        #expect(signature == digest)
+    }
+
+    @Test func signatureIgnoresFramesBeyondLimit() {
+        func tree(deepFrameOffset: UInt64) -> CallStackTree {
+            var frame = CallStackTree.Frame(offsetIntoBinaryTextSegment: deepFrameOffset)
             for index in 0..<CrashSignature.frameCount {
-                frame = [
-                    "binaryName": "Frame\(index)",
-                    "offsetIntoBinaryTextSegment": index,
-                    "subFrames": [frame],
-                ]
+                frame = CallStackTree.Frame(
+                    offsetIntoBinaryTextSegment: UInt64(index),
+                    subFrames: [frame]
+                )
             }
-            let root: [String: Any] = [
-                "callStacks": [["threadAttributed": true, "callStackRootFrames": [frame]]]
-            ]
-            let data = try JSONSerialization.data(withJSONObject: root)
-            return try JSONValue(data: data)
+            return CallStackTree(
+                callStackPerThread: true,
+                threads: [CallStackTree.Thread(threadAttributed: true, rootFrames: [frame])],
+                binaryInfo: [:]
+            )
         }
 
-        let a = Diagnostic(kind: .crash, signal: 11, callStackTree: try tree(deepFrameName: "DeepA"))
-        let b = Diagnostic(kind: .crash, signal: 11, callStackTree: try tree(deepFrameName: "DeepB"))
+        let a = Diagnostic(kind: .crash, signal: 11, callStackTree: tree(deepFrameOffset: 111))
+        let b = Diagnostic(kind: .crash, signal: 11, callStackTree: tree(deepFrameOffset: 222))
         #expect(CrashSignature.compute(for: a) == CrashSignature.compute(for: b))
     }
 
-    @Test func noStackMeansNoSignature() throws {
-        let diagnostic = Diagnostic(kind: .crash, callStackTree: .object([:]))
+    @Test func noStackMeansNoSignature() {
+        let diagnostic = Diagnostic(
+            kind: .crash,
+            callStackTree: CallStackTree(callStackPerThread: true, threads: [], binaryInfo: [:])
+        )
         #expect(CrashSignature.compute(for: diagnostic) == nil)
     }
 

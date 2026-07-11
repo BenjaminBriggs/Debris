@@ -1,0 +1,36 @@
+{
+  "timeRange": { "begin": 773452800, "end": 773539200 },
+  "stateEntries": [],
+  "intervalEntries": [
+    {
+      "states": [],
+      "duration": { "value": 3600, "unit": "s" },
+      "values": [
+        {
+          "hangTimeMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 0, "unit": "s" }, "upperBound": { "value": 1, "unit": "s" }, "count": 111 }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "states": [],
+      "duration": { "value": 86400, "unit": "s" },
+      "values": [
+        {
+          "hangTimeMetric": {
+            "histogram": {
+              "buckets": [
+                { "lowerBound": { "value": 0, "unit": "s" }, "upperBound": { "value": 1, "unit": "s" }, "count": 999 }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

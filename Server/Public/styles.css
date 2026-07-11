@@ -265,6 +265,30 @@ h2, .card-title {
 }
 .hero-cf .big .unit { font-size: 28px; }
 .hero-cf .caption { font-size: 12.5px; color: var(--text-faint); margin-top: 8px; }
+.hero-cf .hero-stats {
+    display: flex;
+    gap: 26px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-soft);
+}
+.hero-cf .hero-stats .n { font-family: var(--font-disp); font-size: 22px; font-weight: 600; margin-top: 3px; }
+.hero-cf .hero-stats .n.good { color: var(--good); }
+.hero-cf .hero-stats .n.danger { color: var(--danger); }
+
+/* Reports-per-day trend headline (Climbing / Steady / Falling). */
+.trend-headline { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; }
+.big-trend {
+    font-family: var(--font-disp);
+    font-size: 22px;
+    font-weight: 600;
+    text-transform: capitalize;
+    color: var(--text-muted);
+    line-height: 1;
+}
+.big-trend.climbing { color: var(--danger); }
+.big-trend.falling { color: var(--good); }
 
 .stat-tile {
     background: var(--surface-card);

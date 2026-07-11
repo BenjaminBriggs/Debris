@@ -9,26 +9,69 @@
     <div class="aside">Dates are day-coarse by design</div>
 </div>
 
-<div class="grid-4">
-    <div class="stat-tile">
-        <div class="eyebrow">Fleet crash-free</div>
-        <div class="value good">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
-        <div class="caption">production sessions · weighted</div>
+<div class="hero-grid">
+    <div class="card hero-cf">
+        <div class="eyebrow">Crash-free sessions</div>
+        <div class="big">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
+        <div class="caption">production · weighted · last 30 days</div>
+        <div class="hero-stats">
+            <div><div class="eyebrow">Crash-free users</div><div class="n good">#if(crashFreeUsers != ""):#(crashFreeUsers)#else:&mdash;#endif</div></div>
+            <div><div class="eyebrow">Total reports</div><div class="n">#(totalReports)</div></div>
+            <div><div class="eyebrow">Open groups</div><div class="n">#(totalOpenGroups)</div></div>
+            <div><div class="eyebrow">Regressed</div><div class="n #if(totalRegressed > 0):danger#endif">#(totalRegressed)</div></div>
+        </div>
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">Diagnostics</div>
-        <div class="value">#(totalReports)</div>
-        <div class="caption">last 30 days</div>
+
+    <div class="card">
+        <div class="card-head"><h2>Latest release stability</h2><span class="card-note">newest version per app</span></div>
+        #if(count(releaseRows) == 0):
+        <p class="empty">No versions seen yet &mdash; version rows appear with the first crash or metric report.</p>
+        #else:
+        <table>
+            <thead>
+                <tr>
+                    <th>App</th><th>Version</th>
+                    <th class="num">Crash-free (prod)</th><th class="num">Crash-free (TestFlight)</th>
+                    <th class="num">Crashes</th><th class="num">OOMs</th><th>Regressed</th>
+                </tr>
+            </thead>
+            <tbody>
+                #for(release in releaseRows):
+                <tr>
+                    <td class="primary">#(release.appName)</td>
+                    <td><a href="/dashboard/apps/#(release.appID)/versions" class="mono">#(release.version)</a></td>
+                    <td class="num">#if(release.prodRate != ""):#(release.prodRate)#else:&mdash;#endif</td>
+                    <td class="num">#if(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
+                    <td class="num">#(release.crashes)#if(release.betaCrashes > 0): <span class="muted">+#(release.betaCrashes)</span>#endif</td>
+                    <td class="num">#(release.ooms)#if(release.betaOOMs > 0): <span class="muted">+#(release.betaOOMs)</span>#endif</td>
+                    <td>#if(release.regressed > 0):<span class="badge badge-regressed">regressed (#(release.regressed))</span>#else:<span class="muted">&mdash;</span>#endif</td>
+                </tr>
+                #endfor
+            </tbody>
+        </table>
+        <p class="footnote">Latest version by last-seen date; rates use metric reports carrying that version (attribution is approximate). A missing rate is an em dash, never 0%/100%. Crash and OOM counts are production; a muted +n is TestFlight.</p>
+        #endif
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">Open groups</div>
-        <div class="value">#(totalOpenGroups)</div>
-        <div class="caption">open + regressed</div>
+</div>
+
+<div class="card">
+    <div class="card-head"><h2>Reports per day</h2><span class="card-note">all apps · last 30 days</span></div>
+    #unsafeHTML(perDayChart)
+    <div class="trend-headline"><span class="big-trend #(reportsTrend)">#(reportsTrend)</span><span class="muted">#(totalReports) reports over the window</span></div>
+</div>
+
+<div class="grid-3">
+    <div class="card">
+        <h2>By kind</h2>
+        #unsafeHTML(kindBars)
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">Regressed</div>
-        <div class="value danger">#(totalRegressed)</div>
-        <div class="caption">reappeared in newer builds</div>
+    <div class="card">
+        <h2>OS version</h2>
+        #unsafeHTML(osDonut)
+    </div>
+    <div class="card">
+        <h2>App version</h2>
+        #unsafeHTML(versionDonut)
     </div>
 </div>
 
@@ -64,42 +107,6 @@
     </table>
     <p class="footnote">&mdash; means no session metrics in the window yet; a missing rate is an em dash, never 0%/100%. Reports without a channel flag count as Production. Crash and OOM counts are production; a muted +n is TestFlight. Open groups includes regressed. Trend compares the last 7 days with the 7 before.</p>
     #endif
-</div>
-
-<div class="card">
-    <div class="card-head"><h2>Latest release stability</h2><span class="card-note">newest version per app</span></div>
-    #if(count(releaseRows) == 0):
-    <p class="empty">No versions seen yet &mdash; version rows appear with the first crash or metric report.</p>
-    #else:
-    <table>
-        <thead>
-            <tr>
-                <th>App</th><th>Version</th>
-                <th class="num">Crash-free (prod)</th><th class="num">Crash-free (TestFlight)</th>
-                <th class="num">Crashes</th><th class="num">OOMs</th><th>Regressed</th>
-            </tr>
-        </thead>
-        <tbody>
-            #for(release in releaseRows):
-            <tr>
-                <td class="primary">#(release.appName)</td>
-                <td><a href="/dashboard/apps/#(release.appID)/versions" class="mono">#(release.version)</a></td>
-                <td class="num">#if(release.prodRate != ""):#(release.prodRate)#else:&mdash;#endif</td>
-                <td class="num">#if(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
-                <td class="num">#(release.crashes)#if(release.betaCrashes > 0): <span class="muted">+#(release.betaCrashes)</span>#endif</td>
-                <td class="num">#(release.ooms)#if(release.betaOOMs > 0): <span class="muted">+#(release.betaOOMs)</span>#endif</td>
-                <td>#if(release.regressed > 0):<span class="badge badge-regressed">regressed (#(release.regressed))</span>#else:<span class="muted">&mdash;</span>#endif</td>
-            </tr>
-            #endfor
-        </tbody>
-    </table>
-    <p class="footnote">Latest version by last-seen date; rates use metric reports carrying that version (attribution is approximate). A missing rate is an em dash, never 0%/100%. Crash and OOM counts are production; a muted +n is TestFlight.</p>
-    #endif
-</div>
-
-<div class="card">
-    <div class="card-head"><h2>Diagnostics per day</h2><span class="card-note">all apps · last 30 days</span></div>
-    #unsafeHTML(perDayChart)
 </div>
 
 <div class="card">

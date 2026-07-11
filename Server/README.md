@@ -65,15 +65,18 @@ when scripting against dev dex.
 ## Registering an app
 
 Open Dashboard ▸ Apps and use the **Register an app** form (name + bundle
-ID; bundle IDs must be unique). Then download the generated
-`DebrisConfig.plist` (endpoint URL from `PUBLIC_BASE_URL`, the API key, and
-the collected kinds) and bundle it with the iOS app. **Rotate key** on the
-same page replaces the API key in one click — the old key stops working
-immediately, so re-download the plist afterwards. Use it to invalidate a
-leaked key. The key is a low-privilege ingest token: it can only submit
-reports for its own bundle ID.
+ID; bundle IDs must be unique). The response shows the API key and its
+generated `DebrisConfig.plist` (endpoint URL from `PUBLIC_BASE_URL`, the API
+key, and the collected kinds) **once** — keys are stored as SHA-256 digests,
+so neither can be retrieved later. Download the plist then and bundle it with
+the iOS app; if the key is lost, rotate. **Rotate key** on the apps page
+replaces the API key in one click — the old key stops working immediately,
+and the new key and plist are again shown once. Use it to invalidate a leaked
+key. The key is a low-privilege ingest token: it can only submit reports for
+its own bundle ID.
 
-Scripted setups can use the CLI, which shares the same code path:
+Scripted setups can use the CLI, which shares the same code path and prints
+the key and plist to stdout:
 
 ```sh
 swift run App register-app --name Demo --bundle-id com.example.demo

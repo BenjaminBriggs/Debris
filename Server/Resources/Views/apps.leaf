@@ -2,8 +2,9 @@
 #export("title"):Apps#endexport
 #export("body"):
 <h1>Apps</h1>
-<p class="hint">Register apps below, then download each app&rsquo;s
-<code>DebrisConfig.plist</code> and bundle it with the app.</p>
+<p class="hint">Register apps below. Each app&rsquo;s API key and
+<code>DebrisConfig.plist</code> are shown once, at registration or rotation —
+keys are stored hashed and cannot be retrieved later.</p>
 
 <section class="card">
     <h2>Register an app</h2>
@@ -30,7 +31,7 @@
     #else:
     <table>
         <thead>
-            <tr><th>Name</th><th>Bundle ID</th><th>Diagnostics</th><th>Versions</th><th>Metrics</th><th>Registered</th><th>Config</th></tr>
+            <tr><th>Name</th><th>Bundle ID</th><th>Diagnostics</th><th>Versions</th><th>Metrics</th><th>Registered</th><th>Key</th></tr>
         </thead>
         <tbody>
             #for(app in apps):
@@ -42,12 +43,11 @@
                 <td><a href="/dashboard/apps/#(app.id)/metrics">Metrics</a></td>
                 <td>#(app.createdOn)</td>
                 <td>
-                    <a href="/dashboard/apps/#(app.id)/config.plist">DebrisConfig.plist</a>
                     <form method="post" action="/dashboard/apps/#(app.id)/rotate-key" class="rotate-key">
                         <input type="hidden" name="csrfToken" value="#(csrfToken)">
                         <button type="submit">Rotate key</button>
                         <span class="error">Rotating takes effect immediately: the old key
-                        stops working and builds need the re-downloaded plist.</span>
+                        stops working and builds need the newly issued plist.</span>
                     </form>
                 </td>
             </tr>

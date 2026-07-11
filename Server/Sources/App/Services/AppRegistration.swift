@@ -43,9 +43,11 @@ enum AppRegistration {
     }
 
     /// Replaces the app's API key. The old key stops authenticating the
-    /// moment the save lands; ingest resolves keys per request.
+    /// moment the save lands; ingest resolves keys per request. The plaintext
+    /// lands on `app.apiKey` for one-time display — only its digest persists.
     static func rotateKey(for app: AppModel, on db: Database) async throws {
         app.apiKey = AppModel.generateAPIKey()
+        app.apiKeyDigest = AppModel.digest(app.apiKey)
         try await app.save(on: db)
     }
 }

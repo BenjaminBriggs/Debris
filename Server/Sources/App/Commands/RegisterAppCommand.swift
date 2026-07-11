@@ -27,8 +27,9 @@ struct RegisterAppCommand: AsyncCommand {
             return
         }
         context.console.print("Registered \(app.name) (\(app.bundleID))")
-        context.console.print("API key: \(app.apiKey)")
-        context.console.print("Download DebrisConfig.plist from the dashboard's app page.")
+        context.console.print("API key (shown once — stored hashed): \(app.apiKey)")
+        context.console.print("DebrisConfig.plist for this key:")
+        context.console.print(DashboardController.configPlist(apiKey: app.apiKey))
     }
 }
 
@@ -54,8 +55,9 @@ struct RotateKeyCommand: AsyncCommand {
             return
         }
         try await AppRegistration.rotateKey(for: app, on: context.application.db)
-        context.console.print("New API key: \(app.apiKey)")
-        context.console.print("Re-download DebrisConfig.plist; the old key no longer works.")
+        context.console.print("New API key (shown once — stored hashed): \(app.apiKey)")
+        context.console.print("The old key no longer works. DebrisConfig.plist for the new key:")
+        context.console.print(DashboardController.configPlist(apiKey: app.apiKey))
     }
 }
 

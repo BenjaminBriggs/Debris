@@ -188,6 +188,46 @@ enum StatsQueries {
         return counts
     }
 
+    /// Adoption denominator and per-version shares: distinct production
+    /// install tokens per app_version in metric reports over the last `days`
+    /// days, plus the app-wide distinct total. The total is its own count,
+    /// not the sum — one device straddling an update reports two versions.
+    static func versionAdoption(
+        on db: Database, appID: UUID, days: Int = 30
+    ) async throws -> (total: Int, byVersion: [String: Int]) {
+        guard let sql = db as? SQLDatabase else { return (0, [:]) }
+        struct Row: Codable {
+            let appVersion: String?
+            let users: Int
+
+            enum CodingKeys: String, CodingKey {
+                case appVersion = "app_version"
+                case users
+            }
+        }
+        // GROUPING SETS yields the per-version rows and the total (the row
+        // with a NULL app_version) in one pass.
+        let rows = try await sql.raw(
+            """
+            SELECT app_version, count(DISTINCT install_token)::int AS users
+            FROM metrics_reports
+            WHERE app_id = \(bind: appID)
+              AND install_token IS NOT NULL
+              AND app_version IS NOT NULL
+              AND COALESCE(is_testflight_app, false) = false
+              AND received_on > CURRENT_DATE - \(literal: days)
+            GROUP BY GROUPING SETS ((app_version), ())
+            """
+        ).all(decoding: Row.self)
+        var total = 0
+        var byVersion: [String: Int] = [:]
+        for row in rows {
+            if let version = row.appVersion { byVersion[version] = row.users }
+            else { total = row.users }
+        }
+        return (total, byVersion)
+    }
+
     static func countsByKind(on db: Database, appID: UUID? = nil) async throws -> [LabelCount] {
         guard let sql = db as? SQLDatabase else { return [] }
         let query: SQLQueryString

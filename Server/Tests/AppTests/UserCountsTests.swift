@@ -60,9 +60,13 @@ final class UserCountsTests: XCTestCase {
         return model
     }
 
-    func makeMetrics(receivedOn: Date, token: UUID?, testFlight: Bool? = false) async throws {
+    func makeMetrics(
+        receivedOn: Date, token: UUID?, testFlight: Bool? = false, version: String = "1.2.0"
+    ) async throws {
         let model = MetricsReportModel(
-            report: TestFixtures.metricsReport(installToken: token, isTestFlight: testFlight ?? false),
+            report: TestFixtures.metricsReport(
+                installToken: token, appVersion: version, isTestFlight: testFlight ?? false
+            ),
             appID: registeredApp.id!
         )
         model.receivedOn = receivedOn
@@ -107,6 +111,24 @@ final class UserCountsTests: XCTestCase {
         let mine = try XCTUnwrap(counts[registeredApp.id!])
         XCTAssertEqual(mine.active, 3)
         XCTAssertEqual(mine.crashed, 1)
+    }
+
+    func testVersionAdoptionSharesDistinctDevices() async throws {
+        let d1 = UUID(), d2 = UUID()
+        // d1 straddles an update (counts once in the total, once per version);
+        // the beta device stays out entirely.
+        try await makeMetrics(receivedOn: daysAgo(2), token: d1, version: "1.0.0")
+        try await makeMetrics(receivedOn: daysAgo(1), token: d1, version: "1.1.0")
+        try await makeMetrics(receivedOn: daysAgo(1), token: d2, version: "1.1.0")
+        try await makeMetrics(receivedOn: daysAgo(1), token: UUID(), testFlight: true, version: "1.1.0")
+        // Token-less and out-of-window rows don't count.
+        try await makeMetrics(receivedOn: daysAgo(1), token: nil, version: "1.1.0")
+        try await makeMetrics(receivedOn: daysAgo(40), token: UUID(), version: "1.0.0")
+
+        let adoption = try await StatsQueries.versionAdoption(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(adoption.total, 2)
+        XCTAssertEqual(adoption.byVersion["1.1.0"], 2)
+        XCTAssertEqual(adoption.byVersion["1.0.0"], 1)
     }
 
     func testIngestPersistsInstallTokenFromWire() async throws {

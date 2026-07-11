@@ -155,6 +155,12 @@ struct SymbolsController: RouteCollection {
             return try rows.map { try $0.decode(column: "inserted", as: Bool.self) }
         }
 
+        // The first symbols upload for a version marks its release date — CI
+        // runs debris-symbols at release time (roadmap: adoption/release date).
+        try await ReleaseMarkers.stampFromSymbols(
+            appID: app.id, appVersion: submission.appVersion, on: req.db
+        )
+
         let accepted = insertedFlags.count(where: { $0 })
         let response = Response(status: .ok)
         try response.content.encode(

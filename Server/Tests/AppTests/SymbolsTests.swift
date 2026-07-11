@@ -125,6 +125,34 @@ final class SymbolsTests: XCTestCase {
         XCTAssertEqual(row?.t, "array")
     }
 
+    func testUploadStampsReleaseDateOnceAndManualWins() async throws {
+        let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_main")])])
+        try await post(json, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .ok)
+        }
+        let markers = try await ReleaseMarkerModel.query(on: app.db).all()
+        XCTAssertEqual(markers.count, 1)
+        XCTAssertEqual(markers.first?.appVersion, "1.2.0")
+        XCTAssertEqual(markers.first?.source, "symbols")
+
+        // A manual date overrides, and a later re-upload never claws it back.
+        // Midnight UTC, matching the DATE column's round-trip.
+        let manualDate = try Date(
+            "2026-07-01", strategy: Date.ISO8601FormatStyle(dateSeparator: .dash).year().month().day()
+        )
+        try await ReleaseMarkers.setManual(
+            appID: registeredApp.id!, appVersion: "1.2.0", releasedOn: manualDate, on: app.db
+        )
+        let reupload = submissionJSON(maps: [(Self.uuidB, "MyKit", [(0, "_kit")])])
+        try await post(reupload, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .ok)
+        }
+        let after = try await ReleaseMarkerModel.query(on: app.db).all()
+        XCTAssertEqual(after.count, 1)
+        XCTAssertEqual(after.first?.source, "manual")
+        XCTAssertEqual(after.first?.releasedOn, manualDate)
+    }
+
     func testLowercaseUUIDIsNormalized() async throws {
         let json = submissionJSON(maps: [(Self.uuidA.lowercased(), "MyApp", [(0, "_main")])])
         try await post(json, apiKey: registeredApp.apiKey) { res in

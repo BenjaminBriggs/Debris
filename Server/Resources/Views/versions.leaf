@@ -19,6 +19,7 @@
         <thead>
             <tr>
                 <th>Version</th><th>Build</th>
+                <th class="num">Adoption</th><th class="num">Released</th>
                 <th class="num">Crashes</th><th class="num">Hangs</th>
                 <th class="num">Groups</th><th class="num">New</th>
                 <th class="num">First seen</th><th class="num">Last seen</th>
@@ -26,12 +27,14 @@
         </thead>
         <tbody>
             #if(count(versions) == 0):
-            <tr><td colspan="8"><p class="empty">No reports yet.</p></td></tr>
+            <tr><td colspan="10"><p class="empty">No reports yet.</p></td></tr>
             #else:
             #for(v in versions):
             <tr>
                 <td class="primary"><a href="#(v.crashesLink)" class="mono">#(v.appVersion)</a></td>
                 <td>#(v.buildNumber)</td>
+                <td class="num">#if(v.adoption != ""):#(v.adoption)#else:<span class="muted">&mdash;</span>#endif</td>
+                <td class="num">#if(v.released != ""):#(v.released)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td>#(v.crashes)</td>
                 <td>#(v.hangs)</td>
                 <td>#(v.groups)</td>
@@ -53,6 +56,28 @@
                 #endif
     </nav>
 </div>
-<p class="footnote">Crash-free rate lives on the <a href="/dashboard/apps/#(appID)/metrics">Metrics</a> page — it comes from Apple's daily termination aggregates, not a launch ping.</p>
+#if(isAdmin):
+<div class="card">
+    <h2>Set release date</h2>
+    <form method="post" action="/dashboard/apps/#(appID)/release-date" class="inline-form">
+        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+        <div class="grow field">Version
+            <input type="text" name="appVersion" placeholder="1.2.0">
+        </div>
+        <div class="field">Released on
+            <input type="date" name="releasedOn">
+        </div>
+        <button type="submit" class="btn-primary">Set</button>
+    </form>
+    <p class="footnote">The first <span class="mono">debris-symbols</span> upload
+    for a version stamps its release date automatically; setting one here
+    overrides it.</p>
+</div>
+#endif
+<p class="footnote">Adoption is each version&rsquo;s share of distinct production
+devices over the last 30 days (via the rotating install token, day-delayed) —
+&mdash; until token-carrying clients report. Crash-free rate lives on the
+<a href="/dashboard/apps/#(appID)/metrics">Metrics</a> page — it comes from
+Apple's daily termination aggregates, not a launch ping.</p>
 #endexport
 #endextend

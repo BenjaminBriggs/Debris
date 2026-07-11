@@ -59,6 +59,7 @@ struct DashboardController: RouteCollection {
         authed.post("apps", use: createApp)
         authed.post("apps", ":id", "rotate-key", use: rotateKey)
         authed.get("apps", ":id", "versions", use: appVersions)
+        authed.post("apps", ":id", "release-date", use: setReleaseDate)
         authed.get("apps", ":id", "metrics", use: appMetrics)
         authed.get("versions", use: versionsRedirect)
         authed.get("access", use: accessPage)
@@ -343,6 +344,10 @@ struct DashboardController: RouteCollection {
         let openGroups: Int
         let latestVersion: String
         let latestRegressed: Int
+        /// "62%" device share and "shipped 3d ago" for the latest release;
+        /// empty (em dash) without a token denominator / release marker.
+        let latestAdoption: String
+        let latestShipped: String
         let perDayChart: String
         let kindDonut: String
         let osDonut: String
@@ -615,6 +620,13 @@ struct DashboardController: RouteCollection {
         let latestRegressed = regressedCounts.first {
             $0.appID == appID && $0.appVersion == latestVersion
         }?.count ?? 0
+        let adoption = try await StatsQueries.versionAdoption(on: req.db, appID: appID)
+        let latestShipped = try await ReleaseMarkers.dates(appID: appID, on: req.db)[latestVersion]
+            .map { releasedOn -> String in
+                let days = Calendar(identifier: .gregorian)
+                    .dateComponents([.day], from: releasedOn, to: Date()).day ?? 0
+                return days <= 0 ? "shipped today" : "shipped \(days)d ago"
+            } ?? ""
 
         func bars(_ counts: [StatsQueries.LabelCount]) -> [SVGChart.Bar] {
             counts.map { .init(label: $0.label, count: $0.count) }
@@ -636,6 +648,8 @@ struct DashboardController: RouteCollection {
             openGroups: openGroups[appID] ?? 0,
             latestVersion: latestVersion,
             latestRegressed: latestRegressed,
+            latestAdoption: adoptionShare(adoption, version: latestVersion),
+            latestShipped: latestShipped,
             perDayChart: SVGChart.area(paddedDays(perDay, days: 30).map(\.count), id: appID.uuidString),
             kindDonut: SVGChart.donut(bars(byKind)),
             osDonut: SVGChart.donut(bars(byOS)),
@@ -1105,9 +1119,13 @@ struct DashboardController: RouteCollection {
         let firstSeen: String
         let lastSeen: String
         let crashesLink: String
-        // Crash-free rate would go here, but it requires session/launch counts
-        // from the client — a deliberate privacy decision the roadmap defers to
-        // the owner. Do not add a launch ping without that decision.
+        /// Device share of production install tokens, last 30 days
+        /// (e.g. "62%"); empty until token-carrying clients report.
+        let adoption: String
+        /// Release date from the marker (first symbols upload or manual set);
+        /// empty when unmarked — first seen stays the visible proxy.
+        let released: String
+        // Crash-free rate lives on the metrics page (termination aggregates).
     }
 
     struct VersionListContext: Codable {
@@ -1118,6 +1136,8 @@ struct DashboardController: RouteCollection {
         let page: Int
         let hasNext: Bool
         let hasPrevious: Bool
+        // The set-release-date form is admin-only.
+        let isAdmin: Bool
         let activeTab: String
         let navApps: [NavApp]
         let selectedAppID: String
@@ -1141,6 +1161,8 @@ struct DashboardController: RouteCollection {
             uniqueKeysWithValues: try await StatsQueries.newGroupCounts(on: req.db, appID: id)
                 .map { ("\($0.appVersion)\u{0}\($0.buildNumber)", $0.newGroups) }
         )
+        let adoption = try await StatsQueries.versionAdoption(on: req.db, appID: id)
+        let releaseDates = try await ReleaseMarkers.dates(appID: id, on: req.db)
         let pageSummaries = summaries.prefix(Self.pageSize)
         let rows = pageSummaries.map { summary in
             VersionRow(
@@ -1152,7 +1174,9 @@ struct DashboardController: RouteCollection {
                 newGroups: newGroupsByVersion["\(summary.appVersion)\u{0}\(summary.buildNumber)"] ?? 0,
                 firstSeen: dayString(summary.firstSeen),
                 lastSeen: dayString(summary.lastSeen),
-                crashesLink: "/dashboard/crashes?version=\(urlEncoded(summary.appVersion))"
+                crashesLink: "/dashboard/crashes?version=\(urlEncoded(summary.appVersion))",
+                adoption: adoptionShare(adoption, version: summary.appVersion),
+                released: releaseDates[summary.appVersion].map(dayString) ?? ""
             )
         }
         let context = VersionListContext(
@@ -1165,6 +1189,7 @@ struct DashboardController: RouteCollection {
             page: page,
             hasNext: summaries.count > Self.pageSize,
             hasPrevious: page > 1,
+            isAdmin: req.isDashboardAdmin,
             activeTab: "versions",
             navApps: try await navAppList(on: req.db),
             selectedAppID: id.uuidString,
@@ -1656,6 +1681,53 @@ struct DashboardController: RouteCollection {
                 users: usersBySignature[summary.signature] ?? 0
             )
         }
+    }
+
+    /// Sets or overrides a version's release date (admin-only; the symbols
+    /// upload stamps it automatically, this covers everything else).
+    @Sendable
+    func setReleaseDate(_ req: Request) async throws -> Response {
+        try requireAdmin(req)
+        struct Form: Content {
+            let csrfToken: String?
+            let appVersion: String?
+            let releasedOn: String?
+        }
+        let form = try req.content.decode(Form.self)
+        guard req.isValidCSRF(form.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let app = try await AppModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+        let version = (form.appVersion ?? "").trimmingCharacters(in: .whitespaces)
+        guard version.isEmpty == false, version.count <= 64 else {
+            throw Abort(.badRequest, reason: "appVersion must be 1...64 chars")
+        }
+        guard
+            let raw = form.releasedOn,
+            let releasedOn = try? Date(
+                raw, strategy: Date.ISO8601FormatStyle(dateSeparator: .dash).year().month().day()
+            )
+        else {
+            throw Abort(.badRequest, reason: "releasedOn must be yyyy-mm-dd")
+        }
+        try await ReleaseMarkers.setManual(
+            appID: app.id!, appVersion: version, releasedOn: releasedOn, on: req.db
+        )
+        return req.redirect(to: "/dashboard/apps/\(app.id!.uuidString)/versions")
+    }
+
+    /// "62%" device share for a version, or empty when there's no token
+    /// denominator yet — an em dash in the template, never a fabricated 0%.
+    private func adoptionShare(
+        _ adoption: (total: Int, byVersion: [String: Int]), version: String
+    ) -> String {
+        guard adoption.total > 0, let users = adoption.byVersion[version] else { return "" }
+        return String(format: "%.0f%%", Double(users) / Double(adoption.total) * 100)
     }
 
     /// Percent-encodes a query-parameter value so it can't inject `&`/`=`.

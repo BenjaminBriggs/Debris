@@ -32,7 +32,15 @@ rule) rather than a fabricated number.
   release dates live in `release_markers`, stamped by the first
   `debris-symbols` upload and settable/overridable on the Versions page.
 
-- **Non-fatal events** — `DebrisReporter.capture(_:key:)`, shipped. A
+- **Install-cohort sampling** — shipped (decision 2026-07-11): per-app
+  `sample_rate` set on the apps page (admin), baked into generated plists,
+  enforced client-side — each install rolls once per token epoch and reports
+  wholesale or not at all, re-rolling at rotation. Rows carry their rate;
+  count aggregates scale by 1/rate (weighted distinct for users), ratios need
+  no correction. For large fleets only: sampled counts are estimates, and
+  rare crashes may go unreported — small fleets stay at 100%.
+
+- **Non-fatal events** — `DebrisReporter.capture(_:key:context:)`, shipped. A
   `nonFatal` diagnostic kind on the existing wire/table: synthetic
   unsymbolicated stack from the calling thread (dladdr + LC_UUID, same
   binary+offset shape as MetricKit), current-session breadcrumbs, grouping by

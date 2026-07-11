@@ -1145,12 +1145,14 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(bravoRow.contains("&mdash;"))
             XCTAssertFalse(bravoRow.contains("%"))
             XCTAssertTrue(bravoRow.contains("<td>0</td>"))
-            // Latest release: Alpha's 1.2.0 with the same per-channel rates;
-            // Bravo (no versions) has no release row.
+            // Latest release: Alpha's 1.2.0. The merged Crash-free column shows
+            // the production rate when present; the beta rate is not shown as a
+            // separate figure (no TestFlight badge either, since prod exists).
             let releaseRow = self.tableRow(containing: "\">1.2.0</a>", in: html)
             XCTAssertTrue(releaseRow.contains("Alpha"))
             XCTAssertTrue(releaseRow.contains("96.00%"))
-            XCTAssertTrue(releaseRow.contains("50.00%"))
+            XCTAssertFalse(releaseRow.contains("50.00%"))
+            XCTAssertFalse(releaseRow.contains("TestFlight"))
             XCTAssertTrue(releaseRow.contains(
                 "/dashboard/apps/\(alpha.id!.uuidString)/versions"
             ))

@@ -12,10 +12,6 @@ import Vapor
 /// same way. Group/version *cardinalities* (how many groups, how many
 /// versions) stay unweighted — sampling thins rows, not categories.
 enum StatsQueries {
-    /// Per-row weight for scaled counts; ingest rejects rate ≤ 0.
-    static let sampleWeight = "1.0 / COALESCE(sample_rate, 1)"
-    /// Drop-in for `count(*)::int` where the count should scale.
-    static let scaledCount = "round(sum(1.0 / COALESCE(sample_rate, 1)))::int"
     struct DayCount: Codable {
         let day: Date
         let count: Int

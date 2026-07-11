@@ -1517,10 +1517,10 @@ struct DashboardController: RouteCollection {
                 <string>memory_exceptions</string>
                 <string>metrics</string>
             </array>
-            <!-- Optional: minimum seconds between upload drains (default 3600;
-                 0 uploads at every opportunity).
+            <!-- Optional: minimum seconds between upload drains (default
+                 86400 — one drain per day; 0 uploads at every opportunity).
             <key>upload_interval</key>
-            <integer>3600</integer>
+            <integer>86400</integer>
             -->
 
         </dict>

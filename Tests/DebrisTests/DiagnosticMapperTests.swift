@@ -299,8 +299,8 @@ enum AppleFixture {
         #expect(try config.configuration().collects == .default)
     }
 
-    @Test func defaultCollectsIncludesMemoryExceptions() {
-        #expect(DiagnosticCollection.default == [.crashes, .hangs, .memoryExceptions])
+    @Test func defaultCollectsIncludesMemoryExceptionsAndNonFatals() {
+        #expect(DiagnosticCollection.default == [.crashes, .hangs, .memoryExceptions, .nonFatals])
     }
 
     @Test func emptyAPIKeyThrows() throws {

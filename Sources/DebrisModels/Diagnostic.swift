@@ -8,6 +8,9 @@ public enum DiagnosticKind: String, Codable, Sendable, CaseIterable {
     case appLaunch
     /// Out-of-memory termination (iOS-only in practice; the wire doesn't care).
     case memoryException
+    /// Developer-recorded event (`DebrisReporter.capture`) — the one kind not
+    /// sourced from MetricKit. An explicit API call, never a signal handler.
+    case nonFatal
 }
 
 /// One MetricKit diagnostic, flattened to the fields Debris collects.
@@ -45,6 +48,14 @@ public struct Diagnostic: Codable, Sendable, Equatable {
     // appLaunch
     public var launchDurationSeconds: Double?
 
+    // nonFatal
+    /// Developer-authored description of the event. Like breadcrumbs: never
+    /// put user content in it — it is uploaded verbatim.
+    public var nonFatalMessage: String?
+    /// Optional stable grouping key; when present it defines the group
+    /// (stable across releases even as the call site moves).
+    public var nonFatalKey: String?
+
     /// Typed wire mirror of MetricKit's call stack tree.
     public var callStackTree: CallStackTree
 
@@ -68,6 +79,8 @@ public struct Diagnostic: Codable, Sendable, Equatable {
         totalSampledTimeSeconds: Double? = nil,
         writesCausedBytes: Double? = nil,
         launchDurationSeconds: Double? = nil,
+        nonFatalMessage: String? = nil,
+        nonFatalKey: String? = nil,
         callStackTree: CallStackTree,
         breadcrumbs: [Breadcrumb]? = nil
     ) {
@@ -85,6 +98,8 @@ public struct Diagnostic: Codable, Sendable, Equatable {
         self.totalSampledTimeSeconds = totalSampledTimeSeconds
         self.writesCausedBytes = writesCausedBytes
         self.launchDurationSeconds = launchDurationSeconds
+        self.nonFatalMessage = nonFatalMessage
+        self.nonFatalKey = nonFatalKey
         self.callStackTree = callStackTree
         self.breadcrumbs = breadcrumbs
     }

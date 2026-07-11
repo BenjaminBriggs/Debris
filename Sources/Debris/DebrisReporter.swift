@@ -51,12 +51,16 @@ public final class DebrisReporter: Sendable {
         // `MetricManager.metricReports` is visionOS-unavailable in the SDK.
         var metricsConsumer: MetricsConsumer
         #endif
+        var configuration: DebrisConfiguration
         var breadcrumbs: BreadcrumbStore
         var coordinator: UploadCoordinator
         var statusStore: StatusStore
         var diagnosticsStore: PendingStore<CrashReport>
         var metricsStore: PendingStore<MetricsReport>
         var foregroundObserver: ForegroundObserver
+        var installToken: InstallTokenStore
+        /// Non-fatals recorded this session, against the per-session cap.
+        var nonFatalsCaptured = 0
     }
 
     private let state = OSAllocatedUnfairLock<Started?>(initialState: nil)
@@ -111,22 +115,26 @@ public final class DebrisReporter: Sendable {
             current = Started(
                 consumer: consumer,
                 metricsConsumer: metricsConsumer,
+                configuration: configuration,
                 breadcrumbs: breadcrumbs,
                 coordinator: coordinator,
                 statusStore: statusStore,
                 diagnosticsStore: diagnosticsStore,
                 metricsStore: metricsStore,
-                foregroundObserver: foregroundObserver
+                foregroundObserver: foregroundObserver,
+                installToken: installToken
             )
             #else
             current = Started(
                 consumer: consumer,
+                configuration: configuration,
                 breadcrumbs: breadcrumbs,
                 coordinator: coordinator,
                 statusStore: statusStore,
                 diagnosticsStore: diagnosticsStore,
                 metricsStore: metricsStore,
-                foregroundObserver: foregroundObserver
+                foregroundObserver: foregroundObserver,
+                installToken: installToken
             )
             #endif
 
@@ -160,6 +168,56 @@ public final class DebrisReporter: Sendable {
         }
         let recordedAt = Date()
         Task { await breadcrumbs.add(message: message, at: recordedAt) }
+    }
+
+    /// Non-fatals recorded per session before further captures are dropped —
+    /// a hot loop calling `capture` must not flood the queue (breadcrumbs set
+    /// the 100-per-session precedent).
+    public static let maxNonFatalsPerSession = 100
+    static let maxNonFatalMessageLength = 500
+    static let maxNonFatalKeyLength = 200
+
+    /// Records a developer-defined non-fatal event, e.g.
+    /// `capture("payment decode failed", key: "payment-decode")`.
+    ///
+    /// The event uploads with the system reports on the next due drain,
+    /// carrying the calling thread's unsymbolicated stack and this session's
+    /// breadcrumb trail. `key`, when given, defines the crash group (stable
+    /// across releases as call sites move); otherwise events group by
+    /// message. Do not put user content in either — they are uploaded
+    /// verbatim. No-op before `start()`, when the `non_fatals` collect flag
+    /// is off, or past the per-session cap of `maxNonFatalsPerSession`.
+    public func capture(_ message: String, key: String? = nil) {
+        let started: Started? = state.withLock { current in
+            guard var updated = current,
+                  updated.configuration.collects.contains(.nonFatals),
+                  updated.nonFatalsCaptured < Self.maxNonFatalsPerSession else { return nil }
+            updated.nonFatalsCaptured += 1
+            current = updated
+            return updated
+        }
+        guard let started else {
+            logger.warning("capture(_:key:) dropped: not started, non_fatals off, or session cap reached")
+            return
+        }
+        // The stack must come from the caller's thread, synchronously.
+        let tree = StackCapture.currentTree()
+        let trimmedMessage = String(message.prefix(Self.maxNonFatalMessageLength))
+        let trimmedKey = key.map { String($0.prefix(Self.maxNonFatalKeyLength)) }
+        Task {
+            var diagnostic = Diagnostic(
+                kind: .nonFatal,
+                nonFatalMessage: trimmedMessage,
+                nonFatalKey: trimmedKey,
+                callStackTree: tree
+            )
+            let trail = await started.breadcrumbs.currentSessionBreadcrumbs()
+            diagnostic.breadcrumbs = trail.isEmpty ? nil : trail
+            var report = NonFatalReport.report(diagnostic: diagnostic)
+            report.installToken = await started.installToken.current()
+            try? await started.diagnosticsStore.save(report)
+            await started.coordinator.drainIfDue()
+        }
     }
 
     /// Local reporter status for debug UIs: the latest metric report, pending

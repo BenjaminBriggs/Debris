@@ -28,6 +28,9 @@ public struct MetricsReport: Codable, Sendable, Equatable {
     /// Debris product) — the distinct-active-devices denominator for
     /// crash-free users. Optional on the wire; absent from older clients.
     public var installToken: UUID?
+    /// The sampling fraction this install reports under (0...1]; absent
+    /// means 1 (unsampled). Mirrors `CrashReport.sampleRate`.
+    public var sampleRate: Double?
     /// MetricKit's reporting window (already day-coarse).
     public var windowStart: Date
     public var windowEnd: Date
@@ -54,6 +57,7 @@ public struct MetricsReport: Codable, Sendable, Equatable {
     public init(
         reportID: UUID = UUID(),
         installToken: UUID? = nil,
+        sampleRate: Double? = nil,
         windowStart: Date,
         windowEnd: Date,
         appBundleID: String? = nil,
@@ -70,6 +74,7 @@ public struct MetricsReport: Codable, Sendable, Equatable {
     ) {
         self.reportID = reportID
         self.installToken = installToken
+        self.sampleRate = sampleRate
         self.windowStart = windowStart
         self.windowEnd = windowEnd
         self.appBundleID = appBundleID

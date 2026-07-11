@@ -30,9 +30,14 @@ final class MetricsConsumer: Sendable {
             for await report in manager.metricReports {
                 guard var wire = MetricsMapper.report(
                     from: report, collects: configuration.metricsCollects) else { continue }
-                wire.installToken = await installToken.current()
-                try? await metricsStore.save(wire)
+                // Out-of-cohort installs queue nothing (see the diagnostics
+                // consumer); the debug UI still sees the latest report.
+                let identity = await installToken.identity()
                 await statusStore.saveLatestMetrics(wire)
+                guard identity.roll < configuration.sampleRate else { continue }
+                wire.installToken = identity.token
+                wire.sampleRate = configuration.sampleRate < 1 ? configuration.sampleRate : nil
+                try? await metricsStore.save(wire)
                 await coordinator.drainIfDue()
             }
         }

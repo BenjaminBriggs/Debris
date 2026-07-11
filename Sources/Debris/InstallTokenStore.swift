@@ -18,6 +18,18 @@ actor InstallTokenStore {
     private struct State: Codable {
         var token: UUID
         var createdOn: Date
+        /// Uniform 0..<1, rolled with the token: the install is in the
+        /// reporting cohort while `roll < sample_rate`, so a rate change
+        /// applies immediately without re-rolling, and each rotation re-rolls
+        /// so no install is silently excluded forever. Optional for files
+        /// written before sampling existed — backfilled on first read.
+        var roll: Double?
+    }
+
+    /// The token plus the sampling roll it was minted with.
+    struct Identity {
+        let token: UUID
+        let roll: Double
     }
 
     private let directory: URL
@@ -33,17 +45,25 @@ actor InstallTokenStore {
     /// The current token, rotating first if the epoch has elapsed. A missing
     /// or unreadable file starts a fresh epoch.
     func current() -> UUID {
+        identity().token
+    }
+
+    func identity() -> Identity {
         let today = now()
-        if let state = read(),
+        if var state = read(),
            let expiry = Calendar(identifier: .gregorian).date(
                byAdding: .day, value: Self.epochDays, to: state.createdOn
            ),
            today < expiry {
-            return state.token
+            if state.roll == nil {
+                state.roll = Double.random(in: 0..<1)
+                write(state)
+            }
+            return Identity(token: state.token, roll: state.roll ?? 0)
         }
-        let fresh = State(token: UUID(), createdOn: today)
+        let fresh = State(token: UUID(), createdOn: today, roll: Double.random(in: 0..<1))
         write(fresh)
-        return fresh.token
+        return Identity(token: fresh.token, roll: fresh.roll ?? 0)
     }
 
     // MARK: - File (same best-effort contract as StatusStore)

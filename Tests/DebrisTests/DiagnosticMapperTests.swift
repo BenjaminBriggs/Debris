@@ -305,7 +305,7 @@ enum AppleFixture {
 
     @Test func emptyAPIKeyThrows() throws {
         let config = BootstrapConfig(
-            endpointURL: "https://x.example", apiKey: "", collects: nil, uploadInterval: nil
+            endpointURL: "https://x.example", apiKey: "", collects: nil, uploadInterval: nil, sampleRate: nil
         )
         #expect(throws: DebrisError.self) { try config.configuration() }
     }
@@ -359,7 +359,7 @@ enum AppleFixture {
     @Test func missingCollectsDefaultsMetricsToPerformance() throws {
         #expect(MetricsCollection.default == [.performance])
         let config = BootstrapConfig(
-            endpointURL: "https://x.example", apiKey: "k", collects: nil, uploadInterval: nil
+            endpointURL: "https://x.example", apiKey: "k", collects: nil, uploadInterval: nil, sampleRate: nil
         )
         #expect(try config.configuration().metricsCollects == .default)
     }

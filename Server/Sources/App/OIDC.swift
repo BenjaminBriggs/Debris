@@ -11,31 +11,20 @@ struct OIDCConfig: Sendable, Equatable {
     let issuer: String
     let clientID: String
     let clientSecret: String
-    /// Lowercased allowlist entries: full emails (`a@b.com`) and/or domain
-    /// suffixes (`@b.com`).
-    let allowedEmails: [String]
 
     static func resolve(
-        issuer: String?, clientID: String?, clientSecret: String?, allowedEmails: String?
+        issuer: String?, clientID: String?, clientSecret: String?
     ) -> OIDCConfig? {
         guard
             let issuer = nonEmpty(issuer),
             let clientID = nonEmpty(clientID),
-            let clientSecret = nonEmpty(clientSecret),
-            let allowedRaw = nonEmpty(allowedEmails)
+            let clientSecret = nonEmpty(clientSecret)
         else { return nil }
-
-        let allowed = allowedRaw
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            .filter { $0.isEmpty == false }
-        guard allowed.isEmpty == false else { return nil }
 
         // Normalize a trailing slash so discovery-URL building is consistent.
         let normalizedIssuer = issuer.hasSuffix("/") ? String(issuer.dropLast()) : issuer
         return OIDCConfig(
-            issuer: normalizedIssuer, clientID: clientID,
-            clientSecret: clientSecret, allowedEmails: allowed
+            issuer: normalizedIssuer, clientID: clientID, clientSecret: clientSecret
         )
     }
 
@@ -43,19 +32,8 @@ struct OIDCConfig: Sendable, Equatable {
         resolve(
             issuer: Environment.get("OIDC_ISSUER"),
             clientID: Environment.get("OIDC_CLIENT_ID"),
-            clientSecret: Environment.get("OIDC_CLIENT_SECRET"),
-            allowedEmails: Environment.get("DASHBOARD_ALLOWED_EMAILS")
+            clientSecret: Environment.get("OIDC_CLIENT_SECRET")
         )
-    }
-
-    /// Case-insensitive allowlist check. An `@domain` entry matches any address
-    /// in that domain; anything else must match a full address.
-    func allows(email: String) -> Bool {
-        let candidate = email.lowercased()
-        return allowedEmails.contains { entry in
-            if entry.hasPrefix("@") { return candidate.hasSuffix(entry) }
-            return candidate == entry
-        }
     }
 
     private static func nonEmpty(_ value: String?) -> String? {
@@ -146,7 +124,6 @@ enum IDTokenValidationError: Error, Equatable {
     case nonceMismatch
     case emailMissing
     case emailNotVerified
-    case emailNotAllowed
 }
 
 /// Decodes the id_token payload. Signature verification is intentionally not
@@ -160,7 +137,8 @@ func decodeIDTokenClaims(_ idToken: String) throws -> IDTokenClaims {
     return try JSONDecoder().decode(IDTokenClaims.self, from: payload)
 }
 
-/// Validates the claims and returns the lowercased, allowlisted email.
+/// Validates the claims and returns the lowercased email. Authorization is
+/// separate: the caller checks the returned email against the DB access list.
 func validateIDToken(
     _ claims: IDTokenClaims, config: OIDCConfig, expectedNonce: String, now: Date = Date()
 ) throws -> String {
@@ -179,7 +157,6 @@ func validateIDToken(
     if let verified = claims.emailVerified, verified == false {
         throw IDTokenValidationError.emailNotVerified
     }
-    guard config.allows(email: email) else { throw IDTokenValidationError.emailNotAllowed }
     return email.lowercased()
 }
 

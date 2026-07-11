@@ -1,0 +1,58 @@
+#extend("layout"):
+#export("title"):Access#endexport
+#export("body"):
+<h1>Access</h1>
+<p class="hint">Who can sign in to this dashboard, and as what role. Entries
+are full addresses or whole domains written as <code>@domain.com</code>
+(a full-address entry wins over its domain entry). Admins additionally manage
+this list and app registration/key rotation. Changes apply immediately —
+removing an entry ends that user&rsquo;s session on their next request.</p>
+
+<section class="card">
+    <h2>Add an entry</h2>
+    #if(formError != ""):
+    <p class="error">#(formError)</p>
+    #endif
+    <form method="post" action="/dashboard/access" class="create-app">
+        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+        <label>Email or @domain
+            <input type="text" name="entry" value="#(formEntry)">
+        </label>
+        <label>Role
+            <select name="role">
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+            </select>
+        </label>
+        <button type="submit">Add</button>
+    </form>
+</section>
+
+<section class="card">
+    #if(count(entries) == 0):
+    <p class="empty">No entries. The next sign-in claims admin.</p>
+    #else:
+    <table>
+        <thead>
+            <tr><th>Entry</th><th>Role</th><th>Added</th><th></th></tr>
+        </thead>
+        <tbody>
+            #for(entry in entries):
+            <tr>
+                <td><code>#(entry.entry)</code></td>
+                <td><span class="badge">#(entry.role)</span></td>
+                <td>#(entry.createdOn)</td>
+                <td>
+                    <form method="post" action="/dashboard/access/#(entry.id)/delete">
+                        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                        <button type="submit">Remove</button>
+                    </form>
+                </td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    #endif
+</section>
+#endexport
+#endextend

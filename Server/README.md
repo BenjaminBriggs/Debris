@@ -21,7 +21,7 @@ is native, against the compose postgres (and dex for sign-in):
 ```sh
 docker compose up -d postgres dex
 swift run App migrate --yes
-cp .env.example .env          # OIDC_* + DASHBOARD_ALLOWED_EMAILS for the dashboard
+cp .env.example .env          # OIDC_* for the dashboard
 swift run App serve
 swift test                    # uses the debris_test database
 ```
@@ -40,18 +40,27 @@ remotes.
 
 The dashboard authenticates via OpenID Connect (authorization-code flow with
 PKCE) — the same code path in dev and production, no password and no dev bypass.
-Configure four environment variables; if any is missing the dashboard fails
+Configure three environment variables; if any is missing the dashboard fails
 closed (sign-in returns 503):
 
 | | |
 |---|---|
 | `OIDC_ISSUER` | Provider issuer URL (discovery is fetched from `<issuer>/.well-known/openid-configuration`). |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Confidential client credentials. |
-| `DASHBOARD_ALLOWED_EMAILS` | Comma-separated allowlist of full emails and/or `@domain` suffixes (case-insensitive). |
 
-Sign-in requires a verified email (when the provider asserts `email_verified`)
-that matches the allowlist; anyone else gets a 403. The client's redirect URI is
-`<PUBLIC_BASE_URL>/dashboard/auth/callback` — register it with the provider.
+Sign-in requires a verified email (when the provider asserts `email_verified`);
+authorization comes from the DB-backed access list, managed on Dashboard ▸
+Access. Entries are full addresses or whole domains written as `@domain.com`
+(a full-address entry wins over its domain entry), each with a role: admins
+additionally manage the access list, app registration, and key rotation;
+members get everything else, including triage. Changes apply immediately —
+removing an entry ends that user's session on their next request, and the
+last admin entry cannot be removed. On a fresh install (empty list), the
+first signed-in identity claims admin. `DASHBOARD_ALLOWED_EMAILS` is only
+read once, by the migration that creates the table: existing entries are
+seeded as admins, and the variable is ignored afterwards. The client's
+redirect URI is `<PUBLIC_BASE_URL>/dashboard/auth/callback` — register it
+with the provider.
 
 Dashboard sessions are stored in Postgres (the `_fluent_sessions` table,
 created by the migrations), so restarts and deploys keep users signed in and
@@ -191,8 +200,9 @@ stored `created_on` is day-coarse.
 ## Deployment
 
 Serve behind TLS. Set `DATABASE_URL`, `PUBLIC_BASE_URL` (public HTTPS origin,
-baked into generated plists), the `OIDC_*` + `DASHBOARD_ALLOWED_EMAILS` auth
-variables (see above), and optionally `LOG_LEVEL` and `RETENTION_MONTHS`
+baked into generated plists), the `OIDC_*` auth variables (see above; seed
+the access list via `DASHBOARD_ALLOWED_EMAILS` before the first migration),
+and optionally `LOG_LEVEL` and `RETENTION_MONTHS`
 (months of crash and metric reports to keep, 1 month = 30 days; default 6,
 clamped to 1–24 — scheduled purges always run).
 The Docker entrypoint applies migrations, then starts the server. For image

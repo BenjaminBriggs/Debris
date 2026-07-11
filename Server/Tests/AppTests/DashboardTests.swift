@@ -1333,39 +1333,22 @@ final class CallStackFormatterTests: XCTestCase {
 
 final class OIDCValidationTests: XCTestCase {
     let config = OIDCConfig(
-        issuer: "https://idp.test", clientID: "debris-dashboard",
-        clientSecret: "secret", allowedEmails: ["admin@debris.dev", "@allowed.com"]
+        issuer: "https://idp.test", clientID: "debris-dashboard", clientSecret: "secret"
     )
 
     // MARK: - Config resolution
 
     func testResolveReturnsNilWhenAnyFieldMissing() {
-        XCTAssertNil(OIDCConfig.resolve(
-            issuer: nil, clientID: "c", clientSecret: "s", allowedEmails: "a@b.com"
-        ))
-        XCTAssertNil(OIDCConfig.resolve(
-            issuer: "https://idp", clientID: "c", clientSecret: "s", allowedEmails: "  "
-        ))
-        XCTAssertNil(OIDCConfig.resolve(
-            issuer: "https://idp", clientID: "", clientSecret: "s", allowedEmails: "a@b.com"
-        ))
+        XCTAssertNil(OIDCConfig.resolve(issuer: nil, clientID: "c", clientSecret: "s"))
+        XCTAssertNil(OIDCConfig.resolve(issuer: "https://idp", clientID: "", clientSecret: "s"))
+        XCTAssertNil(OIDCConfig.resolve(issuer: "https://idp", clientID: "c", clientSecret: nil))
     }
 
-    func testResolveTrimsIssuerSlashAndParsesAllowlist() {
+    func testResolveTrimsIssuerSlash() {
         let resolved = OIDCConfig.resolve(
-            issuer: "https://idp.test/", clientID: "c", clientSecret: "s",
-            allowedEmails: " Admin@Debris.dev , @Allowed.com "
+            issuer: "https://idp.test/", clientID: "c", clientSecret: "s"
         )
         XCTAssertEqual(resolved?.issuer, "https://idp.test")
-        XCTAssertEqual(resolved?.allowedEmails, ["admin@debris.dev", "@allowed.com"])
-    }
-
-    func testAllowlistMatching() {
-        XCTAssertTrue(config.allows(email: "admin@debris.dev"))
-        XCTAssertTrue(config.allows(email: "ADMIN@DEBRIS.DEV"))
-        XCTAssertTrue(config.allows(email: "anyone@allowed.com"))
-        XCTAssertFalse(config.allows(email: "admin@debris.dev.evil.com"))
-        XCTAssertFalse(config.allows(email: "someone@example.com"))
     }
 
     // MARK: - Claim decoding and validation
@@ -1402,7 +1385,6 @@ final class OIDCValidationTests: XCTestCase {
         assertThrows(makeClaims(nonce: "different"), .nonceMismatch)
         assertThrows(makeClaims(email: nil), .emailMissing)
         assertThrows(makeClaims(emailVerified: false), .emailNotVerified)
-        assertThrows(makeClaims(email: "intruder@example.com"), .emailNotAllowed)
     }
 
     func testUnverifiedEmailToleratedWhenClaimAbsent() throws {

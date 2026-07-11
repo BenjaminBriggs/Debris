@@ -9,20 +9,47 @@
 <body>
     <header>
         <nav>
-            <span class="brand">Debris</span>
-            <a href="/dashboard">Overview</a>
-            <a href="/dashboard/crashes">Crashes</a>
-            <a href="/dashboard/groups">Groups</a>
-            <a href="/dashboard/versions">Versions</a>
-            <a href="/dashboard/apps">Apps</a>
-            <span class="account">#(email)</span>
-            <form method="post" action="/dashboard/logout" class="logout">
-                <input type="hidden" name="csrfToken" value="#(csrfToken)">
-                <button type="submit">Log out</button>
-            </form>
+            <a class="brand" href="/dashboard" aria-label="Debris">
+                <svg width="104" height="26" viewBox="0 0 104 26" role="img" aria-label="Debris">
+                    <rect x="1" y="9" width="4" height="4" rx="1" fill="#2f6d70"/>
+                    <rect x="7" y="3" width="5" height="5" rx="1" fill="#6ba7aa" transform="rotate(12 9.5 5.5)"/>
+                    <rect x="8" y="15" width="4" height="4" rx="1" fill="#e0632e" transform="rotate(-14 10 17)"/>
+                    <rect x="15" y="7" width="6" height="6" rx="1.2" fill="#2f6d70" transform="rotate(8 18 10)"/>
+                    <text x="28" y="19" font-family="Bricolage Grotesque, system-ui, sans-serif" font-size="19" font-weight="700" letter-spacing="-0.02em" fill="#192126">Debris</text>
+                </svg>
+            </a>
+
+            <div class="nav-tabs">
+                <a href="/dashboard" #if(activeTab == "overview"):class="active"#endif>Overview</a>
+                <a href="/dashboard/crashes" #if(activeTab == "crashes"):class="active"#endif>Crashes</a>
+                <a href="/dashboard/groups" #if(activeTab == "groups"):class="active"#endif>Groups</a>
+                <a href="/dashboard/versions" #if(activeTab == "versions"):class="active"#endif>Versions</a>
+                <a href="/dashboard/apps" #if(activeTab == "apps"):class="active"#endif>Apps</a>
+                <a href="/dashboard/access" #if(activeTab == "access"):class="active"#endif>Access</a>
+            </div>
+
+            <div class="nav-right">
+                #if(count(navApps) > 0):
+                <form method="get" action="/dashboard" class="app-select">
+                    <select name="app" aria-label="Select app">
+                        <option value="">All apps</option>
+                        #for(app in navApps):
+                        <option value="#(app.id)" #if(app.id == selectedAppID):selected#endif>#(app.name)</option>
+                        #endfor
+                    </select>
+                    <button type="submit" class="btn-ghost">Go</button>
+                </form>
+                #endif
+                <div class="divider"></div>
+                <span class="account">#(email)</span>
+                <form method="post" action="/dashboard/logout" class="logout">
+                    <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                    <button type="submit">Logout</button>
+                </form>
+            </div>
         </nav>
     </header>
-    <main>
+    <main class="#import("mainClass")">
         #import("body")
     </main>
 </body>

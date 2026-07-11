@@ -61,6 +61,17 @@ struct DashboardController: RouteCollection {
         authed.get("apps", ":id", "versions", use: appVersions)
         authed.get("apps", ":id", "metrics", use: appMetrics)
         authed.get("versions", use: versionsRedirect)
+        authed.get("access", use: accessPage)
+        authed.post("access", use: createAccessEntry)
+        authed.post("access", ":id", "delete", use: deleteAccessEntry)
+    }
+
+    /// Admin-only surfaces: access-list management and app registration/key
+    /// rotation (key material). Everything else is open to members.
+    private func requireAdmin(_ req: Request) throws {
+        guard req.isDashboardAdmin else {
+            throw Abort(.forbidden, reason: "Admin role required")
+        }
     }
 
     // MARK: - Auth (OIDC authorization-code flow with PKCE)
@@ -177,15 +188,23 @@ struct DashboardController: RouteCollection {
         do {
             let claims = try decodeIDTokenClaims(tokenResponse.idToken)
             email = try validateIDToken(claims, config: config, expectedNonce: nonce)
-        } catch IDTokenValidationError.emailNotAllowed {
-            return try await authMessage(
-                req, status: .forbidden, heading: "Access denied",
-                message: "This account is not permitted to access this dashboard."
-            )
         } catch {
             return try await authMessage(
                 req, status: .unauthorized, heading: "Sign-in failed",
                 message: "The identity token failed validation."
+            )
+        }
+
+        // Authorization comes from the DB access list; an empty list is a
+        // fresh install, where the first authenticated identity claims admin.
+        var role = try await AccessList.role(for: email, on: req.db)
+        if role == nil {
+            role = try await AccessList.bootstrapFirstAdmin(email: email, on: req.db)
+        }
+        guard role != nil else {
+            return try await authMessage(
+                req, status: .forbidden, heading: "Access denied",
+                message: "This account is not permitted to access this dashboard."
             )
         }
 
@@ -1045,6 +1064,8 @@ struct DashboardController: RouteCollection {
         let formError: String
         let formName: String
         let formBundleID: String
+        // Registration and key rotation are admin-only; members get the list.
+        let isAdmin: Bool
         let email: String
         let csrfToken: String
     }
@@ -1083,6 +1104,7 @@ struct DashboardController: RouteCollection {
             formError: formError,
             formName: formName,
             formBundleID: formBundleID,
+            isAdmin: req.isDashboardAdmin,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -1094,6 +1116,7 @@ struct DashboardController: RouteCollection {
     /// the new app's DebrisConfig.plist download link appears.
     @Sendable
     func createApp(_ req: Request) async throws -> Response {
+        try requireAdmin(req)
         struct Form: Content {
             let csrfToken: String?
             let name: String?
@@ -1126,6 +1149,7 @@ struct DashboardController: RouteCollection {
     /// the response shows the new one, once.
     @Sendable
     func rotateKey(_ req: Request) async throws -> Response {
+        try requireAdmin(req)
         struct Form: Content {
             let csrfToken: String?
         }
@@ -1202,6 +1226,107 @@ struct DashboardController: RouteCollection {
         </dict>
         </plist>
         """
+    }
+
+    // MARK: - Access list (roadmap #14)
+
+    struct AccessEntryRow: Codable {
+        let id: String
+        let entry: String
+        let role: String
+        let createdOn: String
+    }
+
+    struct AccessContext: Codable {
+        let entries: [AccessEntryRow]
+        let formError: String
+        let formEntry: String
+        let email: String
+        let csrfToken: String
+    }
+
+    private func accessContext(
+        _ req: Request, formError: String = "", formEntry: String = ""
+    ) async throws -> AccessContext {
+        let entries = try await DashboardAccessModel.query(on: req.db)
+            .sort(\.$entry).all()
+        return AccessContext(
+            entries: entries.map {
+                AccessEntryRow(
+                    id: $0.id?.uuidString ?? "",
+                    entry: $0.entry,
+                    role: $0.role,
+                    createdOn: dayString($0.createdOn)
+                )
+            },
+            formError: formError,
+            formEntry: formEntry,
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+    }
+
+    private func accessPageResponse(
+        _ req: Request, status: HTTPStatus, formError: String, formEntry: String
+    ) async throws -> Response {
+        let view = try await req.view.render(
+            "access", accessContext(req, formError: formError, formEntry: formEntry)
+        )
+        let response = Response(status: status, body: .init(buffer: view.data))
+        response.headers.contentType = .html
+        return response
+    }
+
+    @Sendable
+    func accessPage(_ req: Request) async throws -> View {
+        try requireAdmin(req)
+        return try await req.view.render("access", accessContext(req))
+    }
+
+    @Sendable
+    func createAccessEntry(_ req: Request) async throws -> Response {
+        try requireAdmin(req)
+        struct Form: Content {
+            let csrfToken: String?
+            let entry: String?
+            let role: String?
+        }
+        let form = try req.content.decode(Form.self)
+        guard req.isValidCSRF(form.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        let role = DashboardRole(rawValue: form.role ?? "") ?? .member
+        do {
+            try await AccessList.add(entry: form.entry ?? "", role: role, on: req.db)
+        } catch let error as AccessListError {
+            return try await accessPageResponse(
+                req, status: .badRequest, formError: error.message, formEntry: form.entry ?? ""
+            )
+        }
+        return req.redirect(to: "/dashboard/access")
+    }
+
+    @Sendable
+    func deleteAccessEntry(_ req: Request) async throws -> Response {
+        try requireAdmin(req)
+        struct Form: Content {
+            let csrfToken: String?
+        }
+        let form = try? req.content.decode(Form.self)
+        guard req.isValidCSRF(form?.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        guard let id = req.parameters.get("id", as: UUID.self) else {
+            throw Abort(.notFound)
+        }
+        do {
+            try await AccessList.remove(id: id, on: req.db)
+        } catch let error as AccessListError {
+            return try await accessPageResponse(
+                req, status: .badRequest, formError: error.message, formEntry: ""
+            )
+        }
+        return req.redirect(to: "/dashboard/access")
     }
 
     // MARK: - Helpers

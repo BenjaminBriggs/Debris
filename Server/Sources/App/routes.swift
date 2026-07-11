@@ -8,5 +8,7 @@ func routes(_ app: Application) throws {
     }
 
     try app.register(collection: IngestController())
+    try app.register(collection: MetricsController())
+    try app.register(collection: SymbolsController())
     try app.register(collection: DashboardController())
 }

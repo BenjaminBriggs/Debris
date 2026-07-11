@@ -31,8 +31,18 @@ final class CrashReportModel: Model, @unchecked Sendable {
     @Field(key: "os_version")
     var osVersion: String
 
+    /// `Environment.osVersion.platform`, e.g. "iOS". Nullable (wire v2).
+    @OptionalField(key: "platform")
+    var platform: String?
+
     @Field(key: "device_model")
     var deviceModel: String
+
+    @OptionalField(key: "is_testflight_app")
+    var isTestFlightApp: Bool?
+
+    @OptionalField(key: "low_power_mode")
+    var lowPowerModeEnabled: Bool?
 
     @OptionalField(key: "signal")
     var signal: Int?
@@ -40,11 +50,23 @@ final class CrashReportModel: Model, @unchecked Sendable {
     @OptionalField(key: "exception_type")
     var exceptionType: Int?
 
+    /// The wire carries a full-width `UInt64`, but Postgres BIGINT is signed —
+    /// the value is stored as `Int64(bitPattern:)` (no DDL needed) and read
+    /// back through `exceptionCodeValue`. `diagnostic_raw` jsonb keeps the
+    /// true numeric losslessly (jsonb numerics are arbitrary-precision).
     @OptionalField(key: "exception_code")
-    var exceptionCode: Int?
+    var exceptionCode: Int64?
+
+    /// The wire-true unsigned exception code, for display.
+    var exceptionCodeValue: UInt64? {
+        exceptionCode.map(UInt64.init(bitPattern:))
+    }
 
     @OptionalField(key: "termination_reason")
     var terminationReason: String?
+
+    @OptionalField(key: "termination_category")
+    var terminationCategory: String?
 
     @OptionalField(key: "hang_duration_s")
     var hangDurationSeconds: Double?
@@ -62,17 +84,19 @@ final class CrashReportModel: Model, @unchecked Sendable {
     @Field(key: "received_on")
     var receivedOn: Date
 
-    // Typed as a dictionary rather than JSONValue: Fluent's Postgres encoder
-    // stores a top-level single-value-container Codable as a JSON *string*,
-    // not a jsonb object. Keyed at the top level it lands as real jsonb.
-    // (MetricKit's callStackTree top level is always an object.)
+    // A keyed struct, so Fluent's Postgres encoder lands it as a real jsonb
+    // object (a top-level single-value Codable would store as a JSON string).
     @Field(key: "call_stack_tree")
-    var callStackTree: [String: JSONValue]
+    var callStackTree: CallStackTree
 
     @Field(key: "diagnostic_raw")
     var diagnosticRaw: Diagnostic
 
-    var callStackTreeValue: JSONValue { .object(callStackTree) }
+    /// App-recorded event trail from the session that ended in this
+    /// diagnostic, oldest first. Crashes and memory exceptions; stored as
+    /// jsonb at ingest (see IngestController's raw insert).
+    @OptionalField(key: "breadcrumbs")
+    var breadcrumbs: [Breadcrumb]?
 
     init() {}
 
@@ -84,21 +108,22 @@ final class CrashReportModel: Model, @unchecked Sendable {
         self.appVersion = report.appVersion
         self.buildNumber = report.buildNumber
         self.osVersion = report.osVersion
+        self.platform = report.platform
         self.deviceModel = report.deviceModel
+        self.isTestFlightApp = report.isTestFlightApp
+        self.lowPowerModeEnabled = report.lowPowerModeEnabled
         self.signal = diagnostic.signal
         self.exceptionType = diagnostic.exceptionType
-        self.exceptionCode = diagnostic.exceptionCode
+        self.exceptionCode = diagnostic.exceptionCode.map(Int64.init(bitPattern:))
         self.terminationReason = diagnostic.terminationReason
+        self.terminationCategory = diagnostic.terminationCategory
         self.hangDurationSeconds = diagnostic.hangDurationSeconds
         self.signature = CrashSignature.compute(for: diagnostic)
         self.windowStart = report.windowStart
         self.windowEnd = report.windowEnd
         self.receivedOn = Calendar(identifier: .gregorian).startOfDay(for: Date())
-        if case .object(let dictionary) = diagnostic.callStackTree {
-            self.callStackTree = dictionary
-        } else {
-            self.callStackTree = ["_raw": diagnostic.callStackTree]
-        }
+        self.callStackTree = diagnostic.callStackTree
         self.diagnosticRaw = diagnostic
+        self.breadcrumbs = diagnostic.breadcrumbs
     }
 }

@@ -3,25 +3,90 @@
 #export("body"):
 <h1>Overview</h1>
 
-<section class="tiles">
-    <div class="tile">
-        <span class="tile-value">#(totalReports)</span>
-        <span class="tile-label">Total diagnostics</span>
-    </div>
-    <div class="tile">
-        <span class="tile-value">#(last30Days)</span>
-        <span class="tile-label">Last 30 days</span>
-    </div>
+<section class="card">
+    <h2>App health (last 30 days)</h2>
+    #if(count(appRows) == 0):
+    <p class="empty">No apps registered yet &mdash; register one on the <a href="/dashboard/apps">Apps</a> page, bundle its DebrisConfig.plist, and crash once on a device.</p>
+    #else:
+    <table>
+        <thead>
+            <tr>
+                <th>App</th>
+                <th>Crash-free (prod)</th>
+                <th>Sessions (prod)</th>
+                <th>Crash-free (TestFlight)</th>
+                <th>Sessions (TestFlight)</th>
+                <th>Crashes</th>
+                <th>OOMs</th>
+                <th>Open groups</th>
+            </tr>
+        </thead>
+        <tbody>
+            #for(app in appRows):
+            <tr>
+                <td><a href="/dashboard/apps/#(app.id)/metrics">#(app.name)</a></td>
+                <td class="rate">#if(app.prodRate != ""):#(app.prodRate)#else:&mdash;#endif</td>
+                <td>#(app.prodSessions)</td>
+                <td class="rate">#if(app.betaRate != ""):#(app.betaRate)#else:&mdash;#endif</td>
+                <td>#(app.betaSessions)</td>
+                <td>#(app.crashes)</td>
+                <td>#(app.ooms)</td>
+                <td>#(app.openGroups)</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    <p class="hint">&mdash; means no session metrics in the window yet. Rates come from foreground termination counts; metric reports without a channel flag count as Production. Open groups includes regressed.</p>
+    <nav class="pagination">
+        #if(hasPrevious):
+        <a href="/dashboard?page=#(page - 1)">&larr; Prev</a>
+        #endif
+        <span>Page #(page)</span>
+        #if(hasNext):
+        <a href="/dashboard?page=#(page + 1)">Next &rarr;</a>
+        #endif
+    </nav>
+    #endif
 </section>
 
 <section class="card">
-    <h2>Diagnostics per day (30 days)</h2>
+    <h2>Latest release (last 30 days)</h2>
+    #if(count(releaseRows) == 0):
+    <p class="empty">No versions seen yet &mdash; version rows appear with the first crash or metric report.</p>
+    #else:
+    <table>
+        <thead>
+            <tr>
+                <th>App</th>
+                <th>Version</th>
+                <th>Crash-free (prod)</th>
+                <th>Crash-free (TestFlight)</th>
+                <th>Crashes</th>
+                <th>OOMs</th>
+                <th>Regressed</th>
+            </tr>
+        </thead>
+        <tbody>
+            #for(release in releaseRows):
+            <tr>
+                <td>#(release.appName)</td>
+                <td><a href="/dashboard/apps/#(release.appID)/versions">#(release.version)</a></td>
+                <td class="rate">#if(release.prodRate != ""):#(release.prodRate)#else:&mdash;#endif</td>
+                <td class="rate">#if(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
+                <td>#(release.crashes)</td>
+                <td>#(release.ooms)</td>
+                <td>#if(release.regressed > 0):<span class="badge badge-regressed">regressed (#(release.regressed))</span>#else:&mdash;#endif</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    <p class="hint">Latest version by last-seen date; rates use metric reports carrying that version (attribution is approximate &mdash; the metric environment reports the latest version in its window).</p>
+    #endif
+</section>
+
+<section class="card">
+    <h2>Diagnostics per day (last 30 days)</h2>
     #unsafeHTML(perDayChart)
-</section>
-
-<section class="card">
-    <h2>By kind</h2>
-    #unsafeHTML(kindChart)
 </section>
 
 <section class="card">

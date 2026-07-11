@@ -4,6 +4,42 @@
 <h1>#(title)</h1>
 <p class="hint">Group <code>#(signature)</code> &middot; #(count) occurrences</p>
 
+<section class="card triage">
+    <h2>Triage</h2>
+    <p>
+        <span class="badge badge-#(state)">#(state)</span>
+        #if(resolvedInVersion != ""):Resolved in #(resolvedInVersion)#endif
+    </p>
+    #if(notes != ""):
+    <p class="hint">#(notes)</p>
+    #endif
+    <div class="triage-actions">
+        <form method="post" action="/dashboard/groups/#(signature)/state">
+            <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <input type="hidden" name="action" value="resolve">
+            <label>Fixed in version
+                <input type="text" name="version" value="#(latestVersion)">
+            </label>
+            <label>Notes
+                <textarea name="notes" rows="2">#(notes)</textarea>
+            </label>
+            <button type="submit">Resolve</button>
+        </form>
+        <form method="post" action="/dashboard/groups/#(signature)/state">
+            <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <input type="hidden" name="action" value="ignore">
+            <button type="submit">Ignore</button>
+        </form>
+        #if(state != "open"):
+        <form method="post" action="/dashboard/groups/#(signature)/state">
+            <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <input type="hidden" name="action" value="reopen">
+            <button type="submit">Reopen</button>
+        </form>
+        #endif
+    </div>
+</section>
+
 <section class="card">
     <h2>By app version</h2>
     #unsafeHTML(versionChart)
@@ -32,6 +68,15 @@
             #endfor
         </tbody>
     </table>
+    <nav class="pagination">
+        #if(hasPrevious):
+        <a href="/dashboard/groups/#(signature)?page=#(page - 1)">&larr; Newer</a>
+        #endif
+        <span>Page #(page)</span>
+        #if(hasNext):
+        <a href="/dashboard/groups/#(signature)?page=#(page + 1)">Older &rarr;</a>
+        #endif
+    </nav>
 </section>
 #endexport
 #endextend

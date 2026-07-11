@@ -19,6 +19,13 @@ func configure(_ app: Application) async throws {
 
     app.migrations.add(CreateApp())
     app.migrations.add(CreateCrashReport())
+    app.migrations.add(AddReceivedOnIndex())
+    app.migrations.add(AddBreadcrumbs())
+    app.migrations.add(AddWireV2())
+    app.migrations.add(CreateGroupState())
+    app.migrations.add(CreateSymbolMap())
+    app.migrations.add(CreateMetricsReport())
+    app.migrations.add(SessionRecord.migration)
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"
@@ -26,7 +33,32 @@ func configure(_ app: Application) async throws {
     app.views.use(.leaf)
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
 
-    app.sessions.use(.memory)
+    // Postgres-backed sessions so deploys keep users signed in and multiple
+    // instances share session state.
+    app.sessions.use(.fluent)
+    // Session cookie hardening. Secure only in production so plain-HTTP local
+    // dev still works; a TLS-terminating proxy is assumed in production.
+    let secureCookies = app.environment == .production
+    app.sessions.configuration.cookieName = "debris_session"
+    app.sessions.configuration.cookieFactory = { sessionID in
+        .init(
+            string: sessionID.string,
+            isSecure: secureCookies,
+            isHTTPOnly: true,
+            sameSite: .lax
+        )
+    }
+
+    // Instantiate the OIDC client now (single-threaded) so its discovery cache
+    // is shared and later concurrent reads never race to create it.
+    _ = app.oidcClient
+
+    // Scheduled retention: purge on boot, then every 24h (RETENTION_MONTHS,
+    // default 6; clamped to 1...24, no disable value). Tests drive the purge
+    // directly, so the scheduler stays off in the test environment.
+    if app.environment != .testing {
+        app.lifecycle.use(RetentionScheduler())
+    }
 
     app.asyncCommands.use(RegisterAppCommand(), as: "register-app")
     app.asyncCommands.use(RotateKeyCommand(), as: "rotate-key")

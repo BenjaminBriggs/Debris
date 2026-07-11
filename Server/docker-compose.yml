@@ -8,14 +8,35 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      dex:
+        condition: service_started
     environment:
       APP_ENV: development
       DATABASE_URL: postgres://admin:admin123@postgres:5432/debris
-      DASHBOARD_PASSWORD: debris-dev-password
       PUBLIC_BASE_URL: http://localhost:8080
       LOG_LEVEL: info
+      # Dashboard auth: real OIDC against the local dex container (same code
+      # path as production, no dev bypass).
+      OIDC_ISSUER: http://auth.localhost:5557/dex
+      OIDC_CLIENT_ID: debris-dashboard
+      OIDC_CLIENT_SECRET: debris-dev-secret
+      DASHBOARD_ALLOWED_EMAILS: admin@debris.dev
     ports:
       - '8080:8080'
+    # auth.localhost must reach dex (published on the host) from inside the
+    # container for the server-side token exchange.
+    extra_hosts:
+      - 'auth.localhost:host-gateway'
+
+  # Local OpenID Connect provider for development. See dex/config.yaml.
+  dex:
+    image: ghcr.io/dexidp/dex:latest
+    container_name: debris-dex
+    command: dex serve /etc/dex/config.yaml
+    volumes:
+      - ./dex/config.yaml:/etc/dex/config.yaml:ro
+    ports:
+      - '5557:5557'
 
   postgres:
     image: postgres:17

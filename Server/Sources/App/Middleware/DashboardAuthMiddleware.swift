@@ -1,15 +1,50 @@
 import Vapor
 
-/// Password-gates the dashboard. The password comes from DASHBOARD_PASSWORD;
-/// a successful login marks the (signed, in-memory) session.
+/// OIDC-gates the dashboard. A successful authorization-code sign-in marks the
+/// (signed, in-memory) session with the authenticated flag and the user's email.
 struct DashboardAuthMiddleware: AsyncMiddleware {
     static let sessionKey = "debris_authenticated"
+    static let emailKey = "debris_email"
+    // Transient per-flow values, held in the pre-login session.
+    static let stateKey = "debris_oidc_state"
+    static let nonceKey = "debris_oidc_nonce"
+    static let verifierKey = "debris_oidc_verifier"
+
+    // Server-side expiry, stored in the session itself (Unix seconds). Every
+    // session gets a hard lifetime: a pre-login session only needs to survive
+    // one round trip to the IdP, an authenticated one is capped at seven days
+    // so a stolen cookie cannot grant access indefinitely. The retention
+    // scheduler purges expired rows from `_fluent_sessions`.
+    static let expiresKey = "debris_expires"
+    static let loginLifetime: TimeInterval = 60 * 60
+    static let sessionLifetime: TimeInterval = 7 * 24 * 60 * 60
+
+    static func expiryValue(lifetime: TimeInterval) -> String {
+        String(Date().addingTimeInterval(lifetime).timeIntervalSince1970)
+    }
+
+    static func isExpired(_ data: SessionData) -> Bool {
+        // No or unreadable expiry means a stale pre-TTL session: expired.
+        guard let raw = data[expiresKey], let expiry = Double(raw) else { return true }
+        return Date(timeIntervalSince1970: expiry) <= Date()
+    }
 
     func respond(to request: Request, chainingTo next: AsyncResponder) async throws -> Response {
-        guard request.session.data[Self.sessionKey] == "true" else {
+        guard
+            request.session.data[Self.sessionKey] == "true",
+            Self.isExpired(request.session.data) == false
+        else {
+            request.session.destroy()
             return request.redirect(to: "/dashboard/login")
         }
         return try await next.respond(to: request)
+    }
+}
+
+extension Request {
+    /// The signed-in user's email, or empty when unauthenticated.
+    var dashboardEmail: String {
+        session.data[DashboardAuthMiddleware.emailKey] ?? ""
     }
 }
 

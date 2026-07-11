@@ -20,6 +20,13 @@
             #endfor
         </select>
     </label>
+    <label>Channel
+        <select name="channel">
+            <option value="">All</option>
+            <option value="production" #if(selectedChannel == "production"):selected#endif>Production</option>
+            <option value="testflight" #if(selectedChannel == "testflight"):selected#endif>TestFlight</option>
+        </select>
+    </label>
     <button type="submit">Filter</button>
 </form>
 

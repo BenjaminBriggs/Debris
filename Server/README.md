@@ -2,7 +2,8 @@
 
 Vapor 4 + PostgreSQL server for [Debris](../Debris) crash reports: an ingest
 API, and a self-contained web dashboard (server-rendered SVG charts, zero
-JavaScript, no external assets) for browsing crashes, hangs, and crash groups.
+JavaScript, no external assets) for browsing crashes, hangs, memory exceptions
+(OOM terminations), and crash groups.
 
 ## Development
 
@@ -10,41 +11,164 @@ The repos must be checked out as siblings — `Package.swift` depends on
 `../Debris` for the shared `DebrisModels` wire contract.
 
 ```sh
-docker compose up -d          # app :8080, postgres :5433, pgadmin :5051
-open http://localhost:8080    # dashboard (password: DASHBOARD_PASSWORD)
+docker compose up -d          # app :8080, postgres :5433, dex :5557, pgadmin :5051
+open http://localhost:8080    # dashboard — sign in via dex (admin@debris.dev / password)
 ```
 
 The compose app container is for full-environment parity. The fast inner loop
-is native, against the compose postgres:
+is native, against the compose postgres (and dex for sign-in):
 
 ```sh
-docker compose up -d postgres
+docker compose up -d postgres dex
 swift run App migrate --yes
-DASHBOARD_PASSWORD=... swift run App serve
+cp .env.example .env          # OIDC_* + DASHBOARD_ALLOWED_EMAILS for the dashboard
+swift run App serve
 swift test                    # uses the debris_test database
 ```
 
-Host ports 5433/5051 are used because Bunting's postgres/pgadmin own 5432/5050
-on this machine.
+Host ports 5433/5051/5557 are used because Bunting's postgres/pgadmin/dex own
+5432/5050/5556 on this machine.
+
+CI (`.github/workflows/ci.yml`) runs the test suite on Linux against a
+postgres service container and builds the Docker image with the
+parent-directory context; both jobs check out this repo and the sibling
+[Debris](../Debris) repo side by side so the path dependency resolves. The
+sibling repo slug in the workflow is a placeholder until the repos have
+remotes.
+
+## Dashboard authentication
+
+The dashboard authenticates via OpenID Connect (authorization-code flow with
+PKCE) — the same code path in dev and production, no password and no dev bypass.
+Configure four environment variables; if any is missing the dashboard fails
+closed (sign-in returns 503):
+
+| | |
+|---|---|
+| `OIDC_ISSUER` | Provider issuer URL (discovery is fetched from `<issuer>/.well-known/openid-configuration`). |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Confidential client credentials. |
+| `DASHBOARD_ALLOWED_EMAILS` | Comma-separated allowlist of full emails and/or `@domain` suffixes (case-insensitive). |
+
+Sign-in requires a verified email (when the provider asserts `email_verified`)
+that matches the allowlist; anyone else gets a 403. The client's redirect URI is
+`<PUBLIC_BASE_URL>/dashboard/auth/callback` — register it with the provider.
+
+Dashboard sessions are stored in Postgres (the `_fluent_sessions` table,
+created by the migrations), so restarts and deploys keep users signed in and
+multiple instances behind one database share sessions.
+
+Local dev uses the bundled `dex` service (see `dex/config.yaml`): log in as
+`admin@debris.dev` / `password`. Note: `*.localhost` resolves to 127.0.0.1 in
+browsers, but not always in `curl` — pass `--resolve auth.localhost:5557:127.0.0.1`
+when scripting against dev dex.
 
 ## Registering an app
 
+Open Dashboard ▸ Apps and use the **Register an app** form (name + bundle
+ID; bundle IDs must be unique). Then download the generated
+`DebrisConfig.plist` (endpoint URL from `PUBLIC_BASE_URL`, the API key, and
+the collected kinds) and bundle it with the iOS app. **Rotate key** on the
+same page replaces the API key in one click — the old key stops working
+immediately, so re-download the plist afterwards. Use it to invalidate a
+leaked key. The key is a low-privilege ingest token: it can only submit
+reports for its own bundle ID.
+
+Scripted setups can use the CLI, which shares the same code path:
+
 ```sh
 swift run App register-app --name Demo --bundle-id com.example.demo
+swift run App rotate-key --bundle-id com.example.demo
 ```
 
-Then open Dashboard ▸ Apps and download the generated `DebrisConfig.plist`
-(endpoint URL from `PUBLIC_BASE_URL`, the API key, and the collected kinds) —
-bundle it with the iOS app. `rotate-key --bundle-id ...` invalidates a leaked
-key. The key is a low-privilege ingest token: it can only submit reports for
-its own bundle ID.
+## Group triage
+
+Crash groups can be triaged from the dashboard's group detail page: **Resolve**
+(optionally recording the app version the fix shipped in, plus free-form
+notes), **Ignore**, or **Reopen**. State is an overlay on the derived groups —
+reopening simply deletes it. The group list defaults to showing open and
+regressed groups; a filter switches to all/open/regressed/resolved/ignored.
+
+Regression detection runs at ingest, inside the insert transaction: when a
+report arrives for a resolved group with an app version strictly newer
+(dotted-numeric compare) than the recorded fixed-in version, the group flips
+to **regressed** and reappears in the default list. Resolving without a
+version means resolved for good — no later version reopens it. Triage state
+(`group_states`) stores only the signature, state, optional version, notes,
+and a day-coarse `updated_on`.
+
+## Version health
+
+Each app has a Versions page (Dashboard ▸ Versions, or the Versions link on
+the Apps page) aggregating reports per `(app version, build number)`: crash
+counts (memory exceptions count as crashes), hang counts, distinct crash
+groups, groups that first appeared in that
+version, and day-coarse first/last received dates. Version rows link to the
+crashes list pre-filtered by that version. Crash-free rate lives on the
+Metrics page — Apple's own daily termination aggregates supply the
+denominator, so no launch ping is needed.
+
+## Metrics
+
+`POST /api/v1/metrics` ingests the SDK's daily performance/stability metric
+reports (`MetricsSubmission`, wire schema v2): hang/launch/resume histograms,
+hitch ratios, foreground/background termination counts, and the opt-in
+CPU/GPU/memory tier. One row per report per day per device, stored as a
+single jsonb payload (`metrics_reports`), deduplicated on the
+client-generated `reportID` exactly like crash reports, and purged on the
+same `RETENTION_MONTHS` schedule. The metric environment is optional in
+MetricKit, so a report without a bundle ID is accepted and attributed to the
+API key's app.
+
+Each app's Metrics page (Dashboard ▸ Apps ▸ Metrics) shows the last 30 days,
+optionally filtered by version: a crash-free session rate headline computed
+from foreground normal-vs-abnormal termination counts, the OOM (memory-limit
+termination) count, merged SVG histograms for hang time / resume time /
+time to first draw / optimized first draw / extended launch, and termination
+counts by cause split foreground/background. Histogram buckets are merged in
+Swift after fetching the window's payloads; termination counts sum SQL-side
+with jsonb extraction.
+
+Privacy holds structurally: the wire types have no fields for location,
+cellular, luminance, file sizes, network transfer, signposts, or
+StateReporting, and the day-coarse `received_on`/window dates carry no
+wall-clock time.
 
 ## API
 
 | | | |
 |---|---|---|
-| `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON. `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid. |
+| `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid. |
+| `POST /api/v1/metrics` | `X-API-Key` | `MetricsSubmission` JSON, wire `schemaVersion` 2. `202 {accepted, duplicates}`; idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch (nil bundle ID allowed), `413` >5 MB, `422` unsupported version / empty batch / >50 reports / >100 histogram buckets / >16 metalFrameRate entries / >128-char layer names. |
+| `POST /api/v1/symbols` | `X-API-Key` | Symbol-map upload (see below). `200 {accepted, updated}`; idempotent upsert per binary UUID. `400` undecodable, `401` bad key, `413` >50 MB, `422` invalid. |
 | `GET /api/v1/health` | — | Liveness. |
+
+## Symbolication
+
+Crash frames arrive as `offsetIntoTextSegment` plus a binary UUID; binary
+names are resolved through the tree's deduplicated `binaryInfo` map (wire
+schema v2). The dashboard symbolicates frames lazily at render time from
+per-binary symbol maps, uploaded from the developer's Mac with the `debris-symbols` CLI
+in the [Debris](../Debris) package (no dSYMs or Mach-O parsing server-side):
+
+```sh
+debris-symbols MyApp.app.dSYM --app-version 1.2.0 --build-number 42 \
+    --upload https://debris.example.com --api-key dbr_...
+```
+
+The upload contract (`schemaVersion` 1) is plain JSON: `appVersion`,
+`buildNumber`, and `symbolMaps` — each with a `binaryUUID`, a `binaryName`,
+and `symbols` as two-element `[offsetIntoTextSegment, symbolName]` arrays,
+strictly ascending by offset. Offsets are exact integers end-to-end (jsonb
+numerics are arbitrary-precision, so offsets above 2^53 survive). Caps: 64
+maps per upload, 500k symbols per map, 4096-char symbol names, 50 MB body.
+Re-uploading a binary UUID replaces its stored map; each response reports
+`accepted` (new) vs `updated` (replaced). Uploaded maps are listed per app on
+Dashboard ▸ Apps.
+
+Frames without a matching map render exactly as before (binary + offset, UUID
+on hover for offline `atos`). Symbol maps contain only build artifacts —
+binary UUIDs, offsets, symbol names — nothing user-identifying, and the
+stored `created_on` is day-coarse.
 
 ## Privacy properties
 
@@ -55,12 +179,19 @@ its own bundle ID.
 - `received_on` is a DATE, not a timestamp; diagnostic windows are day-coarse.
 - The dashboard makes zero external requests (vendored CSS, inline SVG, system
   fonts) and sends `default-src 'self'` CSP.
-- Retention: `swift run App purge --older-than-days 90` (cron it).
+- Retention is automatic and cannot be disabled: on boot and every 24h the
+  server deletes reports older than `RETENTION_MONTHS` months (1 month =
+  30 days; default 6, clamped to 1–24 — unparseable values fall back to the
+  default with a warning). `swift run App purge --older-than-days N` still
+  works for one-off runs with an explicit day cutoff.
 
 ## Deployment
 
-Serve behind TLS. Set `DATABASE_URL`, `DASHBOARD_PASSWORD`, `PUBLIC_BASE_URL`
-(public HTTPS origin, baked into generated plists), and optionally `LOG_LEVEL`.
+Serve behind TLS. Set `DATABASE_URL`, `PUBLIC_BASE_URL` (public HTTPS origin,
+baked into generated plists), the `OIDC_*` + `DASHBOARD_ALLOWED_EMAILS` auth
+variables (see above), and optionally `LOG_LEVEL` and `RETENTION_MONTHS`
+(months of crash and metric reports to keep, 1 month = 30 days; default 6,
+clamped to 1–24 — scheduled purges always run).
 The Docker entrypoint applies migrations, then starts the server. For image
 builds outside this checkout, pin `DebrisModels` to a tagged git URL instead of
 the path dependency and drop the parent-directory build context.

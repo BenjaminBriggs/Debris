@@ -1,3 +1,4 @@
+import DebrisModels
 import Fluent
 import SQLKit
 import Vapor
@@ -23,6 +24,7 @@ enum StatsQueries {
         let lastSeen: Date
         let versions: Int
         let sampleID: UUID
+        let state: String
 
         enum CodingKeys: String, CodingKey {
             case signature, kind, count
@@ -30,7 +32,19 @@ enum StatsQueries {
             case lastSeen = "last_seen"
             case versions
             case sampleID = "sample_id"
+            case state
         }
+    }
+
+    /// Which triage states the group list shows. The raw values are the query
+    /// parameter values; `defaultView` (empty) hides resolved and ignored.
+    enum GroupStateFilter: String {
+        case defaultView = ""
+        case all
+        case open
+        case resolved
+        case ignored
+        case regressed
     }
 
     static func crashesPerDay(on db: Database, days: Int = 30) async throws -> [DayCount] {
@@ -82,23 +96,343 @@ enum StatsQueries {
         return try await sql.raw(query).all(decoding: LabelCount.self)
     }
 
-    static func groups(on db: Database, limit: Int = 100) async throws -> [GroupSummary] {
+    /// Report counts keyed by app, in one grouped query rather than a count
+    /// per app.
+    static func countsByApp(on db: Database) async throws -> [UUID: Int] {
+        guard let sql = db as? SQLDatabase else { return [:] }
+        struct Row: Codable {
+            let appID: UUID
+            let count: Int
+
+            enum CodingKeys: String, CodingKey {
+                case appID = "app_id"
+                case count
+            }
+        }
+        let rows = try await sql.raw(
+            """
+            SELECT app_id, count(*)::int AS count
+            FROM crash_reports GROUP BY app_id
+            """
+        ).all(decoding: Row.self)
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.appID, $0.count) })
+    }
+
+    // MARK: - Overview per-app aggregates (one grouped query per stat family)
+
+    /// Crash and OOM (memoryException) counts per (app, version) over the last
+    /// `days` days, across all apps at once. App totals fold in Swift — the
+    /// counts are additive — so the overview needs no per-app query.
+    struct AppVersionCrashCounts: Codable {
+        let appID: UUID
+        let appVersion: String
+        let crashes: Int
+        let ooms: Int
+
+        enum CodingKeys: String, CodingKey {
+            case appID = "app_id"
+            case appVersion = "app_version"
+            case crashes, ooms
+        }
+    }
+
+    static func crashOOMCounts(on db: Database, days: Int = 30) async throws -> [AppVersionCrashCounts] {
         guard let sql = db as? SQLDatabase else { return [] }
         return try await sql.raw(
             """
-            SELECT signature,
-                   min(kind) AS kind,
-                   count(*)::int AS count,
-                   min(received_on) AS first_seen,
-                   max(received_on) AS last_seen,
-                   count(DISTINCT app_version)::int AS versions,
-                   (array_agg(id ORDER BY received_on DESC))[1] AS sample_id
+            SELECT app_id, app_version,
+                   count(*) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))::int AS crashes,
+                   count(*) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))::int AS ooms
             FROM crash_reports
-            WHERE signature IS NOT NULL
-            GROUP BY signature
+            WHERE received_on > CURRENT_DATE - \(literal: days)
+            GROUP BY app_id, app_version
+            """
+        ).all(decoding: AppVersionCrashCounts.self)
+    }
+
+    /// Open + regressed group counts keyed by app. A signature with no
+    /// group_states row is open; group_states is unique on (app_id, signature),
+    /// so a plain LEFT JOIN gives each group's effective state per app.
+    static func openGroupCounts(on db: Database) async throws -> [UUID: Int] {
+        guard let sql = db as? SQLDatabase else { return [:] }
+        struct Row: Codable {
+            let appID: UUID
+            let count: Int
+
+            enum CodingKeys: String, CodingKey {
+                case appID = "app_id"
+                case count
+            }
+        }
+        let rows = try await sql.raw(
+            """
+            SELECT g.app_id, count(*)::int AS count
+            FROM (
+                SELECT DISTINCT app_id, signature
+                FROM crash_reports WHERE signature IS NOT NULL
+            ) g
+            LEFT JOIN group_states s ON s.app_id = g.app_id AND s.signature = g.signature
+            WHERE s.state IS NULL OR s.state = \(bind: GroupState.regressed.rawValue)
+            GROUP BY g.app_id
+            """
+        ).all(decoding: Row.self)
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.appID, $0.count) })
+    }
+
+    /// Each app's latest version by last-seen date across crash reports *and*
+    /// metric reports (an app can ship a release that only phones home
+    /// metrics). Dates are day-coarse, so same-day versions are the norm
+    /// during a rollout overlap; ties break on `AppVersion.compare` in Swift —
+    /// the same dotted-numeric ordering regression detection uses — because
+    /// text collation would rank 9.9 above 10.0.
+    static func latestVersions(on db: Database) async throws -> [UUID: String] {
+        guard let sql = db as? SQLDatabase else { return [:] }
+        struct Row: Codable {
+            let appID: UUID
+            let appVersion: String
+            let lastSeen: Date
+
+            enum CodingKeys: String, CodingKey {
+                case appID = "app_id"
+                case appVersion = "app_version"
+                case lastSeen = "last_seen"
+            }
+        }
+        let rows = try await sql.raw(
+            """
+            SELECT app_id, app_version, max(last_seen) AS last_seen
+            FROM (
+                SELECT app_id, app_version, max(received_on) AS last_seen
+                FROM crash_reports GROUP BY app_id, app_version
+                UNION ALL
+                SELECT app_id, app_version, max(received_on)
+                FROM metrics_reports WHERE app_version IS NOT NULL
+                GROUP BY app_id, app_version
+            ) u
+            GROUP BY app_id, app_version
+            """
+        ).all(decoding: Row.self)
+        var latest: [UUID: Row] = [:]
+        for row in rows {
+            guard let current = latest[row.appID] else {
+                latest[row.appID] = row
+                continue
+            }
+            if row.lastSeen > current.lastSeen
+                || (row.lastSeen == current.lastSeen
+                    && AppVersion.isNewer(row.appVersion, than: current.appVersion))
+            {
+                latest[row.appID] = row
+            }
+        }
+        return latest.mapValues(\.appVersion)
+    }
+
+    /// How many regressed groups have occurrences in each (app, version) —
+    /// the overview's "did the latest release bring something back" marker.
+    struct RegressedCount: Codable {
+        let appID: UUID
+        let appVersion: String
+        let count: Int
+
+        enum CodingKeys: String, CodingKey {
+            case appID = "app_id"
+            case appVersion = "app_version"
+            case count
+        }
+    }
+
+    static func regressedCounts(on db: Database) async throws -> [RegressedCount] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        return try await sql.raw(
+            """
+            SELECT cr.app_id, cr.app_version, count(DISTINCT cr.signature)::int AS count
+            FROM crash_reports cr
+            JOIN group_states gs ON gs.app_id = cr.app_id AND gs.signature = cr.signature
+            WHERE gs.state = \(bind: GroupState.regressed.rawValue)
+            GROUP BY cr.app_id, cr.app_version
+            """
+        ).all(decoding: RegressedCount.self)
+    }
+
+    struct SymbolMapSummary: Codable {
+        let appID: UUID
+        let appVersion: String
+        let buildNumber: String
+        let binaries: Int
+        let uploadedOn: Date
+
+        enum CodingKeys: String, CodingKey {
+            case appID = "app_id"
+            case appVersion = "app_version"
+            case buildNumber = "build_number"
+            case binaries
+            case uploadedOn = "uploaded_on"
+        }
+    }
+
+    /// Uploaded symbol maps grouped per app build, newest upload first.
+    static func symbolMapSummaries(on db: Database) async throws -> [SymbolMapSummary] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        return try await sql.raw(
+            """
+            SELECT app_id, app_version, build_number,
+                   count(*)::int AS binaries,
+                   max(created_on) AS uploaded_on
+            FROM symbol_maps
+            GROUP BY app_id, app_version, build_number
+            ORDER BY uploaded_on DESC, app_version, build_number
+            """
+        ).all(decoding: SymbolMapSummary.self)
+    }
+
+    static func groups(
+        on db: Database, limit: Int = 100, offset: Int = 0,
+        filter: GroupStateFilter = .defaultView
+    ) async throws -> [GroupSummary] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        // Effective state per signature across apps: regressed > ignored >
+        // resolved; no group_states rows at all = open. The WHERE fragment is
+        // a compile-time constant per enum case, never user input.
+        let stateFilter: String
+        switch filter {
+        case .defaultView: stateFilter = "(s.pri IS NULL OR s.pri = 3)"
+        case .all: stateFilter = "TRUE"
+        case .open: stateFilter = "s.pri IS NULL"
+        case .regressed: stateFilter = "s.pri = 3"
+        case .ignored: stateFilter = "s.pri = 2"
+        case .resolved: stateFilter = "s.pri = 1"
+        }
+        return try await sql.raw(
+            """
+            WITH g AS (
+                SELECT signature,
+                       min(kind) AS kind,
+                       count(*)::int AS count,
+                       min(received_on) AS first_seen,
+                       max(received_on) AS last_seen,
+                       count(DISTINCT app_version)::int AS versions,
+                       (array_agg(id ORDER BY received_on DESC))[1] AS sample_id
+                FROM crash_reports
+                WHERE signature IS NOT NULL
+                GROUP BY signature
+            ), s AS (
+                SELECT signature, max(CASE state WHEN 'regressed' THEN 3
+                                                 WHEN 'ignored'  THEN 2
+                                                 WHEN 'resolved' THEN 1 END) AS pri
+                FROM group_states GROUP BY signature
+            )
+            SELECT g.*, CASE s.pri WHEN 3 THEN 'regressed' WHEN 2 THEN 'ignored'
+                                   WHEN 1 THEN 'resolved' ELSE 'open' END AS state
+            FROM g LEFT JOIN s USING (signature)
+            WHERE \(unsafeRaw: stateFilter)
             ORDER BY count DESC
-            LIMIT \(literal: limit)
+            LIMIT \(literal: limit) OFFSET \(literal: offset)
             """
         ).all(decoding: GroupSummary.self)
+    }
+
+    struct VersionSummary: Codable {
+        let appVersion: String
+        let buildNumber: String
+        let crashes: Int
+        let hangs: Int
+        let groups: Int
+        let firstSeen: Date
+        let lastSeen: Date
+
+        enum CodingKeys: String, CodingKey {
+            case appVersion = "app_version"
+            case buildNumber = "build_number"
+            case crashes, hangs, groups
+            case firstSeen = "first_seen"
+            case lastSeen = "last_seen"
+        }
+    }
+
+    /// Per-(app_version, build_number) aggregates for one app, newest last-seen
+    /// first. `count(DISTINCT signature)` ignores NULL signatures, matching the
+    /// groups page's notion of a group. Memory exceptions (OOM terminations)
+    /// count as crashes for version health.
+    static func versionStats(
+        on db: Database, appID: UUID, limit: Int = 100, offset: Int = 0
+    ) async throws -> [VersionSummary] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        return try await sql.raw(
+            """
+            SELECT app_version, build_number,
+                   count(*) FILTER (WHERE kind IN (\(bind: DiagnosticKind.crash.rawValue), \(bind: DiagnosticKind.memoryException.rawValue)))::int AS crashes,
+                   count(*) FILTER (WHERE kind = \(bind: DiagnosticKind.hang.rawValue))::int AS hangs,
+                   count(DISTINCT signature)::int AS groups,
+                   min(received_on) AS first_seen,
+                   max(received_on) AS last_seen
+            FROM crash_reports
+            WHERE app_id = \(bind: appID)
+            GROUP BY app_version, build_number
+            ORDER BY last_seen DESC, app_version DESC, build_number DESC
+            LIMIT \(literal: limit) OFFSET \(literal: offset)
+            """
+        ).all(decoding: VersionSummary.self)
+    }
+
+    struct VersionNewGroups: Codable {
+        let appVersion: String
+        let buildNumber: String
+        let newGroups: Int
+
+        enum CodingKeys: String, CodingKey {
+            case appVersion = "app_version"
+            case buildNumber = "build_number"
+            case newGroups = "new_groups"
+        }
+    }
+
+    /// How many crash groups first appeared in each version: every signature is
+    /// attributed to the single version holding its earliest occurrence
+    /// app-wide, then counted per version. `received_on` is day-coarse (privacy
+    /// invariant), so a signature can first appear in two versions on the same
+    /// day; the `app_version ASC, build_number ASC, id ASC` ordering attributes
+    /// it to exactly one version, stably. The sum of `new_groups` across all
+    /// versions equals the app's total distinct signature count.
+    static func newGroupCounts(on db: Database, appID: UUID) async throws -> [VersionNewGroups] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        return try await sql.raw(
+            """
+            SELECT app_version, build_number, count(*)::int AS new_groups
+            FROM (
+                SELECT DISTINCT ON (signature) signature, app_version, build_number
+                FROM crash_reports
+                WHERE app_id = \(bind: appID) AND signature IS NOT NULL
+                ORDER BY signature, received_on ASC, app_version ASC, build_number ASC, id ASC
+            ) firsts
+            GROUP BY app_version, build_number
+            """
+        ).all(decoding: VersionNewGroups.self)
+    }
+
+    struct GroupStateRow: Codable {
+        let state: String
+        let resolvedInAppVersion: String?
+        let notes: String?
+
+        enum CodingKeys: String, CodingKey {
+            case state
+            case resolvedInAppVersion = "resolved_in_app_version"
+            case notes
+        }
+    }
+
+    /// The most recently updated triage row for a signature (across apps).
+    static func groupState(on db: Database, signature: String) async throws -> GroupStateRow? {
+        guard let sql = db as? SQLDatabase else { return nil }
+        return try await sql.raw(
+            """
+            SELECT state, resolved_in_app_version, notes
+            FROM group_states
+            WHERE signature = \(bind: signature)
+            ORDER BY updated_on DESC
+            LIMIT 1
+            """
+        ).first(decoding: GroupStateRow.self)
     }
 }

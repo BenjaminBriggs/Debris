@@ -3,19 +3,34 @@
 #export("body"):
 <h1>Crash groups</h1>
 
+<form method="get" action="/dashboard/groups" class="filters">
+    <label>State
+        <select name="state">
+            <option value="">Open + regressed</option>
+            <option value="all" #if(selectedState == "all"):selected#endif>All</option>
+            <option value="open" #if(selectedState == "open"):selected#endif>Open</option>
+            <option value="regressed" #if(selectedState == "regressed"):selected#endif>Regressed</option>
+            <option value="resolved" #if(selectedState == "resolved"):selected#endif>Resolved</option>
+            <option value="ignored" #if(selectedState == "ignored"):selected#endif>Ignored</option>
+        </select>
+    </label>
+    <button type="submit">Filter</button>
+</form>
+
 <section class="card">
     #if(count(groups) == 0):
     <p class="empty">No crash groups yet.</p>
     #else:
     <table>
         <thead>
-            <tr><th>Group</th><th>Kind</th><th>Count</th><th>Versions</th><th>First seen</th><th>Last seen</th></tr>
+            <tr><th>Group</th><th>Kind</th><th>State</th><th>Count</th><th>Versions</th><th>First seen</th><th>Last seen</th></tr>
         </thead>
         <tbody>
             #for(group in groups):
             <tr>
                 <td><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
                 <td><span class="badge">#(group.kind)</span></td>
+                <td><span class="badge badge-#(group.state)">#(group.state)</span></td>
                 <td>#(group.count)</td>
                 <td>#(group.versions)</td>
                 <td>#(group.firstSeen)</td>
@@ -25,6 +40,15 @@
         </tbody>
     </table>
     #endif
+    <nav class="pagination">
+        #if(hasPrevious):
+        <a href="/dashboard/groups?page=#(page - 1)#(filterQuery)">&larr; Prev</a>
+        #endif
+        <span>Page #(page)</span>
+        #if(hasNext):
+        <a href="/dashboard/groups?page=#(page + 1)#(filterQuery)">Next &rarr;</a>
+        #endif
+    </nav>
 </section>
 #endexport
 #endextend

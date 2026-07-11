@@ -1,0 +1,84 @@
+#extend("layout"):
+#export("title"):Metrics — #(appName)#endexport
+#export("body"):
+<h1>Metrics — #(appName)</h1>
+
+<form method="get" action="/dashboard/apps/#(appID)/metrics" class="filters">
+    <label>Version
+        <select name="version">
+            <option value="">All</option>
+            #for(version in versions):
+            <option value="#(version)" #if(version == selectedVersion):selected#endif>#(version)</option>
+            #endfor
+        </select>
+    </label>
+    <button type="submit">Filter</button>
+</form>
+
+<section class="tiles">
+    <div class="tile">
+        #if(crashFreeRate != ""):
+        <span class="tile-value">#(crashFreeRate)</span>
+        #else:
+        <span class="tile-value">&mdash;</span>
+        #endif
+        <span class="tile-label">Crash-free sessions (30 days, foreground)</span>
+    </div>
+    <div class="tile">
+        <span class="tile-value">#(oomCount)</span>
+        <span class="tile-label">OOM terminations (memory limit)</span>
+    </div>
+</section>
+
+<section class="card">
+    <h2>Hang time</h2>
+    #unsafeHTML(hangChart)
+</section>
+
+<section class="card">
+    <h2>Application resume time</h2>
+    #unsafeHTML(resumeChart)
+</section>
+
+<section class="card">
+    <h2>Time to first draw</h2>
+    #unsafeHTML(firstDrawChart)
+</section>
+
+<section class="card">
+    <h2>Optimized time to first draw</h2>
+    #unsafeHTML(optimizedFirstDrawChart)
+</section>
+
+<section class="card">
+    <h2>Extended launch</h2>
+    #unsafeHTML(extendedLaunchChart)
+</section>
+
+<section class="card">
+    <h2>Foreground terminations</h2>
+    #unsafeHTML(foregroundChart)
+    <table>
+        <thead><tr><th>Cause</th><th>Count</th></tr></thead>
+        <tbody>
+            #for(row in foregroundRows):
+            <tr><td>#(row.label)</td><td>#(row.count)</td></tr>
+            #endfor
+        </tbody>
+    </table>
+</section>
+
+<section class="card">
+    <h2>Background terminations</h2>
+    #unsafeHTML(backgroundChart)
+    <table>
+        <thead><tr><th>Cause</th><th>Count</th></tr></thead>
+        <tbody>
+            #for(row in backgroundRows):
+            <tr><td>#(row.label)</td><td>#(row.count)</td></tr>
+            #endfor
+        </tbody>
+    </table>
+</section>
+#endexport
+#endextend

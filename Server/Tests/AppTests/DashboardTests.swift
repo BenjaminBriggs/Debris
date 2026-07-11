@@ -4,13 +4,46 @@ import XCTVapor
 
 @testable import App
 
+/// Fake OIDC provider so the flow can be exercised without a real IdP.
+final class StubOIDCClient: OIDCClient, @unchecked Sendable {
+    let meta: OIDCMetadata
+    var idToken = ""
+    var exchangeError: Error?
+
+    init(meta: OIDCMetadata) { self.meta = meta }
+
+    func metadata(_ req: Request, issuer: String) async throws -> OIDCMetadata { meta }
+
+    func exchange(
+        _ req: Request, tokenEndpoint: String, code: String,
+        redirectURI: String, verifier: String, config: OIDCConfig
+    ) async throws -> OIDCTokenResponse {
+        if let exchangeError { throw exchangeError }
+        return OIDCTokenResponse(idToken: idToken)
+    }
+}
+
 final class DashboardTests: XCTestCase {
     var app: Application!
+    var stub: StubOIDCClient!
+
+    static let issuer = "https://idp.test"
+    static let clientID = "debris-dashboard"
 
     override func setUp() async throws {
-        setenv("DASHBOARD_PASSWORD", "test-password", 1)
+        setenv("OIDC_ISSUER", Self.issuer, 1)
+        setenv("OIDC_CLIENT_ID", Self.clientID, 1)
+        setenv("OIDC_CLIENT_SECRET", "test-secret", 1)
+        setenv("DASHBOARD_ALLOWED_EMAILS", "admin@debris.dev,@allowed.com", 1)
+        setenv("PUBLIC_BASE_URL", "http://localhost:8080", 1)
         app = try await Application.make(.testing)
         try await configure(app)
+        stub = StubOIDCClient(meta: OIDCMetadata(
+            issuer: Self.issuer,
+            authorizationEndpoint: "\(Self.issuer)/authorize",
+            tokenEndpoint: "\(Self.issuer)/token"
+        ))
+        app.oidcClient = stub
         try await app.autoRevert()
         try await app.autoMigrate()
     }
@@ -18,6 +51,7 @@ final class DashboardTests: XCTestCase {
     override func tearDown() async throws {
         try await app.asyncShutdown()
         app = nil
+        stub = nil
     }
 
     func testDashboardRedirectsToLoginWhenUnauthenticated() async throws {
@@ -27,31 +61,145 @@ final class DashboardTests: XCTestCase {
         }
     }
 
-    func testWrongPasswordRejected() async throws {
-        try await app.test(.POST, "/dashboard/login", beforeRequest: { req in
-            try req.content.encode(["password": "nope"], as: .urlEncodedForm)
-        }, afterResponse: { res async in
-            XCTAssertEqual(res.status, .unauthorized)
+    // MARK: - OIDC flow helpers
+
+    /// Builds a compact JWS (unverified) with the given claims.
+    func makeIDToken(
+        iss: String = DashboardTests.issuer, aud: String = DashboardTests.clientID,
+        exp: Date = Date().addingTimeInterval(300),
+        nonce: String, email: String = "admin@debris.dev", emailVerified: Bool? = true
+    ) -> String {
+        var claims: [String: Any] = [
+            "iss": iss, "aud": aud, "exp": exp.timeIntervalSince1970,
+            "nonce": nonce, "email": email,
+        ]
+        if let emailVerified { claims["email_verified"] = emailVerified }
+        let header = try! JSONSerialization.data(withJSONObject: ["alg": "none", "typ": "JWT"])
+        let payload = try! JSONSerialization.data(withJSONObject: claims)
+        return "\(base64URL(header)).\(base64URL(payload)).sig"
+    }
+
+    func base64URL(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    /// Drives GET /dashboard/login, returning its session cookie plus the state
+    /// and nonce the server put in the authorization redirect.
+    func startLogin() async throws -> (cookie: String, state: String, nonce: String) {
+        var cookie = ""
+        var location = ""
+        try await app.test(.GET, "/dashboard/login", afterResponse: { res async in
+            XCTAssertEqual(res.status, .seeOther)
+            cookie = res.headers.first(name: .setCookie)?.components(separatedBy: ";")[0] ?? ""
+            location = res.headers.first(name: .location) ?? ""
+        })
+        let items = URLComponents(string: location)?.queryItems ?? []
+        let state = try XCTUnwrap(items.first { $0.name == "state" }?.value)
+        let nonce = try XCTUnwrap(items.first { $0.name == "nonce" }?.value)
+        return (cookie, state, nonce)
+    }
+
+    /// Completes a full successful sign-in, returning the authenticated cookie.
+    func login(email: String = "admin@debris.dev") async throws -> String {
+        let (cookie, state, nonce) = try await startLogin()
+        stub.idToken = makeIDToken(nonce: nonce, email: email)
+        var authCookie = cookie
+        try await app.test(
+            .GET, "/dashboard/auth/callback?code=abc&state=\(state)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: cookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .seeOther)
+                XCTAssertEqual(res.headers.first(name: .location), "/dashboard")
+                if let set = res.headers.first(name: .setCookie) {
+                    authCookie = set.components(separatedBy: ";")[0]
+                }
+            }
+        )
+        return authCookie
+    }
+
+    // MARK: - Tests
+
+    func testLoginRedirectsToProvider() async throws {
+        try await app.test(.GET, "/dashboard/login", afterResponse: { res async in
+            XCTAssertEqual(res.status, .seeOther)
+            let location = res.headers.first(name: .location) ?? ""
+            XCTAssertTrue(location.hasPrefix("\(Self.issuer)/authorize?"))
+            let items = URLComponents(string: location)?.queryItems ?? []
+            func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+            XCTAssertEqual(value("response_type"), "code")
+            XCTAssertEqual(value("client_id"), Self.clientID)
+            XCTAssertEqual(value("scope"), "openid email")
+            XCTAssertEqual(value("code_challenge_method"), "S256")
+            XCTAssertEqual(value("redirect_uri"), "http://localhost:8080/dashboard/auth/callback")
+            XCTAssertNotNil(value("state"))
+            XCTAssertNotNil(value("nonce"))
+            XCTAssertNotNil(value("code_challenge"))
         })
     }
 
-    func testLoginThenOverview() async throws {
-        var cookie: String?
-        try await app.test(.POST, "/dashboard/login", beforeRequest: { req in
-            try req.content.encode(["password": "test-password"], as: .urlEncodedForm)
+    func testMissingConfigReturns503() async throws {
+        unsetenv("OIDC_CLIENT_SECRET")
+        defer { setenv("OIDC_CLIENT_SECRET", "test-secret", 1) }
+        try await app.test(.GET, "/dashboard/login", afterResponse: { res async in
+            XCTAssertEqual(res.status, .serviceUnavailable)
+        })
+    }
+
+    func testCallbackMissingStateRejected() async throws {
+        try await app.test(.GET, "/dashboard/auth/callback?code=abc", afterResponse: { res async in
+            XCTAssertEqual(res.status, .badRequest)
+        })
+    }
+
+    func testCallbackBadStateRejected() async throws {
+        let (cookie, _, nonce) = try await startLogin()
+        stub.idToken = makeIDToken(nonce: nonce)
+        try await app.test(
+            .GET, "/dashboard/auth/callback?code=abc&state=forged",
+            beforeRequest: { req in req.headers.replaceOrAdd(name: .cookie, value: cookie) },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .forbidden)
+            }
+        )
+    }
+
+    func testDisallowedEmailRejectedNoSession() async throws {
+        let (cookie, state, nonce) = try await startLogin()
+        stub.idToken = makeIDToken(nonce: nonce, email: "intruder@example.com")
+        var callbackCookie: String?
+        try await app.test(
+            .GET, "/dashboard/auth/callback?code=abc&state=\(state)",
+            beforeRequest: { req in req.headers.replaceOrAdd(name: .cookie, value: cookie) },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .forbidden)
+                callbackCookie = res.headers.first(name: .setCookie)?.components(separatedBy: ";")[0]
+            }
+        )
+        // No authenticated session was created: the dashboard still redirects.
+        let checkCookie = callbackCookie ?? cookie
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: checkCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .seeOther)
-            cookie = res.headers.first(name: .setCookie)
+            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/login")
         })
+    }
 
-        let sessionCookie = try XCTUnwrap(cookie).components(separatedBy: ";")[0]
+    func testAllowedEmailLogsIn() async throws {
+        let sessionCookie = try await login(email: "someone@allowed.com")
         try await app.test(.GET, "/dashboard", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let body = res.body.string
             XCTAssertTrue(body.contains("Overview"))
-            // CSP guarantees the no-external-requests property.
+            XCTAssertTrue(body.contains("someone@allowed.com"))
             XCTAssertEqual(
                 res.headers.first(name: .contentSecurityPolicy),
                 "default-src 'self'; img-src 'self' data:; style-src 'self'"
@@ -59,17 +207,158 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testSessionPersistsInPostgres() async throws {
+        let sessionCookie = try await login()
+        // The authenticated session is a row in Postgres, not process memory.
+        let count = try await SessionRecord.query(on: app.db).count()
+        XCTAssertGreaterThanOrEqual(count, 1)
+        XCTAssertFalse(sessionCookie.isEmpty)
+    }
+
+    func testSessionSurvivesAppRestart() async throws {
+        // Simulates a deploy: sign in on one process, present the same cookie
+        // to a freshly configured process sharing the database.
+        let sessionCookie = try await login()
+
+        let restarted = try await Application.make(.testing)
+        try await configure(restarted)
+        do {
+            try await restarted.test(.GET, "/dashboard", beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            }, afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains("admin@debris.dev"))
+            })
+        } catch {
+            try await restarted.asyncShutdown()
+            throw error
+        }
+        try await restarted.asyncShutdown()
+    }
+
+    func testLogoutRequiresCSRFToken() async throws {
+        let sessionCookie = try await login()
+        // No CSRF token in the body → refused, session intact.
+        try await app.test(.POST, "/dashboard/logout", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .forbidden)
+        })
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+        })
+    }
+
+    func testLogoutWithCSRFTokenSucceeds() async throws {
+        let sessionCookie = try await login()
+        var token = ""
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            token = self.hiddenInputValue("csrfToken", in: res.body.string)
+        })
+        XCTAssertFalse(token.isEmpty)
+        try await app.test(.POST, "/dashboard/logout", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            try req.content.encode(["csrfToken": token], as: .urlEncodedForm)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .seeOther)
+            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/login")
+        })
+        // Session destroyed: the dashboard now redirects to login.
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .seeOther)
+            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/login")
+        })
+    }
+
+    func testHugePageParameterDoesNotTrap() async throws {
+        // page=Int.max used to overflow the offset arithmetic
+        // ((page - 1) * pageSize / page * pageSize + 1) and crash the process.
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+        let signature = try XCTUnwrap(stored.signature)
+        let sessionCookie = try await login()
+
+        let maxInt = String(Int.max)
+        for path in [
+            "/dashboard/crashes?page=\(maxInt)",
+            "/dashboard/groups?page=\(maxInt)",
+            "/dashboard/groups/\(signature)?page=\(maxInt)",
+            "/dashboard/apps/\(registered.id!.uuidString)/versions?page=\(maxInt)",
+        ] {
+            try await app.test(.GET, path, beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            }, afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok, "GET \(path)")
+            })
+        }
+    }
+
+    func testExpiredAuthenticatedSessionRejected() async throws {
+        let sessionCookie = try await login()
+        // Backdate the server-side expiry: the cookie is still presented but
+        // the session's hard lifetime has passed.
+        for record in try await SessionRecord.query(on: app.db).all() {
+            record.data[DashboardAuthMiddleware.expiresKey] = "0"
+            try await record.save(on: app.db)
+        }
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .seeOther)
+            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/login")
+        })
+    }
+
+    func testSessionPurgeDeletesExpiredAndKeepsLiveSessions() async throws {
+        // Anonymous login-page hits each mint a session row.
+        for _ in 0..<3 { _ = try await startLogin() }
+        let authCookie = try await login()
+        // A legacy row without any expiry counts as expired.
+        try await SessionRecord(key: .init(string: "legacy"), data: .init()).create(on: app.db)
+
+        // Nothing has expired yet except the legacy row.
+        let early = try await Retention.purgeExpiredSessions(on: app.db)
+        XCTAssertEqual(early, 1)
+
+        // Backdate every pre-login session; the authenticated one stays live.
+        for record in try await SessionRecord.query(on: app.db).all()
+        where record.data[DashboardAuthMiddleware.sessionKey] != "true" {
+            record.data[DashboardAuthMiddleware.expiresKey] = "0"
+            try await record.save(on: app.db)
+        }
+        let purged = try await Retention.purgeExpiredSessions(on: app.db)
+        XCTAssertGreaterThanOrEqual(purged, 3)
+
+        let remaining = try await SessionRecord.query(on: app.db).all()
+        XCTAssertEqual(remaining.count, 1)
+        XCTAssertEqual(remaining[0].data[DashboardAuthMiddleware.sessionKey], "true")
+
+        // The live authenticated session still works after the purge.
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: authCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+        })
+    }
+
+    func hiddenInputValue(_ name: String, in html: String) -> String {
+        guard let start = html.range(of: "name=\"\(name)\" value=\"") else { return "" }
+        let rest = html[start.upperBound...]
+        guard let end = rest.firstIndex(of: "\"") else { return "" }
+        return String(rest[..<end])
+    }
+
     func testConfigPlistDownload() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)
-
-        var cookie: String?
-        try await app.test(.POST, "/dashboard/login", beforeRequest: { req in
-            try req.content.encode(["password": "test-password"], as: .urlEncodedForm)
-        }, afterResponse: { res async in
-            cookie = res.headers.first(name: .setCookie)
-        })
-        let sessionCookie = try XCTUnwrap(cookie).components(separatedBy: ";")[0]
+        let sessionCookie = try await login()
 
         try await app.test(
             .GET, "/dashboard/apps/\(registered.id!.uuidString)/config.plist",
@@ -82,6 +371,842 @@ final class DashboardTests: XCTestCase {
                 XCTAssertTrue(body.contains("<key>endpoint_url</key>"))
                 XCTAssertTrue(body.contains(registered.apiKey))
                 XCTAssertTrue(body.contains("/api/v1/reports"))
+            }
+        )
+    }
+
+    // MARK: - App registration (roadmap #10)
+
+    /// GETs the apps page and returns the CSRF token embedded in its forms.
+    func appsPageCSRFToken(cookie: String) async throws -> String {
+        var token = ""
+        try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            token = self.hiddenInputValue("csrfToken", in: res.body.string)
+        })
+        XCTAssertFalse(token.isEmpty)
+        return token
+    }
+
+    func testCreateAppViaDashboard() async throws {
+        let sessionCookie = try await login()
+        let token = try await appsPageCSRFToken(cookie: sessionCookie)
+
+        // Inputs are trimmed; the row is created with a fresh dbr_ key.
+        try await app.test(.POST, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            try req.content.encode(
+                ["csrfToken": token, "name": " Demo ", "bundleID": " com.example.demo "],
+                as: .urlEncodedForm
+            )
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .seeOther)
+            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/apps")
+        })
+
+        let created = try await XCTUnwrapAsync(
+            await AppModel.query(on: app.db).filter(\.$bundleID == "com.example.demo").first()
+        )
+        XCTAssertEqual(created.name, "Demo")
+        XCTAssertTrue(created.apiKey.hasPrefix("dbr_"))
+
+        // The apps page lists the new row with its plist download link.
+        try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("com.example.demo"))
+            XCTAssertTrue(html.contains("/dashboard/apps/\(created.id!.uuidString)/config.plist"))
+        })
+
+        // The plist downloads with the newly generated key.
+        try await app.test(
+            .GET, "/dashboard/apps/\(created.id!.uuidString)/config.plist",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains(created.apiKey))
+            }
+        )
+    }
+
+    func testCreateAppDuplicateBundleIDRejected() async throws {
+        let existing = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await existing.create(on: app.db)
+        let sessionCookie = try await login()
+        let token = try await appsPageCSRFToken(cookie: sessionCookie)
+
+        try await app.test(.POST, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            try req.content.encode(
+                ["csrfToken": token, "name": "Other", "bundleID": "com.example.demo"],
+                as: .urlEncodedForm
+            )
+        }, afterResponse: { res async in
+            // Friendly re-render: the error plus the submitted values preserved.
+            XCTAssertEqual(res.status, .badRequest)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("already registered"))
+            XCTAssertTrue(html.contains("value=\"Other\""))
+            XCTAssertTrue(html.contains("value=\"com.example.demo\""))
+        })
+
+        let count = try await AppModel.query(on: app.db).count()
+        XCTAssertEqual(count, 1)
+    }
+
+    func testCreateAppEmptyFieldsRejected() async throws {
+        let sessionCookie = try await login()
+        let token = try await appsPageCSRFToken(cookie: sessionCookie)
+
+        for form in [
+            ["csrfToken": token, "name": "   ", "bundleID": "com.example.demo"],
+            ["csrfToken": token, "name": "Demo", "bundleID": ""],
+        ] {
+            try await app.test(.POST, "/dashboard/apps", beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+                try req.content.encode(form, as: .urlEncodedForm)
+            }, afterResponse: { res async in
+                XCTAssertEqual(res.status, .badRequest)
+                XCTAssertTrue(res.body.string.contains("must not be empty"))
+            })
+        }
+        let count = try await AppModel.query(on: app.db).count()
+        XCTAssertEqual(count, 0)
+    }
+
+    func testCreateAppMissingCSRFRejected() async throws {
+        let sessionCookie = try await login()
+
+        try await app.test(.POST, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            try req.content.encode(
+                ["name": "Demo", "bundleID": "com.example.demo"], as: .urlEncodedForm
+            )
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .forbidden)
+        })
+        let count = try await AppModel.query(on: app.db).count()
+        XCTAssertEqual(count, 0)
+    }
+
+    func testRotateKeyMissingCSRFRejected() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let oldKey = registered.apiKey
+        let sessionCookie = try await login()
+
+        try await app.test(
+            .POST, "/dashboard/apps/\(registered.id!.uuidString)/rotate-key",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .forbidden)
+            }
+        )
+        let reloaded = try await XCTUnwrapAsync(await AppModel.find(registered.id, on: app.db))
+        XCTAssertEqual(reloaded.apiKey, oldKey)
+    }
+
+    func testRotateKeyInvalidatesOldKeyAndServesNewPlist() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let oldKey = registered.apiKey
+
+        // The old key ingests fine before rotation.
+        try await seedFixtureCrash(apiKey: oldKey)
+
+        let sessionCookie = try await login()
+        let token = try await appsPageCSRFToken(cookie: sessionCookie)
+        try await app.test(
+            .POST, "/dashboard/apps/\(registered.id!.uuidString)/rotate-key",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+                try req.content.encode(["csrfToken": token], as: .urlEncodedForm)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .seeOther)
+                XCTAssertEqual(res.headers.first(name: .location), "/dashboard/apps")
+            }
+        )
+
+        let reloaded = try await XCTUnwrapAsync(await AppModel.find(registered.id, on: app.db))
+        let newKey = reloaded.apiKey
+        XCTAssertNotEqual(newKey, oldKey)
+        XCTAssertTrue(newKey.hasPrefix("dbr_"))
+
+        // The old key no longer authenticates against ingest.
+        let body = try CrashReportCoding.encoder().encode(TestFixtures.submission())
+        try await app.test(.POST, "/api/v1/reports", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: "X-API-Key", value: oldKey)
+            req.headers.contentType = .json
+            req.body = ByteBuffer(data: body)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .unauthorized)
+        })
+
+        // The plist download serves the new key, never the old one.
+        try await app.test(
+            .GET, "/dashboard/apps/\(registered.id!.uuidString)/config.plist",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains(newKey))
+                XCTAssertFalse(res.body.string.contains(oldKey))
+            }
+        )
+
+        // And the new key ingests.
+        try await seedFixtureCrash(apiKey: newKey)
+    }
+
+    /// XCTUnwrap over an async optional expression.
+    func XCTUnwrapAsync<T>(
+        _ expression: @autoclosure () async throws -> T?,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws -> T {
+        let value = try await expression()
+        return try XCTUnwrap(value, file: file, line: line)
+    }
+
+    // MARK: - Symbolication
+
+    /// Ingests the fixture crash (binary UUIDs 8EA6…, 1B4D…, C3A1…, D6E7…,
+    /// AA11… at offsets 123/456/789/1024/2048) and returns the stored model.
+    /// A transform hook lets a test reshape the submission before posting.
+    @discardableResult
+    func seedFixtureCrash(
+        apiKey: String,
+        transform: (inout CrashReportSubmission) -> Void = { _ in }
+    ) async throws -> CrashReportModel {
+        var submission = try TestFixtures.submission()
+        submission.reports[0].reportID = UUID()
+        transform(&submission)
+        let reportID = submission.reports[0].reportID
+        let body = try CrashReportCoding.encoder().encode(submission)
+        try await app.test(.POST, "/api/v1/reports", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: "X-API-Key", value: apiKey)
+            req.headers.contentType = .json
+            req.body = ByteBuffer(data: body)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .accepted)
+        })
+        return try await CrashReportModel.query(on: app.db)
+            .filter(\.$clientReportID == reportID)
+            .first()!
+    }
+
+    func uploadSymbolMaps(_ json: String, apiKey: String) async throws {
+        try await app.test(.POST, "/api/v1/symbols", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: "X-API-Key", value: apiKey)
+            req.headers.contentType = .json
+            req.body = ByteBuffer(string: json)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+        })
+    }
+
+    func testCrashDetailSymbolicatesFramesWithUploadedMaps() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+
+        // 8EA6… covers offset 123 (nearest preceding start is 100 → "crashy");
+        // 1B4D…'s first symbol starts past offset 456 → plain fallback;
+        // C3A1…/D6E7…/AA11… have no map at all → plain fallback.
+        try await uploadSymbolMaps(
+            """
+            {"schemaVersion": 1, "appVersion": "1.2.0", "buildNumber": "42", "symbolMaps": [
+                {"binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A", "binaryName": "DemoApp",
+                 "symbols": [[0, "_start"], [100, "crashy()"], [200, "later()"]]},
+                {"binaryUUID": "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77", "binaryName": "DemoApp",
+                 "symbols": [[1000, "tooLate()"]]}
+            ]}
+            """,
+            apiKey: registered.apiKey
+        )
+
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                // Nearest-preceding hit: symbol rendered next to the raw frame.
+                XCTAssertTrue(html.contains("<code>DemoApp + 0x7b</code>"))
+                XCTAssertTrue(html.contains("<span class=\"symbol\">crashy()</span>"))
+                // Offset before the map's first symbol: no symbol span.
+                XCTAssertFalse(html.contains("tooLate()"))
+                XCTAssertTrue(html.contains("<code>DemoApp + 0x1c8</code>"))
+                // Unknown UUIDs keep today's exact fallback rendering.
+                XCTAssertTrue(html.contains("<code>UIKitCore + 0x315</code>"))
+                // Exactly one frame resolved.
+                XCTAssertEqual(
+                    html.components(separatedBy: "<span class=\"symbol\">").count - 1, 1
+                )
+            }
+        )
+    }
+
+    func testCrashDetailRendersV2EnvironmentFields() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        // Fixture: terminationCategory badAccess, platform iOS, TestFlight
+        // true, low power false, exceptionCode above Int64.max.
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("badAccess"))
+                XCTAssertTrue(html.contains("iOS 27.0"))
+                XCTAssertTrue(html.contains("TestFlight"))
+                // lowPowerModeEnabled is false → no row.
+                XCTAssertFalse(html.contains("Low Power Mode"))
+                // The full-width exception code renders unmangled in the raw
+                // diagnostic JSON (stored via bitPattern, jsonb keeps the true value).
+                XCTAssertTrue(html.contains("13835058055282163713"))
+            }
+        )
+    }
+
+    func testCrashDetailRendersLowPowerModeRowWhenEnabled() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].lowPowerModeEnabled = true
+            submission.reports[0].isTestFlightApp = false
+        }
+
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("Low Power Mode"))
+                XCTAssertFalse(html.contains("TestFlight"))
+            }
+        )
+    }
+
+    func testMemoryExceptionKindFilterAndSummary() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        try await seedFixtureCrash(apiKey: registered.apiKey)
+        let oom = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            let tree = submission.reports[0].diagnostics[0].callStackTree
+            submission.reports[0].diagnostics = [Diagnostic(kind: .memoryException, callStackTree: tree)]
+        }
+        XCTAssertEqual(oom.kind, DiagnosticKind.memoryException.rawValue)
+
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/crashes?kind=memoryException",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                // memoryException appears in the kind <select> (allCases-driven)
+                // and the filtered list shows only the OOM with its summary.
+                XCTAssertTrue(html.contains("<option value=\"memoryException\""))
+                XCTAssertTrue(html.contains("Memory exception (OOM) in DemoApp"))
+                XCTAssertFalse(html.contains("Signal SIGSEGV"))
+            }
+        )
+        try await app.test(
+            .GET, "/dashboard/crashes?kind=crash",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("Signal SIGSEGV"))
+                XCTAssertFalse(html.contains("Memory exception (OOM)"))
+            }
+        )
+    }
+
+    func testAppsPageListsSymbolMaps() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let sessionCookie = try await login()
+
+        // Empty state first: mentions the CLI.
+        try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("debris-symbols"))
+            XCTAssertTrue(res.body.string.contains("No symbol maps uploaded"))
+        })
+
+        try await uploadSymbolMaps(
+            """
+            {"schemaVersion": 1, "appVersion": "1.2.0", "buildNumber": "42", "symbolMaps": [
+                {"binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A", "binaryName": "DemoApp",
+                 "symbols": [[0, "_start"]]},
+                {"binaryUUID": "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77", "binaryName": "DemoKit",
+                 "symbols": [[0, "_kit"]]}
+            ]}
+            """,
+            apiKey: registered.apiKey
+        )
+
+        let today = Date().formatted(
+            Date.ISO8601FormatStyle(dateSeparator: .dash).year().month().day()
+        )
+        try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            // Version (build), binary count, and day-coarse upload date.
+            XCTAssertTrue(html.contains("1.2.0 (42)"))
+            XCTAssertTrue(html.contains("<td>2</td>"))
+            XCTAssertTrue(html.contains(today))
+            XCTAssertFalse(html.contains("No symbol maps uploaded"))
+        })
+    }
+
+    // MARK: - Metrics page (roadmap #2)
+
+    /// Ingests a metrics report through the API so the page renders from the
+    /// same path production data takes.
+    func seedMetrics(apiKey: String, report: MetricsReport? = nil) async throws {
+        let submission = TestFixtures.metricsSubmission(reports: [report ?? TestFixtures.metricsReport()])
+        let body = try CrashReportCoding.encoder().encode(submission)
+        try await app.test(.POST, "/api/v1/metrics", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: "X-API-Key", value: apiKey)
+            req.headers.contentType = .json
+            req.body = ByteBuffer(data: body)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .accepted)
+        })
+    }
+
+    func testMetricsPageRequiresAuthentication() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        try await app.test(.GET, "/dashboard/apps/\(registered.id!.uuidString)/metrics") { res async in
+            XCTAssertEqual(res.status, .seeOther)
+            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/login")
+        }
+    }
+
+    func testMetricsPageRendersHistogramsTerminationsAndCrashFreeRate() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        try await seedMetrics(apiKey: registered.apiKey)
+
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/apps/\(registered.id!.uuidString)/metrics",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                // Server-rendered SVG histograms, zero JS.
+                XCTAssertTrue(html.contains("<svg"))
+                XCTAssertFalse(html.contains("<script"))
+                XCTAssertTrue(html.contains("Hang time"))
+                XCTAssertTrue(html.contains("0.25–0.5 s"))
+                // Fixture: fg normal 96, abnormal 4 → 96%.
+                XCTAssertTrue(html.contains("96.00%"))
+                XCTAssertTrue(html.contains("Crash-free sessions"))
+                // OOM callout: fg 2 + bg 3.
+                XCTAssertTrue(html.contains("OOM terminations"))
+                XCTAssertTrue(html.contains("Foreground terminations"))
+                XCTAssertTrue(html.contains("Background terminations"))
+                XCTAssertTrue(html.contains("memory limit (OOM)"))
+            }
+        )
+    }
+
+    func testMetricsPageVersionFilter() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        try await seedMetrics(
+            apiKey: registered.apiKey,
+            report: TestFixtures.metricsReport(
+                appVersion: "1.0.0",
+                metrics: TestFixtures.metricsPayload(fgNormal: 50, fgMemoryLimit: 0, fgAbnormal: 50)
+            )
+        )
+        try await seedMetrics(
+            apiKey: registered.apiKey,
+            report: TestFixtures.metricsReport(
+                appVersion: "2.0.0",
+                metrics: TestFixtures.metricsPayload(fgNormal: 99, fgMemoryLimit: 0, fgAbnormal: 1)
+            )
+        )
+
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/apps/\(registered.id!.uuidString)/metrics?version=2.0.0",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("99.00%"))
+                // Both versions appear in the filter select.
+                XCTAssertTrue(html.contains("value=\"1.0.0\""))
+                XCTAssertTrue(html.contains("value=\"2.0.0\""))
+            }
+        )
+    }
+
+    func testMetricsPageEmptyStateRendersWithoutData() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/apps/\(registered.id!.uuidString)/metrics",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("No data yet"))
+                // No denominator → the rate renders as a dash, not 0%.
+                XCTAssertFalse(html.contains("0.00%"))
+            }
+        )
+    }
+
+    func testAppsPageLinksToMetrics() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains(
+                "/dashboard/apps/\(registered.id!.uuidString)/metrics"
+            ))
+        })
+    }
+
+    func testConfigPlistIncludesMetricsCollect() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/apps/\(registered.id!.uuidString)/config.plist",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains("<string>metrics</string>"))
+            }
+        )
+    }
+
+    // MARK: - Overview (per-app health, channel split, latest release)
+
+    /// The first `<tr>…</tr>` whose contents contain `marker`, so assertions
+    /// scope to one row instead of the whole page.
+    func tableRow(containing marker: String, in html: String) -> String {
+        guard
+            let row = html.components(separatedBy: "<tr>")
+                .first(where: { $0.contains(marker) })
+        else { return "" }
+        return row.components(separatedBy: "</tr>")[0]
+    }
+
+    func testOverviewPerAppRowsSplitChannelsAndRates() async throws {
+        let alpha = AppModel(name: "Alpha", bundleID: "com.example.alpha")
+        try await alpha.create(on: app.db)
+        let bravo = AppModel(name: "Bravo", bundleID: "com.example.bravo")
+        try await bravo.create(on: app.db)
+
+        // Alpha production sessions: 96 normal / 4 abnormal → 96.00%.
+        try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
+            appBundleID: "com.example.alpha",
+            metrics: TestFixtures.metricsPayload(fgNormal: 96, fgMemoryLimit: 2, fgAbnormal: 4)
+        ))
+        // Alpha TestFlight sessions: 50/50 → 50.00%. Blended, the channels
+        // would read 73.00% — asserted absent below.
+        try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
+            appBundleID: "com.example.alpha", isTestFlight: true,
+            metrics: TestFixtures.metricsPayload(fgNormal: 50, fgMemoryLimit: 0, fgAbnormal: 50)
+        ))
+        // One crash and one OOM for Alpha (the 30-day count columns).
+        try await seedFixtureCrash(apiKey: alpha.apiKey) { submission in
+            submission.reports[0].appBundleID = "com.example.alpha"
+        }
+        try await seedFixtureCrash(apiKey: alpha.apiKey) { submission in
+            submission.reports[0].appBundleID = "com.example.alpha"
+            let tree = submission.reports[0].diagnostics[0].callStackTree
+            submission.reports[0].diagnostics = [
+                Diagnostic(kind: .memoryException, callStackTree: tree)
+            ]
+        }
+
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            let alphaRow = self.tableRow(containing: "Alpha</a>", in: html)
+            XCTAssertTrue(alphaRow.contains("96.00%"))
+            XCTAssertTrue(alphaRow.contains("50.00%"))
+            // Beta and production never blend into one figure.
+            XCTAssertFalse(html.contains("73.00%"))
+            // Session counts per channel: 100 in each.
+            XCTAssertTrue(alphaRow.contains("<td>100</td>"))
+            // One crash, one OOM.
+            XCTAssertTrue(alphaRow.contains("<td>1</td>"))
+            // Bravo has no data at all: em dashes, no rate, zero counts.
+            let bravoRow = self.tableRow(containing: "Bravo</a>", in: html)
+            XCTAssertTrue(bravoRow.contains("&mdash;"))
+            XCTAssertFalse(bravoRow.contains("%"))
+            XCTAssertTrue(bravoRow.contains("<td>0</td>"))
+            // Latest release: Alpha's 1.2.0 with the same per-channel rates;
+            // Bravo (no versions) has no release row.
+            let releaseRow = self.tableRow(containing: "\">1.2.0</a>", in: html)
+            XCTAssertTrue(releaseRow.contains("Alpha"))
+            XCTAssertTrue(releaseRow.contains("96.00%"))
+            XCTAssertTrue(releaseRow.contains("50.00%"))
+            XCTAssertTrue(releaseRow.contains(
+                "/dashboard/apps/\(alpha.id!.uuidString)/versions"
+            ))
+        })
+    }
+
+    func testOverviewLatestReleaseAttributionAndRegressedMarker() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+
+        // Two versions on the same (day-coarse) date: 2.0.0 wins the stable
+        // latest-version tie-break. Each version has its own metrics rate.
+        try await seedFixtureCrash(apiKey: registered.apiKey)
+        let latest = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].appVersion = "2.0.0"
+        }
+        try await seedMetrics(apiKey: registered.apiKey, report: TestFixtures.metricsReport(
+            appVersion: "1.2.0",
+            metrics: TestFixtures.metricsPayload(fgNormal: 96, fgMemoryLimit: 0, fgAbnormal: 4)
+        ))
+        try await seedMetrics(apiKey: registered.apiKey, report: TestFixtures.metricsReport(
+            appVersion: "2.0.0",
+            metrics: TestFixtures.metricsPayload(fgNormal: 99, fgMemoryLimit: 0, fgAbnormal: 1)
+        ))
+
+        // Mark the group regressed, as the ingest regression flip would.
+        let signature = try XCTUnwrap(latest.signature)
+        let state = GroupStateModel()
+        state.$app.id = registered.id!
+        state.signature = signature
+        state.state = GroupState.regressed.rawValue
+        state.updatedOn = Date()
+        try await state.create(on: app.db)
+
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            let releaseRow = self.tableRow(containing: "\">2.0.0</a>", in: html)
+            XCTAssertFalse(releaseRow.isEmpty)
+            // The latest release carries its own rate, not the older
+            // version's and not the blended app-wide one.
+            XCTAssertTrue(releaseRow.contains("99.00%"))
+            XCTAssertFalse(releaseRow.contains("96.00%"))
+            XCTAssertTrue(releaseRow.contains("regressed (1)"))
+            // Only the latest version appears in the release table.
+            XCTAssertTrue(self.tableRow(containing: "\">1.2.0</a>", in: html).isEmpty)
+        })
+    }
+
+    func testOverviewLatestVersionSameDayTieBreaksNumerically() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+
+        // 9.9 and 10.0 both report today — received_on is day-coarse, so a
+        // rollout overlap always ties on last-seen. Text collation ranks
+        // '9.9' above '10.0'; the tie-break must use dotted-numeric ordering
+        // (AppVersion.compare), matching regression detection.
+        _ = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].appVersion = "10.0"
+        }
+        _ = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].appVersion = "9.9"
+        }
+
+        let latest = try await StatsQueries.latestVersions(on: app.db)
+        XCTAssertEqual(latest[registered.id!], "10.0")
+
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertFalse(self.tableRow(containing: "\">10.0</a>", in: html).isEmpty)
+            XCTAssertTrue(self.tableRow(containing: "\">9.9</a>", in: html).isEmpty)
+        })
+    }
+
+    func testOverviewLatestVersionRecencyStillBeatsVersionNumber() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+
+        // The numeric tie-break only applies on equal last-seen dates: a
+        // numerically larger version seen only yesterday must not outrank
+        // the version seen today.
+        let submission = try TestFixtures.submission()
+        let report = submission.reports[0]
+        let stale = CrashReportModel(
+            report: report, diagnostic: report.diagnostics[0], index: 0, appID: registered.id!
+        )
+        stale.appVersion = "99.0"
+        // Exactly one day-coarse date before what ingest stamps: the model
+        // init uses startOfDay(for: Date()), so subtract a day from that same
+        // anchor rather than from now (a raw now-minus-24h can land on the
+        // same DATE once the timestamp is cast in the server's timezone).
+        let calendar = Calendar(identifier: .gregorian)
+        stale.receivedOn = calendar.date(
+            byAdding: .day, value: -1, to: calendar.startOfDay(for: Date())
+        )!
+        try await stale.create(on: app.db)
+        _ = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].appVersion = "2.0"
+        }
+
+        let latest = try await StatsQueries.latestVersions(on: app.db)
+        XCTAssertEqual(latest[registered.id!], "2.0")
+    }
+
+    func testOverviewEmptyStatesWithoutAppsOrMetrics() async throws {
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("No apps registered yet"))
+            XCTAssertTrue(html.contains("No versions seen yet"))
+            XCTAssertTrue(html.contains("No crash groups yet."))
+            // A missing rate is a dash, never 0% or 100%.
+            XCTAssertFalse(html.contains("0.00%"))
+            XCTAssertFalse(html.contains("100.00%"))
+        })
+    }
+
+    func testCrashesListChannelFilter() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        // The fixture crash is TestFlight (version 1.2.0); add an explicit
+        // production crash and one with no channel flag at all (NULL).
+        try await seedFixtureCrash(apiKey: registered.apiKey)
+        try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].isTestFlightApp = false
+            submission.reports[0].appVersion = "9.9.9"
+        }
+        try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].isTestFlightApp = nil
+            submission.reports[0].appVersion = "8.8.8"
+        }
+
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/crashes?channel=testflight",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("<td>1.2.0</td>"))
+                XCTAssertFalse(html.contains("<td>9.9.9</td>"))
+                XCTAssertFalse(html.contains("<td>8.8.8</td>"))
+                // The select round-trips the choice.
+                XCTAssertTrue(html.contains("value=\"testflight\" selected"))
+            }
+        )
+        // Production includes reports without a channel flag (unknown).
+        try await app.test(
+            .GET, "/dashboard/crashes?channel=production",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertFalse(html.contains("<td>1.2.0</td>"))
+                XCTAssertTrue(html.contains("<td>9.9.9</td>"))
+                XCTAssertTrue(html.contains("<td>8.8.8</td>"))
+            }
+        )
+        // No channel parameter: everything.
+        try await app.test(.GET, "/dashboard/crashes", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("<td>1.2.0</td>"))
+            XCTAssertTrue(html.contains("<td>9.9.9</td>"))
+            XCTAssertTrue(html.contains("<td>8.8.8</td>"))
+        })
+    }
+
+    func testCrashDetailRendersAndEscapesBreadcrumbs() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+
+        // Ingest a crash whose breadcrumb message contains HTML that must be escaped.
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].diagnostics[0].breadcrumbs = [
+                Breadcrumb(sessionOffsetSeconds: 2.0, message: "opened <script>alert(1)</script>")
+            ]
+        }
+        let sessionCookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("Breadcrumbs"))
+                XCTAssertTrue(html.contains("+2.0s"))
+                // Leaf escapes the client-submitted message.
+                XCTAssertTrue(html.contains("opened &lt;script&gt;alert(1)&lt;/script&gt;"))
+                XCTAssertFalse(html.contains("<script>alert(1)</script>"))
             }
         )
     }
@@ -116,17 +1241,134 @@ final class SVGChartTests: XCTestCase {
 
 final class CallStackFormatterTests: XCTestCase {
     func testFormatsFixtureThreads() throws {
-        let url = Bundle.module.url(
-            forResource: "Fixtures/simulated-crash-diagnostic", withExtension: "json"
-        )!
-        let payload = try JSONValue(data: Data(contentsOf: url))
-        let threads = CallStackFormatter.threads(from: payload["callStackTree"]!)
+        let tree = try TestFixtures.callStackTree()
+        let threads = CallStackFormatter.threads(from: tree)
 
         XCTAssertEqual(threads.count, 2)
         XCTAssertTrue(threads[0].attributed)
         XCTAssertEqual(threads[0].frames.count, 4)
+        // Binary names resolve through the binaryInfo map, not per-frame.
         XCTAssertEqual(threads[0].frames[0].text, "DemoApp + 0x7b")
+        XCTAssertEqual(threads[0].frames[2].text, "UIKitCore + 0x315")
         XCTAssertEqual(threads[0].frames[0].depth, 0)
         XCTAssertEqual(threads[0].frames[3].depth, 3)
+        XCTAssertEqual(threads[1].frames[0].text, "libsystem_pthread.dylib + 0x800")
+    }
+
+    func testUnknownBinaryUUIDFallsBack() throws {
+        let tree = CallStackTree(
+            callStackPerThread: true,
+            threads: [
+                .init(threadAttributed: true, rootFrames: [
+                    .init(binaryUUID: "00000000-0000-0000-0000-000000000000", offsetIntoBinaryTextSegment: 16)
+                ])
+            ],
+            binaryInfo: [:]
+        )
+        let threads = CallStackFormatter.threads(from: tree)
+        XCTAssertEqual(threads[0].frames[0].text, "<unknown> + 0x10")
+    }
+
+    func testEmptyTreeYieldsNoThreads() {
+        XCTAssertTrue(CallStackFormatter.threads(from: TestFixtures.emptyTree).isEmpty)
+    }
+}
+
+final class OIDCValidationTests: XCTestCase {
+    let config = OIDCConfig(
+        issuer: "https://idp.test", clientID: "debris-dashboard",
+        clientSecret: "secret", allowedEmails: ["admin@debris.dev", "@allowed.com"]
+    )
+
+    // MARK: - Config resolution
+
+    func testResolveReturnsNilWhenAnyFieldMissing() {
+        XCTAssertNil(OIDCConfig.resolve(
+            issuer: nil, clientID: "c", clientSecret: "s", allowedEmails: "a@b.com"
+        ))
+        XCTAssertNil(OIDCConfig.resolve(
+            issuer: "https://idp", clientID: "c", clientSecret: "s", allowedEmails: "  "
+        ))
+        XCTAssertNil(OIDCConfig.resolve(
+            issuer: "https://idp", clientID: "", clientSecret: "s", allowedEmails: "a@b.com"
+        ))
+    }
+
+    func testResolveTrimsIssuerSlashAndParsesAllowlist() {
+        let resolved = OIDCConfig.resolve(
+            issuer: "https://idp.test/", clientID: "c", clientSecret: "s",
+            allowedEmails: " Admin@Debris.dev , @Allowed.com "
+        )
+        XCTAssertEqual(resolved?.issuer, "https://idp.test")
+        XCTAssertEqual(resolved?.allowedEmails, ["admin@debris.dev", "@allowed.com"])
+    }
+
+    func testAllowlistMatching() {
+        XCTAssertTrue(config.allows(email: "admin@debris.dev"))
+        XCTAssertTrue(config.allows(email: "ADMIN@DEBRIS.DEV"))
+        XCTAssertTrue(config.allows(email: "anyone@allowed.com"))
+        XCTAssertFalse(config.allows(email: "admin@debris.dev.evil.com"))
+        XCTAssertFalse(config.allows(email: "someone@example.com"))
+    }
+
+    // MARK: - Claim decoding and validation
+
+    func makeClaims(
+        iss: String = "https://idp.test", aud: IDTokenClaims.Audience = .single("debris-dashboard"),
+        exp: Double = Date().addingTimeInterval(300).timeIntervalSince1970,
+        nonce: String? = "N", email: String? = "admin@debris.dev", emailVerified: Bool? = true
+    ) -> IDTokenClaims {
+        IDTokenClaims(iss: iss, aud: aud, exp: exp, nonce: nonce, email: email, emailVerified: emailVerified)
+    }
+
+    func testValidClaimsReturnLowercasedEmail() throws {
+        let email = try validateIDToken(
+            makeClaims(email: "Admin@Debris.dev"), config: config, expectedNonce: "N"
+        )
+        XCTAssertEqual(email, "admin@debris.dev")
+    }
+
+    func testAudienceArrayAccepted() throws {
+        let claims = makeClaims(aud: .multiple(["other", "debris-dashboard"]))
+        XCTAssertNoThrow(try validateIDToken(claims, config: config, expectedNonce: "N"))
+    }
+
+    func testValidationFailures() {
+        func assertThrows(_ claims: IDTokenClaims, nonce: String = "N", _ expected: IDTokenValidationError) {
+            XCTAssertThrowsError(try validateIDToken(claims, config: config, expectedNonce: nonce)) {
+                XCTAssertEqual($0 as? IDTokenValidationError, expected)
+            }
+        }
+        assertThrows(makeClaims(iss: "https://evil"), .issuerMismatch)
+        assertThrows(makeClaims(aud: .single("other-client")), .audienceMismatch)
+        assertThrows(makeClaims(exp: Date().addingTimeInterval(-10).timeIntervalSince1970), .expired)
+        assertThrows(makeClaims(nonce: "different"), .nonceMismatch)
+        assertThrows(makeClaims(email: nil), .emailMissing)
+        assertThrows(makeClaims(emailVerified: false), .emailNotVerified)
+        assertThrows(makeClaims(email: "intruder@example.com"), .emailNotAllowed)
+    }
+
+    func testUnverifiedEmailToleratedWhenClaimAbsent() throws {
+        // email_verified absent → allowed (only an explicit false is rejected).
+        XCTAssertNoThrow(
+            try validateIDToken(makeClaims(emailVerified: nil), config: config, expectedNonce: "N")
+        )
+    }
+
+    func testDecodeIDTokenClaimsFromJWTPayload() throws {
+        let payload = #"{"iss":"https://idp.test","aud":"debris-dashboard","exp":9999999999,"nonce":"N","email":"admin@debris.dev","email_verified":true}"#
+        let b64 = Data(payload.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let claims = try decodeIDTokenClaims("header.\(b64).sig")
+        XCTAssertEqual(claims.iss, "https://idp.test")
+        XCTAssertEqual(claims.aud.values, ["debris-dashboard"])
+        XCTAssertEqual(claims.email, "admin@debris.dev")
+        XCTAssertEqual(claims.emailVerified, true)
+    }
+
+    func testDecodeMalformedIDTokenThrows() {
+        XCTAssertThrowsError(try decodeIDTokenClaims("notajwt"))
     }
 }

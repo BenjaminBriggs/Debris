@@ -10,8 +10,12 @@ termination counts), converts them to a compact typed JSON wire format
 - **iOS 27+ / macOS 27+** (MetricKit's Swift Codable diagnostics API), Swift 6,
   zero dependencies. `DebrisModels` (the wire package) still builds and runs on
   macOS 15+ and Linux for the server.
-- **No identifiers.** No device ID, no install ID, no IPs stored server-side.
-  Reports are deliberately uncorrelatable across launches.
+- **No permanent identifiers.** No device ID, no user identity, no IPs stored
+  server-side. The only identifier is a random, app-scoped install token the
+  SDK **rotates every 30 days** (destroying the old value), so distinct-device
+  counts work but reports more than a month apart are unlinkable — a cap
+  enforced in this SDK's code, verifiably, not by server policy. Never
+  hardware-derived; resets on reinstall.
 - **Offline-safe.** MetricKit persists diagnostics on-device until the next
   launch; Debris then queues reports on disk and retries upload until the
   server accepts them (capped at 100 pending diagnostic reports and 30 pending
@@ -153,12 +157,15 @@ Call stacks are **not symbolicated** on-device — upload symbol maps with
 `debris-symbols` (see [Symbolication](#symbolication)) or symbolicate offline
 with your dSYMs using the stored binary UUIDs and offsets.
 
+Per report: the 30-day rotating install token described above (for distinct-
+device counts on the dashboard), nothing else identifying.
+
 Deliberately not collected: MetricKit metric reports (battery, location
 activity, cellular), NSException message strings (`composedMessage`/
 `formatString`/`arguments` can embed user content — only the exception name
 and class are kept), region/locale, pid, signpost data, reported app states,
-any identifier, and any wall-clock time beyond MetricKit's day-coarse
-reporting window.
+any permanent identifier, and any wall-clock time beyond MetricKit's
+day-coarse reporting window.
 
 ## Testing
 

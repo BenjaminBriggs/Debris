@@ -311,7 +311,6 @@ struct DashboardController: RouteCollection {
         let totalOpenGroups: Int
         let totalRegressed: Int
         // Fleet distributions + trend for the rich overview (matches the design).
-        let kindBars: String
         let osDonut: String
         let versionDonut: String
         let reportsTrend: String
@@ -417,8 +416,7 @@ struct DashboardController: RouteCollection {
         let perDay = try await StatsQueries.crashesPerDay(on: req.db)
         let perAppDays = try await StatsQueries.perAppDailyCounts(on: req.db)
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10)
-        // Fleet-wide distributions for the overview's By kind / OS / App version.
-        let byKind = try await StatsQueries.countsByKind(on: req.db)
+        // Fleet-wide distributions for the overview's OS / App version donuts.
         let byOS = try await StatsQueries.countsByColumn(on: req.db, column: "os_version")
         let byAppVersion = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
 
@@ -560,7 +558,6 @@ struct DashboardController: RouteCollection {
             totalReports: perDay.reduce(0) { $0 + $1.count },
             totalOpenGroups: openGroups.values.reduce(0, +),
             totalRegressed: releaseRows.reduce(0) { $0 + $1.regressed },
-            kindBars: SVGChart.rows(byKind.map { .init(label: $0.label, count: $0.count) }),
             osDonut: SVGChart.donut(byOS.map { .init(label: $0.label, count: $0.count) }),
             versionDonut: SVGChart.donut(byAppVersion.map { .init(label: $0.label, count: $0.count) }),
             reportsTrend: Trend.direction(of: paddedDays(perDay, days: 30).map(\.count)).rawValue,
@@ -685,6 +682,7 @@ struct DashboardController: RouteCollection {
         let olderQuery: String
         let kinds: [String]
         let versions: [String]
+        let kindBars: String
         let selectedKind: String
         let selectedVersion: String
         let selectedChannel: String
@@ -775,6 +773,7 @@ struct DashboardController: RouteCollection {
         let olderQuery = hasOlder ? cursorQuery("after", models.last) : ""
 
         let versions = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
+        let byKind = try await StatsQueries.countsByKind(on: req.db)
 
         let context = CrashListContext(
             crashes: models.map(crashRow),
@@ -782,6 +781,7 @@ struct DashboardController: RouteCollection {
             olderQuery: olderQuery,
             kinds: DiagnosticKind.allCases.map(\.rawValue),
             versions: versions.map(\.label),
+            kindBars: SVGChart.rows(byKind.map { .init(label: $0.label, count: $0.count) }),
             selectedKind: kind,
             selectedVersion: version,
             selectedChannel: channel.rawValue,

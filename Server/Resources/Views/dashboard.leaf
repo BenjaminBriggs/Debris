@@ -9,9 +9,8 @@
     <div class="aside">Dates are day-coarse by design</div>
 </div>
 
-<div class="hero-grid">
-    <div class="card hero-cf">
-        <div class="eyebrow">Crash-free sessions</div>
+<div class="card hero-cf">
+    <div class="eyebrow">Crash-free sessions</div>
         <div class="big">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
         <div class="caption">production · weighted · last 30 days</div>
         <div class="hero-stats">
@@ -52,7 +51,6 @@
         <p class="footnote">Latest version by last-seen date; rates use metric reports carrying that version (attribution is approximate). A missing rate is an em dash, never 0%/100%. Crash and OOM counts are production; a muted +n is TestFlight.</p>
         #endif
     </div>
-</div>
 
 <div class="card">
     <div class="card-head"><h2>Reports per day</h2><span class="card-note">all apps · last 30 days</span></div>
@@ -60,11 +58,7 @@
     <div class="trend-headline"><span class="big-trend #(reportsTrend)">#(reportsTrend)</span><span class="muted">#(totalReports) reports over the window</span></div>
 </div>
 
-<div class="grid-3">
-    <div class="card">
-        <h2>By kind</h2>
-        #unsafeHTML(kindBars)
-    </div>
+<div class="grid-2">
     <div class="card">
         <h2>OS version</h2>
         #unsafeHTML(osDonut)

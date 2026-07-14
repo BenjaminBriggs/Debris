@@ -100,6 +100,15 @@
         </tbody>
     </table>
     <p class="footnote">&mdash; means no session metrics in the window yet; a missing rate is an em dash, never 0%/100%. Reports without a channel flag count as Production. Crash and OOM counts are production; a muted +n is TestFlight. Open groups includes regressed. Trend compares the last 7 days with the 7 before.</p>
+    <nav class="pagination in-card">
+        #if(hasPrevious):
+        <a href="/dashboard?page=#(page - 1)">← Prev</a>
+        #endif
+        <span>Page #(page)</span>
+        #if(hasNext):
+        <a href="/dashboard?page=#(page + 1)">Next →</a>
+        #endif
+    </nav>
     #endif
 </div>
 

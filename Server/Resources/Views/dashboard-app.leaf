@@ -95,13 +95,18 @@
         #unsafeHTML(kindDonut)
     </div>
     <div class="card">
-        <h2>OS version</h2>
+        <div class="card-head"><h2>OS version</h2><span class="card-note">by major</span></div>
         #unsafeHTML(osDonut)
     </div>
     <div class="card">
         <h2>App version</h2>
         #unsafeHTML(versionDonut)
     </div>
+</div>
+
+<div class="card">
+    <div class="card-head"><h2>OS versions — full breakdown</h2><span class="card-note">every reported version</span></div>
+    #unsafeHTML(osFullBreakdown)
 </div>
 
 <div class="card">

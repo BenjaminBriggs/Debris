@@ -66,6 +66,22 @@ final class DemoDataTests: XCTestCase {
         XCTAssertEqual(before, after)
     }
 
+    func testOSVersionCountsSplitMajorAndFull() async throws {
+        try await DemoData.seed(on: app.db, force: true)
+
+        let major = try await StatsQueries.osVersionCounts(on: app.db, major: true)
+        let full = try await StatsQueries.osVersionCounts(on: app.db, major: false, limit: nil)
+
+        XCTAssertFalse(major.isEmpty)
+        // Major labels are platform-prefixed integers, e.g. "iOS 27" — no dot.
+        XCTAssertTrue(major.allSatisfy { $0.label.contains(" ") && !$0.label.contains(".") })
+        XCTAssertTrue(major.contains { $0.label == "iOS 27" })
+        // Full labels keep the dotted version, e.g. "iOS 27.0".
+        XCTAssertTrue(full.contains { $0.label.contains(".") })
+        // Folding to the major component yields no more buckets than the full set.
+        XCTAssertLessThanOrEqual(major.count, full.count)
+    }
+
     func testEnabledReadsTruthyEnvValues() {
         XCTAssertTrue(DemoData.isEnabled(["DEMO_SEED": "true"]))
         XCTAssertTrue(DemoData.isEnabled(["DEMO_SEED": "1"]))

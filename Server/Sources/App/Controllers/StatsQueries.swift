@@ -306,6 +306,32 @@ enum StatsQueries {
         return try await sql.raw(query).all(decoding: LabelCount.self)
     }
 
+    /// OS version distribution, platform-prefixed so iOS and tvOS never merge.
+    /// `major: true` folds versions to their leading component ("iOS 27") for
+    /// the at-a-glance view; `major: false` keeps the full version
+    /// ("iOS 26.3.1"). Sample-rate weighted, like `countsByColumn`. A nil
+    /// `limit` returns every bucket — the full-breakdown card promises every
+    /// reported version, and the set is naturally bounded by Apple's releases.
+    static func osVersionCounts(
+        on db: Database, appID: UUID? = nil, major: Bool, limit: Int? = 12
+    ) async throws -> [LabelCount] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        // Compile-time constant, never user input — safe as raw SQL.
+        let versionSQL = major ? "split_part(os_version, '.', 1)" : "os_version"
+        let scope: SQLQueryString = appID.map { (id: UUID) -> SQLQueryString in
+            "AND app_id = \(bind: id)"
+        } ?? ""
+        let limitClause: SQLQueryString = limit.map { "LIMIT \(literal: $0)" } ?? ""
+        let query: SQLQueryString = """
+            SELECT COALESCE(platform, 'iOS') || ' ' || \(unsafeRaw: versionSQL) AS label,
+                   round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+            FROM crash_reports
+            WHERE os_version IS NOT NULL \(scope)
+            GROUP BY label ORDER BY count DESC \(limitClause)
+            """
+        return try await sql.raw(query).all(decoding: LabelCount.self)
+    }
+
     /// Report counts keyed by app, in one grouped query rather than a count
     /// per app.
     static func countsByApp(on db: Database) async throws -> [UUID: Int] {

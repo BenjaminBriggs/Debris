@@ -1,7 +1,8 @@
 /* Debris dashboard. Vendored, self-contained: self-hosted fonts (Public/fonts),
    inline SVG for charts, no external requests — CSP is default-src 'self' with
-   no inline styles, so every visual pattern is a class here. Light-only for now
-   (dark theme is on the roadmap); colors are the design-system tokens below. */
+   no inline styles, so every visual pattern is a class here. Colors are the
+   design-system tokens below; dark theme overrides the same tokens under
+   prefers-color-scheme at the end of the file. */
 
 @font-face {
     font-family: 'Bricolage Grotesque';
@@ -592,6 +593,28 @@ details.raw-json summary {
 /* ---- Charts (inline SVG from SVGChart.swift) ------------------------- */
 
 .chart { width: 100%; display: block; }
+
+/* Horizontal categorical bars (SVGChart.rows) — HTML <progress> so the text
+   stays a fixed size at any card width and the length is data-driven without
+   inline styles. */
+.bars { display: flex; flex-direction: column; gap: 14px; }
+.bar-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 5px; }
+.bar-name { font-size: 13px; color: var(--text-secondary); }
+.bar-count { font-size: 12.5px; color: var(--text-muted); }
+progress.bar-meter {
+    display: block;
+    width: 100%;
+    height: 8px;
+    border: none;
+    border-radius: 5px;
+    background: var(--surface-inset);
+    -webkit-appearance: none;
+    appearance: none;
+}
+progress.bar-meter::-webkit-progress-bar { background: var(--surface-inset); border-radius: 5px; }
+progress.bar-meter::-webkit-progress-value { background: var(--accent); border-radius: 5px; }
+progress.bar-meter::-moz-progress-bar { background: var(--accent); border-radius: 5px; }
+
 .chart .mark { fill: var(--accent); }
 .chart .mark.good { fill: var(--good); }
 .chart .mark.danger { fill: var(--danger); }

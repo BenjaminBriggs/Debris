@@ -311,7 +311,10 @@ struct DashboardController: RouteCollection {
         let totalOpenGroups: Int
         let totalRegressed: Int
         // Fleet distributions + trend for the rich overview (matches the design).
+        // OS is split: a major-version donut (the decision-driving view) plus a
+        // separate full-version breakdown.
         let osDonut: String
+        let osFullBreakdown: String
         let versionDonut: String
         let reportsTrend: String
         let activeTab: String
@@ -351,6 +354,7 @@ struct DashboardController: RouteCollection {
         let perDayChart: String
         let kindDonut: String
         let osDonut: String
+        let osFullBreakdown: String
         let versionDonut: String
         let topGroups: [GroupRow]
         let activeTab: String
@@ -416,8 +420,9 @@ struct DashboardController: RouteCollection {
         let perDay = try await StatsQueries.crashesPerDay(on: req.db)
         let perAppDays = try await StatsQueries.perAppDailyCounts(on: req.db)
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10)
-        // Fleet-wide distributions for the overview's OS / App version donuts.
-        let byOS = try await StatsQueries.countsByColumn(on: req.db, column: "os_version")
+        // Fleet-wide distributions for the overview's OS / App version.
+        let osMajor = try await StatsQueries.osVersionCounts(on: req.db, major: true)
+        let osFull = try await StatsQueries.osVersionCounts(on: req.db, major: false, limit: nil)
         let byAppVersion = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
 
         struct Channel {
@@ -558,7 +563,8 @@ struct DashboardController: RouteCollection {
             totalReports: perDay.reduce(0) { $0 + $1.count },
             totalOpenGroups: openGroups.values.reduce(0, +),
             totalRegressed: releaseRows.reduce(0) { $0 + $1.regressed },
-            osDonut: SVGChart.donut(byOS.map { .init(label: $0.label, count: $0.count) }),
+            osDonut: SVGChart.donut(osMajor.map { .init(label: $0.label, count: $0.count) }),
+            osFullBreakdown: SVGChart.rows(osFull.map { .init(label: $0.label, count: $0.count) }),
             versionDonut: SVGChart.donut(byAppVersion.map { .init(label: $0.label, count: $0.count) }),
             reportsTrend: Trend.direction(of: paddedDays(perDay, days: 30).map(\.count)).rawValue,
             activeTab: "overview",
@@ -586,7 +592,8 @@ struct DashboardController: RouteCollection {
 
         let perDay = try await StatsQueries.crashesPerDay(on: req.db, appID: appID)
         let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
-        let byOS = try await StatsQueries.countsByColumn(on: req.db, column: "os_version", appID: appID)
+        let osMajor = try await StatsQueries.osVersionCounts(on: req.db, appID: appID, major: true)
+        let osFull = try await StatsQueries.osVersionCounts(on: req.db, appID: appID, major: false, limit: nil)
         let byVersion = try await StatsQueries.countsByColumn(on: req.db, column: "app_version", appID: appID)
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10, appID: appID)
 
@@ -650,7 +657,8 @@ struct DashboardController: RouteCollection {
             latestShipped: latestShipped,
             perDayChart: SVGChart.area(paddedDays(perDay, days: 30).map(\.count), id: appID.uuidString),
             kindDonut: SVGChart.donut(bars(byKind)),
-            osDonut: SVGChart.donut(bars(byOS)),
+            osDonut: SVGChart.donut(bars(osMajor)),
+            osFullBreakdown: SVGChart.rows(bars(osFull)),
             versionDonut: SVGChart.donut(bars(byVersion)),
             topGroups: try await groupRows(groupSummaries, on: req.db, appID: appID),
             activeTab: "overview",

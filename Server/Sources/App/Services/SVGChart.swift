@@ -69,45 +69,26 @@ enum SVGChart {
         """
     }
 
-    /// Horizontal bars with direct labels and counts, for categorical
-    /// breakdowns (kind, app version, OS version). Height is carried on the
-    /// `height` viewBox dimension, not an inline style.
-    static func rows(_ bars: [Bar], width: Double = 720) -> String {
+    /// Horizontal bars for categorical breakdowns (kind, app/OS version). Built
+    /// as HTML `<progress>` bars rather than a scaled SVG so text stays a fixed
+    /// size regardless of card width and the bar length is data-driven via the
+    /// `value`/`max` attributes (no inline styles — CSP-safe).
+    static func rows(_ bars: [Bar]) -> String {
         guard bars.isEmpty == false else {
             return #"<p class="empty">No data yet</p>"#
         }
         let maxCount = max(bars.map(\.count).max() ?? 1, 1)
-        let rowHeight = 26.0
-        let labelWidth = 220.0
-        let countWidth = 60.0
-        let barArea = width - labelWidth - countWidth
-        let height = rowHeight * Double(bars.count)
-
-        var marks = ""
-        for (index, bar) in bars.enumerated() {
-            let y = Double(index) * rowHeight
-            let barLength = max(barArea * Double(bar.count) / Double(maxCount), 2)
-            let radius = min(4.0, barLength / 2)
-            marks += """
-            <text class="label" x="\(f(labelWidth - 8))" y="\(f(y + 17))" \
-            text-anchor="end">\(escape(truncate(bar.label)))</text>
-            <path class="mark" d="M\(f(labelWidth)),\(f(y + 4)) H\(f(labelWidth + barLength - radius)) \
-            Q\(f(labelWidth + barLength)),\(f(y + 4)) \(f(labelWidth + barLength)),\(f(y + 4 + radius)) \
-            V\(f(y + 22 - radius)) Q\(f(labelWidth + barLength)),\(f(y + 22)) \
-            \(f(labelWidth + barLength - radius)),\(f(y + 22)) H\(f(labelWidth)) Z">\
-            <title>\(escape(bar.label)): \(bar.count)</title></path>
-            <text class="value" x="\(f(labelWidth + barLength + 8))" y="\(f(y + 17))">\(bar.count)</text>
+        var rows = ""
+        for bar in bars {
+            rows += """
+            <div class="bar-row">\
+            <div class="bar-head"><span class="bar-name">\(escape(bar.label))</span>\
+            <span class="bar-count mono">\(grouped(bar.count))</span></div>\
+            <progress class="bar-meter" value="\(bar.count)" max="\(maxCount)"></progress>\
+            </div>
             """
         }
-
-        // A fixed intrinsic height keeps the aspect ratio right without an
-        // inline style; the CSS caps the width.
-        return """
-        <svg viewBox="0 0 \(f(width)) \(f(height))" width="\(f(width))" height="\(f(height))" \
-        role="img" aria-label="Breakdown chart" class="chart">
-        \(marks)
-        </svg>
-        """
+        return "<div class=\"bars\">\(rows)</div>"
     }
 
     /// Smoothed area + trend line for a daily series (reports/diagnostics per
@@ -257,8 +238,16 @@ enum SVGChart {
         String(format: "%.1f", value)
     }
 
-    private static func truncate(_ string: String, max: Int = 34) -> String {
-        string.count <= max ? string : String(string.prefix(max - 1)) + "…"
+    /// Thousands-separated integer, e.g. 3421 → "3,421".
+    private static func grouped(_ value: Int) -> String {
+        let sign = value < 0 ? "-" : ""
+        let digits = Array(String(abs(value)))
+        var out = ""
+        for (index, digit) in digits.enumerated() {
+            if index > 0 && (digits.count - index) % 3 == 0 { out += "," }
+            out.append(digit)
+        }
+        return sign + out
     }
 
     /// Restrict a caller-supplied id to characters safe in an SVG id/attribute.

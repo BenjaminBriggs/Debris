@@ -1316,6 +1316,25 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testOSVersionFullBreakdownIsUncapped() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        // 13 distinct full versions: one more than the default query cap.
+        for minor in 0...12 {
+            _ = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+                submission.reports[0].osVersion = "27.\(minor)"
+            }
+        }
+
+        let capped = try await StatsQueries.osVersionCounts(on: app.db, major: false)
+        XCTAssertEqual(capped.count, 12)
+        let all = try await StatsQueries.osVersionCounts(on: app.db, major: false, limit: nil)
+        XCTAssertEqual(all.count, 13)
+        // Folding to majors merges them all back into one bucket.
+        let major = try await StatsQueries.osVersionCounts(on: app.db, major: true)
+        XCTAssertEqual(major.map(\.label), ["iOS 27"])
+    }
+
     func testOverviewLatestVersionSameDayTieBreaksNumerically() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)
@@ -1490,12 +1509,15 @@ final class SVGChartTests: XCTestCase {
     }
 
     func testRowsRendersCounts() {
-        let svg = SVGChart.rows([
+        let html = SVGChart.rows([
             .init(label: "crash", count: 10),
             .init(label: "hang", count: 2),
         ])
-        XCTAssertTrue(svg.contains("crash"))
-        XCTAssertTrue(svg.contains(">10</text>"))
+        XCTAssertTrue(html.contains("crash"))
+        // Data-driven <progress> bars: value is the count, max is the largest.
+        XCTAssertTrue(html.contains(">10</span>"))
+        XCTAssertTrue(html.contains("value=\"10\" max=\"10\""))
+        XCTAssertTrue(html.contains("value=\"2\" max=\"10\""))
     }
 
     func testEmptyDataRendersPlaceholder() {

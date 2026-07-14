@@ -1,59 +1,62 @@
 # Debris roadmap
 
-Numbered items are referenced from code comments as `roadmap #N`. The lower
-numbers (#2 metrics, #10 dashboard registration, #13 key hashing, #14 access
-list) are already shipped; this file also tracks data the **dashboard redesign**
-(the `Debris Screens.dc.html` restyle) surfaced in the UI but the backend does
-not yet compute. Where a design element needs one of these, the template renders
-a graceful placeholder (an em dash, per the "missing rate is never 0%/100%"
-rule) rather than a fabricated number.
+What's left, after the 2026-07-14 audit: the original 14-item plan and the
+dashboard-redesign follow-ups have all shipped and were verified against the
+code. Design invariants and the rejected list live in the SDK checkout's
+`../ROADMAP.md`; code comments referencing `roadmap #N` use that file's
+original numbering.
 
-## Shipped
+## Product
 
-- **Dark theme** (from `Debris Screens Dark.dc.html`). Both light and dark now
-  derive from one token set under `prefers-color-scheme` in `Public/styles.css`;
-  the inline wordmark and SVG charts are token-driven and flip automatically.
+- **Symbolication cache + dashboard upload form** — the two unshipped halves
+  of original item 5. `Symbolicator` re-resolves frames on every crash-detail
+  view (no cached symbolicated result anywhere); symbol maps arrive only via
+  the `debris-symbols` CLI / API endpoint — the dashboard lists maps but has
+  no upload form.
 
-- **Crash-free users and distinct-users-per-group** — via a **30-day rotating
-  install token** (decision made 2026-07-11, superseding the "no identifiers
-  ever" phrasing). The SDK's `InstallTokenStore` generates a random,
-  app-scoped UUID and rotates it every 30 days, destroying the old value: the
-  linkability cap is enforced client-side where it is verifiable, so reports
-  more than an epoch apart are unlinkable no matter what the server stores.
-  Never hardware-derived, never cross-app, resets on reinstall; nothing links
-  a token to a person. Trade-off accepted: a device reporting across a
-  rotation counts twice that month. Group tables show distinct users (30d);
-  the single-app overview shows crash-free users (production tokens with no
-  crash/OOM ÷ active tokens). Pre-token clients render as em dashes.
+- **Crash detail: structured exception rows** — SCREENS.md promises exception
+  type/code/signal, ObjC exception name/class, and hang/launch durations on
+  the Details card. Today they surface only when the one-line summary string
+  happens to carry them, or in the collapsed raw-JSON block.
 
-- **Per-version adoption % and release date** — shipped as decided
-  2026-07-11: adoption is device share (distinct production install tokens
-  per version ÷ per app, 30 days, day-delayed by metric delivery — accepted);
-  release dates live in `release_markers`, stamped by the first
-  `debris-symbols` upload and settable/overridable on the Versions page.
+- **Group detail: sample call stack** — SCREENS.md promises a sample crash's
+  call stack on the group page ("the destination of most drill-downs"). The
+  sample crash is already fetched but only supplies the page title; readers
+  must click into an occurrence.
 
-- **Install-cohort sampling** — shipped (decision 2026-07-11): per-app
-  `sample_rate` set on the apps page (admin), baked into generated plists,
-  enforced client-side — each install rolls once per token epoch and reports
-  wholesale or not at all, re-rolling at rotation. Rows carry their rate;
-  count aggregates scale by 1/rate (weighted distinct for users), ratios need
-  no correction. For large fleets only: sampled counts are estimates, and
-  rare crashes may go unreported — small fleets stay at 100%.
+- **Latest-release table: render the computed columns** — `LatestReleaseRow`
+  carries per-channel crash/OOM counts, but the fleet overview renders only
+  App / Version / one rate / Regressed. SCREENS.md promises production
+  crash/OOM counts with a muted +n for TestFlight.
 
-- **Non-fatal events** — `DebrisReporter.capture(_:key:context:)`, shipped. A
-  `nonFatal` diagnostic kind on the existing wire/table: synthetic
-  unsymbolicated stack from the calling thread (dladdr + LC_UUID, same
-  binary+offset shape as MetricKit), current-session breadcrumbs, grouping by
-  developer key (else message) in the shared CrashSignature, 100-per-session
-  cap, `non_fatals` collect flag (default on). Triage, trends, users-affected
-  and symbolication work unchanged.
+- **Nav app selector on detail pages** — `CrashDetailContext` and
+  `GroupDetailContext` omit `navApps`, so the selector disappears on those
+  two screens; SCREENS.md says it rides on all screens.
 
-- **Documentation** — shipped: a DocC catalog on the Debris package
-  (`Sources/Debris/Debris.docc`, directive-light so GitHub renders it) with
-  Getting Started, How Debris Works (the pipeline stage by stage, with where
-  each property is enforced), and the Data Inventory — every wire field, its
-  MetricKit source, why it's collected, the never-collected list, and the
-  install-token/sampling contracts, written to be verified against the
-  mappers. Both READMEs link in.
+## Correctness
 
+- **Fleet crash-free-users clamp** — the fleet overview sums user counts
+  without the `min(crashed, active)` clamp the single-app path applies, so a
+  device that crash-reports without ever sending metrics can push the fleet
+  figure negative — a fabricated number where the rule demands an em dash.
 
+## Tests & tooling
+
+- **SDK CI has never run green** — both repos are pushed
+  (`BenjaminBriggs/Debris`, `BenjaminBriggs/DebrisServer`) and server CI is
+  green, but the SDK jobs need Xcode 27 and GitHub's `macos-26` images ship
+  only 26.x so far. Re-run when `actions/runner-images` gains an `Xcode_27*`
+  beta, or point the workflow at a self-hosted runner.
+
+- **SDK test debt** — the entry points behind the removed MetricKit mock seam
+  are untested: `capture()` (100-per-session cap, `non_fatals` gate, trimming
+  caps, breadcrumb attachment), the sampling wholesale gate plus plist
+  `sample_rate` parsing and the (0...1] clamp, and all of `DebrisDebugUI` /
+  `statusSnapshot()`.
+
+## Docs
+
+- **DESIGN-PROMPT.md describes the pre-redesign visual system** — system font
+  stack, blue accent, 8px radius, 960px column, "no web fonts"; the shipped
+  system is three self-hosted fonts, teal accent tokens, 14px radius, 1240px.
+  Re-running the prompt as written would restyle against the wrong spec.

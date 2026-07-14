@@ -1316,6 +1316,69 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testOverviewRegressedHeroIsFleetWide() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+
+        // The regressed group lives only on 1.2.0; a metrics report makes
+        // 2.0.0 the app's latest version. The hero total is fleet-wide, so a
+        // regression outside the latest-release rows still counts.
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+        try await seedMetrics(apiKey: registered.apiKey, report: TestFixtures.metricsReport(
+            appVersion: "2.0.0"
+        ))
+
+        let state = GroupStateModel()
+        state.$app.id = registered.id!
+        state.signature = try XCTUnwrap(stored.signature)
+        state.state = GroupState.regressed.rawValue
+        state.updatedOn = Date()
+        try await state.create(on: app.db)
+
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            // 2.0.0 is the latest release (no crashes there), yet the hero
+            // counts the old version's regression.
+            XCTAssertFalse(self.tableRow(containing: "\">2.0.0</a>", in: html).isEmpty)
+            XCTAssertTrue(html.contains("<div class=\"n danger\">1</div>"))
+        })
+    }
+
+    func testOverviewAppHealthPaginates() async throws {
+        // 51 apps: page 1 caps the table at 50 rows and links to page 2. The
+        // nav selector lists every app on both pages, so row assertions go
+        // through tableRow.
+        for index in 1...51 {
+            let name = String(format: "App %02d", index)
+            try await AppModel(name: name, bundleID: "com.example.app\(index)")
+                .create(on: app.db)
+        }
+
+        let sessionCookie = try await login()
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertFalse(self.tableRow(containing: ">App 01</a>", in: html).isEmpty)
+            XCTAssertTrue(self.tableRow(containing: ">App 51</a>", in: html).isEmpty)
+            XCTAssertTrue(html.contains("href=\"/dashboard?page=2\""))
+        })
+        try await app.test(.GET, "/dashboard?page=2", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertFalse(self.tableRow(containing: ">App 51</a>", in: html).isEmpty)
+            XCTAssertTrue(self.tableRow(containing: ">App 02</a>", in: html).isEmpty)
+            XCTAssertTrue(html.contains("href=\"/dashboard?page=1\""))
+        })
+    }
+
     func testOSVersionFullBreakdownIsUncapped() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

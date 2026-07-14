@@ -326,8 +326,7 @@ struct DashboardController: RouteCollection {
 
     /// The single-app overview (nav selector → `?app=<id>`): a crash-free hero,
     /// the app's latest release, distribution donuts, and its trend. Rates come
-    /// from the same channel sums as the fleet view; crash-free *users* and
-    /// per-version adoption are placeholders (em dash) — see ROADMAP.md.
+    /// from the same channel sums as the fleet view.
     struct SingleAppOverviewContext: Codable {
         let appName: String
         let appID: String
@@ -417,6 +416,9 @@ struct DashboardController: RouteCollection {
         let openGroups = try await StatsQueries.openGroupCounts(on: req.db)
         let latestVersions = try await StatsQueries.latestVersions(on: req.db)
         let regressedCounts = try await StatsQueries.regressedCounts(on: req.db)
+        // Fleet-wide, not derived from the paginated app slice or latest
+        // versions only — the hero presents it as a fleet total.
+        let totalRegressed = try await StatsQueries.regressedGroupTotal(on: req.db)
         let perDay = try await StatsQueries.crashesPerDay(on: req.db)
         let perAppDays = try await StatsQueries.perAppDailyCounts(on: req.db)
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10)
@@ -562,7 +564,7 @@ struct DashboardController: RouteCollection {
             crashFreeUsers: crashFreeUsers,
             totalReports: perDay.reduce(0) { $0 + $1.count },
             totalOpenGroups: openGroups.values.reduce(0, +),
-            totalRegressed: releaseRows.reduce(0) { $0 + $1.regressed },
+            totalRegressed: totalRegressed,
             osDonut: SVGChart.donut(osMajor.map { .init(label: $0.label, count: $0.count) }),
             osFullBreakdown: SVGChart.rows(osFull.map { .init(label: $0.label, count: $0.count) }),
             versionDonut: SVGChart.donut(byAppVersion.map { .init(label: $0.label, count: $0.count) }),

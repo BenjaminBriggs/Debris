@@ -419,6 +419,23 @@ enum StatsQueries {
         return Dictionary(uniqueKeysWithValues: rows.map { ($0.appID, $0.count) })
     }
 
+    /// Fleet-wide count of regressed groups, for the overview hero. Groups are
+    /// derived from crash_reports (like `openGroupCounts`), so a state row
+    /// orphaned by retention never counts.
+    static func regressedGroupTotal(on db: Database) async throws -> Int {
+        guard let sql = db as? SQLDatabase else { return 0 }
+        struct Row: Codable { let count: Int }
+        let row = try await sql.raw(
+            """
+            SELECT count(DISTINCT (cr.app_id, cr.signature))::int AS count
+            FROM crash_reports cr
+            JOIN group_states gs ON gs.app_id = cr.app_id AND gs.signature = cr.signature
+            WHERE gs.state = \(bind: GroupState.regressed.rawValue)
+            """
+        ).first(decoding: Row.self)
+        return row?.count ?? 0
+    }
+
     /// Each app's latest version by last-seen date across crash reports *and*
     /// metric reports (an app can ship a release that only phones home
     /// metrics). Dates are day-coarse, so same-day versions are the norm

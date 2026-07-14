@@ -75,8 +75,8 @@
 </div>
 #endif
 <p class="footnote">Adoption is each version&rsquo;s share of distinct production
-devices over the last 30 days (via the rotating install token, day-delayed) —
-&mdash; until token-carrying clients report. Crash-free rate lives on the
+devices over the last 30 days (via the rotating install token, day-delayed),
+shown as &mdash; until token-carrying clients report. Crash-free rate lives on the
 <a href="/dashboard/apps/#(appID)/metrics">Metrics</a> page — it comes from
 Apple's daily termination aggregates, not a launch ping.</p>
 #endexport

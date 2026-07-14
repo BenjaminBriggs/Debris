@@ -18,7 +18,8 @@ There is no user identity, no email, no account linkage, and no way to look
 up "what did this person's device do" beyond one epoch. Combining a token
 with out-of-band knowledge can identify at most one month of one install's
 reports — that is the accepted, documented cost of user counts, decided
-explicitly (see the server ROADMAP).
+explicitly (a 2026-07-11 decision, recorded in the roadmap's design
+invariants and the README's privacy section).
 
 ## Diagnostic reports (`/api/v1/reports`)
 

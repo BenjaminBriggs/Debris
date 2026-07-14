@@ -7,10 +7,9 @@
 #   $GITHUB_WORKSPACE/Debris        <- SDK repo (path dependency)
 #   $GITHUB_WORKSPACE/DebrisServer  <- this repo
 #
-# PLACEHOLDER: neither local repo has a git remote configured yet, so the
-# sibling-repo slug below is a guess. Replace OWNER/Debris with the real
-# slug once the repos are pushed (and, if the Debris repo is private, give
-# the checkout a token or deploy key, e.g. `token: ${{ secrets.DEBRIS_PAT }}`).
+# The sibling Debris repo is private, so both checkouts authenticate with a
+# read-only deploy key on BenjaminBriggs/Debris, stored as this repo's
+# DEBRIS_DEPLOY_KEY actions secret.
 
 name: CI
 
@@ -53,7 +52,8 @@ jobs:
       - name: Check out sibling Debris (path dependency)
         uses: actions/checkout@v4
         with:
-          repository: OWNER/Debris # PLACEHOLDER — see header comment.
+          repository: BenjaminBriggs/Debris
+          ssh-key: ${{ secrets.DEBRIS_DEPLOY_KEY }}
           path: Debris
 
       - name: Cache SwiftPM dependencies
@@ -85,7 +85,8 @@ jobs:
       - name: Check out sibling Debris (path dependency)
         uses: actions/checkout@v4
         with:
-          repository: OWNER/Debris # PLACEHOLDER — see header comment.
+          repository: BenjaminBriggs/Debris
+          ssh-key: ${{ secrets.DEBRIS_DEPLOY_KEY }}
           path: Debris
 
       # Parent-directory build context so ../Debris is visible, exactly as

@@ -159,6 +159,44 @@ final class IngestTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    func testSchemaRejectionsAreCountedPerAppAndVersion() async throws {
+        // The SDK deletes reports on 422, so this counter is the only trace
+        // an outdated fleet leaves. Two rejections of v1, one of v3.
+        var submission = try fixtureSubmission()
+        submission.schemaVersion = 1
+        try await post(submission, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .unprocessableEntity)
+        }
+        try await post(submission, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .unprocessableEntity)
+        }
+        submission.schemaVersion = 3
+        try await post(submission, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .unprocessableEntity)
+        }
+
+        let rows = try await SchemaRejections.perApp(on: app.db)
+            .sorted { $0.schemaVersion < $1.schemaVersion }
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows[0].appID, registeredApp.id)
+        XCTAssertEqual(rows[0].schemaVersion, 1)
+        XCTAssertEqual(rows[0].count, 2)
+        XCTAssertEqual(rows[1].schemaVersion, 3)
+        XCTAssertEqual(rows[1].count, 1)
+    }
+
+    func testSchemaRejectionNotCountedWithoutValidKey() async throws {
+        // Unauthenticated requests never reach the probe: no counter row, so
+        // the table cannot be grown by anonymous garbage.
+        var submission = try fixtureSubmission()
+        submission.schemaVersion = 1
+        try await post(submission, apiKey: "dbr_wrong") { res in
+            XCTAssertEqual(res.status, .unauthorized)
+        }
+        let rows = try await SchemaRejections.perApp(on: app.db)
+        XCTAssertEqual(rows.count, 0)
+    }
+
     func testGenuineV1WireBodyIs422NotGeneric400() async throws {
         // A real v1 SDK's batch is not just v2 with the number changed: its
         // callStackTree is MetricKit's raw JSON ("callStacks", not "threads"),

@@ -1359,12 +1359,21 @@ struct DashboardController: RouteCollection {
         /// Install-cohort sampling as a whole percent (100 = everyone).
         let samplePercent: Int
         let symbolMaps: [SymbolMapRow]
+        /// Submissions rejected for an unsupported wire schema — fielded
+        /// builds whose reports are being discarded (one row per version).
+        let schemaRejections: [SchemaRejectionRow]
     }
 
     struct SymbolMapRow: Codable {
         let version: String
         let binaries: Int
         let uploadedOn: String
+    }
+
+    struct SchemaRejectionRow: Codable {
+        let schemaVersion: Int
+        let count: Int
+        let lastSeen: String
     }
 
     struct AppListContext: Codable {
@@ -1396,6 +1405,9 @@ struct DashboardController: RouteCollection {
         let symbolMapsByApp = Dictionary(
             grouping: try await StatsQueries.symbolMapSummaries(on: req.db), by: \.appID
         )
+        let rejectionsByApp = Dictionary(
+            grouping: try await SchemaRejections.perApp(on: req.db), by: \.appID
+        )
         let rows = models.map { model in
             AppRow(
                 id: model.id?.uuidString ?? "",
@@ -1409,6 +1421,13 @@ struct DashboardController: RouteCollection {
                         version: "\($0.appVersion) (\($0.buildNumber))",
                         binaries: $0.binaries,
                         uploadedOn: dayString($0.uploadedOn)
+                    )
+                },
+                schemaRejections: (model.id.flatMap { rejectionsByApp[$0] } ?? []).map {
+                    SchemaRejectionRow(
+                        schemaVersion: $0.schemaVersion,
+                        count: $0.count,
+                        lastSeen: dayString($0.lastSeen)
                     )
                 }
             )

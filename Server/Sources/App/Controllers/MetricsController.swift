@@ -49,23 +49,42 @@ struct MetricsController: RouteCollection {
         do {
             probe = try CrashReportCoding.decoder().decode(SchemaVersionProbe.self, from: data)
         } catch {
-            throw Abort(.badRequest, reason: "Body is not a valid MetricsSubmission")
+            throw Abort(
+                .badRequest,
+                reason: "Body is not a valid MetricsSubmission"
+            )
         }
         guard probe.schemaVersion == CrashReportSchema.current else {
-            throw Abort(.unprocessableEntity, reason: "Unsupported schemaVersion \(probe.schemaVersion)")
+            // Counted so the dashboard can attribute the traffic decay of an
+            // outdated fleet (see IngestController for the full rationale).
+            await SchemaRejections.record(
+                on: req.db, appID: app.id, schemaVersion: probe.schemaVersion)
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Unsupported schemaVersion \(probe.schemaVersion)"
+            )
         }
 
         let submission: MetricsSubmission
         do {
             submission = try CrashReportCoding.decoder().decode(MetricsSubmission.self, from: data)
         } catch {
-            throw Abort(.badRequest, reason: "Body is not a valid MetricsSubmission")
+            throw Abort(
+                .badRequest,
+                reason: "Body is not a valid MetricsSubmission"
+            )
         }
         guard submission.reports.isEmpty == false else {
-            throw Abort(.unprocessableEntity, reason: "Empty batch")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Empty batch"
+            )
         }
         guard submission.reports.count <= Self.maxReportsPerBatch else {
-            throw Abort(.unprocessableEntity, reason: "Batch exceeds \(Self.maxReportsPerBatch) reports")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Batch exceeds \(Self.maxReportsPerBatch) reports"
+            )
         }
         guard submission.reports.allSatisfy(Self.histogramsWithinLimits) else {
             throw Abort(
@@ -90,7 +109,10 @@ struct MetricsController: RouteCollection {
         // bundle ID (nil metric environment) is accepted and attributed to the
         // key's app — the key already identifies it.
         guard submission.reports.allSatisfy({ $0.appBundleID == nil || $0.appBundleID == app.bundleID }) else {
-            throw Abort(.forbidden, reason: "Bundle ID does not match API key")
+            throw Abort(
+                .forbidden,
+                reason: "Bundle ID does not match API key"
+            )
         }
 
         let models = submission.reports.map { MetricsReportModel(report: $0, appID: app.id) }
@@ -120,7 +142,12 @@ struct MetricsController: RouteCollection {
         let duplicates = models.count - accepted
 
         let response = Response(status: .accepted)
-        try response.content.encode(IngestResponse(accepted: accepted, duplicates: duplicates))
+        try response.content.encode(
+            IngestResponse(
+                accepted: accepted,
+                duplicates: duplicates
+            )
+        )
         return response
     }
 

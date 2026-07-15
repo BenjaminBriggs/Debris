@@ -38,7 +38,7 @@ actor UploadCoordinator {
     }
 
     func drainIfDue() async {
-        let last = await status.lastSuccessfulUploadDate()
+        let last = await status.lastDrainDate()
         // nil last (first-ever run) → due.
         if let last, now().timeIntervalSince(last) < interval { return }
         await drainNow()
@@ -52,13 +52,28 @@ actor UploadCoordinator {
         defer { isDraining = false }
         let diagnostics = await diagnosticsUploader.flush()
         let metrics = await metricsUploader.flush()
-        // Clock advances only when something was actually sent and nothing
-        // failed transiently. An empty queue leaves the clock untouched, so
-        // the next real payload isn't delayed. Permanent rejections count as
-        // "sent" (`.allAccepted`) — retrying can't help, so the clock advances.
-        if (diagnostics == .allAccepted || metrics == .allAccepted)
-            && diagnostics != .failed && metrics != .failed {
-            await status.recordSuccessfulUpload(now())
+        let merged = FlushResult.merge(diagnostics, metrics)
+        // An empty drain records nothing and leaves the clock untouched, so
+        // the next real payload isn't delayed.
+        guard merged.outcome != .nothingPending else { return }
+        // A rejection anywhere in the drain is the headline outcome — those
+        // reports are gone, and status must say so rather than reporting the
+        // drain as a success.
+        let category: DebrisUploadOutcome.Category =
+            merged.hadRejection ? .rejected
+            : merged.outcome == .failed ? .transientFailure
+            : .accepted
+        let statusCode: Int? = switch category {
+        case .rejected: merged.rejectionStatusCode
+        case .transientFailure: merged.transientStatusCode
+        case .accepted: nil
         }
+        await status.recordDrainOutcome(
+            DebrisUploadOutcome(category: category, statusCode: statusCode, date: now()),
+            // The clock advances only when everything pending left the queue
+            // and nothing failed transiently. Permanent rejections count as
+            // "sent" (`.allAccepted`) — retrying can't help.
+            advancingClock: merged.outcome == .allAccepted
+        )
     }
 }

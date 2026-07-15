@@ -60,11 +60,66 @@ import Testing
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let date = Date(timeIntervalSince1970: 1_752_000_000)
-        await store.recordSuccessfulUpload(date)
+        let outcome = DebrisUploadOutcome(category: .accepted, date: date)
+        await store.recordDrainOutcome(outcome, advancingClock: true)
 
         // A relaunch reads the same file through a fresh actor.
         let relaunched = StatusStore(directory: directory)
         #expect(await relaunched.lastSuccessfulUploadDate() == date)
+        #expect(await relaunched.lastDrainDate() == date)
+        #expect(await relaunched.lastUploadOutcome() == outcome)
+    }
+
+    /// The fix-first bug: a rejected drain must advance the throttle clock
+    /// (retrying can't help) without ever claiming a successful upload.
+    @Test func rejectionAdvancesClockButNotSuccessDate() async {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let accepted = Date(timeIntervalSince1970: 1_752_000_000)
+        await store.recordDrainOutcome(
+            DebrisUploadOutcome(category: .accepted, date: accepted), advancingClock: true)
+
+        let rejected = accepted.addingTimeInterval(3600)
+        await store.recordDrainOutcome(
+            DebrisUploadOutcome(category: .rejected, statusCode: 401, date: rejected),
+            advancingClock: true)
+
+        #expect(await store.lastDrainDate() == rejected)
+        // The earlier genuine success is preserved, not overwritten.
+        #expect(await store.lastSuccessfulUploadDate() == accepted)
+        #expect(await store.lastUploadOutcome() == DebrisUploadOutcome(
+            category: .rejected, statusCode: 401, date: rejected))
+    }
+
+    @Test func transientFailureLeavesClockAlone() async {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let date = Date(timeIntervalSince1970: 1_752_000_000)
+        await store.recordDrainOutcome(
+            DebrisUploadOutcome(category: .transientFailure, statusCode: 503, date: date),
+            advancingClock: false)
+
+        #expect(await store.lastDrainDate() == nil)
+        #expect(await store.lastSuccessfulUploadDate() == nil)
+        #expect(await store.lastUploadOutcome()?.category == .transientFailure)
+    }
+
+    /// State files written before the clock/success split carry only
+    /// `lastSuccessfulUploadDate`; the clock falls back to it so an SDK
+    /// update doesn't reset the upload throttle.
+    @Test func legacyStateFileSeedsClockFromSuccessDate() async throws {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(#"{"lastSuccessfulUploadDate":"2026-07-08T12:00:00.000Z"}"#.utf8)
+            .write(to: directory.appending(component: "upload-state.json"))
+
+        #expect(await store.lastDrainDate() != nil)
+        #expect(await store.lastSuccessfulUploadDate() != nil)
+        #expect(await store.lastUploadOutcome() == nil)
     }
 
     @Test func corruptFilesReadAsNil() async throws {

@@ -65,6 +65,56 @@ private struct SnapshotSections: View {
                     Text("Never")
                 }
             }
+            LabeledContent("Last upload outcome") {
+                if let outcome = snapshot.lastUploadOutcome {
+                    OutcomeCell(outcome: outcome)
+                } else {
+                    Text("No uploads attempted yet")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// "Rejected (HTTP 401)" in red is the whole point of this row: a broken
+/// `endpoint_url`/`api_key` silently discards reports, and this is where an
+/// integrating developer finds out.
+@available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
+@available(tvOS, unavailable)
+private struct OutcomeCell: View {
+    let outcome: DebrisUploadOutcome
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(label)
+                .foregroundStyle(color)
+            Text(outcome.date, format: .relative(presentation: .named))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if outcome.category == .rejected {
+                Text("Reports discarded — check endpoint_url and api_key")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+    }
+
+    private var label: String {
+        let code = outcome.statusCode.map { " (HTTP \($0))" } ?? ""
+        switch outcome.category {
+        case .accepted: return "Accepted"
+        case .rejected: return "Rejected\(code)"
+        case .transientFailure: return "Failed\(code) — will retry"
+        }
+    }
+
+    private var color: Color {
+        switch outcome.category {
+        case .accepted: .primary
+        case .rejected: .red
+        case .transientFailure: .orange
         }
     }
 }

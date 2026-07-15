@@ -11,18 +11,26 @@ public struct DebrisStatusSnapshot: Sendable {
     public var latestMetrics: MetricsReport?
     public var pendingDiagnostics: Int
     public var pendingMetrics: Int
+    /// The last drain in which the server accepted every batch. Nil until
+    /// then — a rejected upload never refreshes this.
     public var lastSuccessfulUpload: Date?
+    /// What the most recent drain that spoke to the server actually did.
+    /// `.rejected` means the server refused reports and the SDK deleted
+    /// them — check `endpoint_url` and `api_key`.
+    public var lastUploadOutcome: DebrisUploadOutcome?
 
     public init(
         latestMetrics: MetricsReport? = nil,
         pendingDiagnostics: Int = 0,
         pendingMetrics: Int = 0,
-        lastSuccessfulUpload: Date? = nil
+        lastSuccessfulUpload: Date? = nil,
+        lastUploadOutcome: DebrisUploadOutcome? = nil
     ) {
         self.latestMetrics = latestMetrics
         self.pendingDiagnostics = pendingDiagnostics
         self.pendingMetrics = pendingMetrics
         self.lastSuccessfulUpload = lastSuccessfulUpload
+        self.lastUploadOutcome = lastUploadOutcome
     }
 }
 
@@ -255,7 +263,8 @@ public final class DebrisReporter: Sendable {
             latestMetrics: await started.statusStore.latestMetrics(),
             pendingDiagnostics: await started.diagnosticsStore.count(),
             pendingMetrics: await started.metricsStore.count(),
-            lastSuccessfulUpload: await started.statusStore.lastSuccessfulUploadDate()
+            lastSuccessfulUpload: await started.statusStore.lastSuccessfulUploadDate(),
+            lastUploadOutcome: await started.statusStore.lastUploadOutcome()
         )
     }
 }

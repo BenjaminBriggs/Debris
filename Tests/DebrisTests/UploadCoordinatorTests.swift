@@ -202,7 +202,9 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         CoordinatorURLProtocolStub.reset(responseCodes: [202])
 
         // 30 minutes ago — not yet due.
-        await harness.status.recordSuccessfulUpload(start.addingTimeInterval(-1800))
+        await harness.status.recordDrainOutcome(
+            DebrisUploadOutcome(category: .accepted, date: start.addingTimeInterval(-1800)),
+            advancingClock: true)
         try await seedDiagnostic(harness.diagnosticsStore)
         await harness.coordinator.drainIfDue()
 
@@ -216,7 +218,9 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         defer { harness.cleanUp() }
         CoordinatorURLProtocolStub.reset(responseCodes: [202])
 
-        await harness.status.recordSuccessfulUpload(start.addingTimeInterval(-3601))
+        await harness.status.recordDrainOutcome(
+            DebrisUploadOutcome(category: .accepted, date: start.addingTimeInterval(-3601)),
+            advancingClock: true)
         try await seedDiagnostic(harness.diagnosticsStore)
         await harness.coordinator.drainIfDue()
 
@@ -239,6 +243,11 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         #expect(await harness.metricsStore.count() == 0)
         // A transient failure anywhere never advances the clock.
         #expect(await harness.status.lastSuccessfulUploadDate() == nil)
+        #expect(await harness.status.lastDrainDate() == nil)
+        // And the recorded outcome names the failure.
+        #expect(await harness.status.lastUploadOutcome() == DebrisUploadOutcome(
+            category: .transientFailure, statusCode: 500,
+            date: Date(timeIntervalSince1970: 1_752_000_000)))
     }
 
     @Test func successPersistsClockAcrossRecreation() async throws {
@@ -272,7 +281,9 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         defer { harness.cleanUp() }
         CoordinatorURLProtocolStub.reset(responseCodes: [202, 202])
 
-        await harness.status.recordSuccessfulUpload(start)  // just uploaded
+        await harness.status.recordDrainOutcome(
+            DebrisUploadOutcome(category: .accepted, date: start),
+            advancingClock: true)  // just uploaded
         try await seedDiagnostic(harness.diagnosticsStore)
         await harness.coordinator.drainIfDue()
         #expect(CoordinatorURLProtocolStub.receivedURLs.count == 1)
@@ -361,7 +372,60 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         await harness.coordinator.drainIfDue()
 
         #expect(await harness.metricsStore.count() == 0)
-        // Permanent rejection counts as "sent" — retrying can't help.
+        // Permanent rejection counts as "sent" — retrying can't help, so the
+        // throttle clock advances…
+        #expect(await harness.status.lastDrainDate() != nil)
+        // …but it is never reported as a successful upload (the fix-first
+        // bug: a broken config used to refresh "last successful upload").
+        #expect(await harness.status.lastSuccessfulUploadDate() == nil)
+        #expect(await harness.status.lastUploadOutcome() == DebrisUploadOutcome(
+            category: .rejected, statusCode: 422,
+            date: Date(timeIntervalSince1970: 1_752_000_000)))
+    }
+
+    /// The misconfigured-adoption scenario end to end: a 401 (bad api_key)
+    /// deletes the report but surfaces as a rejection, not a success.
+    @Test func rejectedDrainRecordsRejectionOutcome() async throws {
+        let harness = makeHarness()
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [401, 202])
+
+        try await seedDiagnostic(harness.diagnosticsStore)
+        try await seedMetrics(harness.metricsStore)
+        await harness.coordinator.drainIfDue()
+
+        #expect(await harness.diagnosticsStore.count() == 0)
+        #expect(await harness.metricsStore.count() == 0)
+        // The metrics batch was accepted, but a rejection anywhere in the
+        // drain is the headline: reports were silently discarded.
+        #expect(await harness.status.lastUploadOutcome() == DebrisUploadOutcome(
+            category: .rejected, statusCode: 401,
+            date: Date(timeIntervalSince1970: 1_752_000_000)))
+        #expect(await harness.status.lastSuccessfulUploadDate() == nil)
+        #expect(await harness.status.lastDrainDate() != nil)
+    }
+
+    @Test func acceptedDrainRecordsAcceptedOutcome() async throws {
+        let harness = makeHarness()
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202])
+
+        try await seedDiagnostic(harness.diagnosticsStore)
+        await harness.coordinator.drainIfDue()
+
+        #expect(await harness.status.lastUploadOutcome() == DebrisUploadOutcome(
+            category: .accepted, statusCode: nil,
+            date: Date(timeIntervalSince1970: 1_752_000_000)))
         #expect(await harness.status.lastSuccessfulUploadDate() != nil)
+    }
+
+    @Test func emptyDrainRecordsNoOutcome() async throws {
+        let harness = makeHarness()
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [])
+
+        await harness.coordinator.drainIfDue()
+
+        #expect(await harness.status.lastUploadOutcome() == nil)
     }
 }

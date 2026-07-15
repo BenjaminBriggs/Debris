@@ -6,6 +6,7 @@
         <h1>Versions — #(appName)</h1>
         <div class="sub">Release-centric health · latest first</div>
     </div>
+    <a class="aside" href="/dashboard/apps/#(appID)/versions.csv">⤓ CSV</a>
     <a class="aside" href="/dashboard/apps/#(appID)/metrics">Metrics →</a>
 </div>
 

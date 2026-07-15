@@ -1001,6 +1001,37 @@ final class DashboardTests: XCTestCase {
         )
     }
 
+    func testNavAppSelectorRidesOnDetailPages() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+        let sessionCookie = try await login()
+
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("app-select"))
+                // Preselected to the crash's own app.
+                XCTAssertTrue(html.contains("value=\"\(registered.id!.uuidString)\" selected"))
+            }
+        )
+        try await app.test(
+            .GET, "/dashboard/groups/\(stored.signature!)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains("app-select"))
+            }
+        )
+    }
+
     func testTextSearchFiltersCrashesAndGroups() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

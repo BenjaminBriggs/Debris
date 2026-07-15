@@ -82,6 +82,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let hasNext: Bool
         let hasPrevious: Bool
         let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -135,6 +137,9 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             hasNext: members.count > DashboardController.pageSize,
             hasPrevious: page > 1,
             activeTab: "groups",
+            navApps: try await navAppList(on: req.db),
+            // A signature can span apps, so the selector stays on "All".
+            selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )

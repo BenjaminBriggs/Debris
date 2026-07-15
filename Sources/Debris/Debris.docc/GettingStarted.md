@@ -44,6 +44,12 @@ try DebrisReporter.shared.start()   // reads DebrisConfig.plist
 Manual setups and tests can pass a ``DebrisConfiguration`` directly via
 ``DebrisReporter/start(configuration:)``.
 
+In **app extensions** (`.appex`), `start()` is deliberately a no-op (logged):
+MetricKit delivery to extension processes is untested, the foreground upload
+trigger never fires there, and the extension's own container would mint a
+second install token — one device counted twice in "users affected". Add
+Debris to the host app only.
+
 ## User opt-out
 
 Back a "share diagnostics" toggle with

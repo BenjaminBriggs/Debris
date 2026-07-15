@@ -110,7 +110,21 @@ public final class DebrisReporter: Sendable {
         start(configuration: try BootstrapConfig.load().configuration())
     }
 
+    /// True for `.appex` processes, where Debris deliberately does not run:
+    /// MetricKit delivery to extension processes is untested, the
+    /// foreground-drain trigger never fires there, and the extension's own
+    /// container would mint a second install token — one device counted
+    /// twice in "users affected". Add Debris to the host app instead.
+    static func isAppExtension(bundlePath: String = Bundle.main.bundlePath) -> Bool {
+        bundlePath.hasSuffix(".appex")
+    }
+
     public func start(configuration: DebrisConfiguration) {
+        guard Self.isAppExtension() == false else {
+            logger.notice(
+                "DebrisReporter.start() is a no-op in app extensions — add Debris to the host app instead")
+            return
+        }
         let started: Bool = state.withLock { current in
             guard current == nil else { return false }
             let diagnosticsStore = PendingStore<CrashReport>()

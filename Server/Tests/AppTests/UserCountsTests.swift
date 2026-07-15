@@ -74,6 +74,31 @@ final class UserCountsTests: XCTestCase {
         try await model.create(on: app.db)
     }
 
+    func testTokenAuditCollectsAndPurgesOnlyTheToken() async throws {
+        let target = UUID(), other = UUID()
+        try await makeReport(receivedOn: daysAgo(1), token: target)
+        try await makeReport(receivedOn: daysAgo(2), token: target)
+        try await makeReport(receivedOn: daysAgo(1), token: other)
+        try await makeMetrics(receivedOn: daysAgo(1), token: target)
+        try await makeMetrics(receivedOn: daysAgo(1), token: nil)
+
+        let rows = try await TokenAudit.collect(token: target, on: app.db)
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertEqual(rows.count(where: { $0.table == "crash_reports" }), 2)
+        XCTAssertEqual(rows.count(where: { $0.table == "metrics_reports" }), 1)
+
+        let purged = try await TokenAudit.purge(token: target, on: app.db)
+        XCTAssertEqual(purged.crashes, 2)
+        XCTAssertEqual(purged.metrics, 1)
+        let remaining = try await TokenAudit.collect(token: target, on: app.db)
+        XCTAssertEqual(remaining.count, 0)
+        // Rows for other tokens (and token-less rows) are untouched.
+        let crashes = try await CrashReportModel.query(on: app.db).count()
+        let metrics = try await MetricsReportModel.query(on: app.db).count()
+        XCTAssertEqual(crashes, 1)
+        XCTAssertEqual(metrics, 1)
+    }
+
     func testUsersPerGroupCountsDistinctTokens() async throws {
         let device1 = UUID(), device2 = UUID()
         // Device 1 hits group A twice — one user, not two.

@@ -80,6 +80,7 @@ func configure(_ app: Application) async throws {
     app.asyncCommands.use(RotateKeyCommand(), as: "rotate-key")
     app.asyncCommands.use(RotateSymbolsKeyCommand(), as: "rotate-symbols-key")
     app.asyncCommands.use(PurgeCommand(), as: "purge")
+    app.asyncCommands.use(TokenAuditCommand(), as: "token-audit")
     app.asyncCommands.use(SeedDemoCommand(), as: "seed-demo")
 
     try routes(app)

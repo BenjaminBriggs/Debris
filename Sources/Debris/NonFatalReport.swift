@@ -31,6 +31,52 @@ enum NonFatalReport {
         )
     }
 
+    // MARK: - Admission and trimming (capture()'s testable core)
+
+    /// Non-fatals recorded per session before further captures are dropped —
+    /// a hot loop calling `capture` must not flood the queue (breadcrumbs
+    /// set the 100-per-session precedent).
+    static let maxPerSession = 100
+    static let maxMessageLength = 500
+    static let maxKeyLength = 200
+    static let maxContextPairs = 20
+    static let maxContextKeyLength = 64
+    static let maxContextValueLength = 200
+
+    /// `capture()`'s admission rule: the `non_fatals` collect flag gates the
+    /// API like every other kind, and the per-session cap holds.
+    static func admits(captured: Int, collectsNonFatals: Bool) -> Bool {
+        collectsNonFatals && captured < maxPerSession
+    }
+
+    struct Trimmed: Equatable {
+        var message: String
+        var key: String?
+        var context: [String: String]?
+    }
+
+    /// Oversize input trims deterministically (sorted keys) rather than
+    /// dropping the event; truncated context keys can collide, first wins.
+    static func trimmed(
+        message: String, key: String?, context: [String: String]?
+    ) -> Trimmed {
+        let trimmedContext: [String: String]? = context.flatMap { pairs in
+            guard pairs.isEmpty == false else { return nil }
+            let kept = pairs.sorted { $0.key < $1.key }.prefix(maxContextPairs)
+            return Dictionary(kept.map { pair in
+                (
+                    String(pair.key.prefix(maxContextKeyLength)),
+                    String(pair.value.prefix(maxContextValueLength))
+                )
+            }, uniquingKeysWith: { first, _ in first })
+        }
+        return Trimmed(
+            message: String(message.prefix(maxMessageLength)),
+            key: key.map { String($0.prefix(maxKeyLength)) },
+            context: trimmedContext
+        )
+    }
+
     private static var platform: String {
         #if os(macOS)
         "macOS"

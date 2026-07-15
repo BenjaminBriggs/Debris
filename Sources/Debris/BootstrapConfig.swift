@@ -115,7 +115,10 @@ public struct DebrisConfiguration: Sendable {
         self.collects = collects
         self.metricsCollects = metricsCollects
         self.uploadInterval = uploadInterval
-        self.sampleRate = min(max(sampleRate, 0), 1)
+        // (0...1] or the unsampled default: invalid rates (≤ 0, NaN, > 1)
+        // fall back to 1 like every other malformed config value — never to
+        // silent non-reporting.
+        self.sampleRate = (sampleRate > 0 && sampleRate <= 1) ? sampleRate : 1
     }
 }
 

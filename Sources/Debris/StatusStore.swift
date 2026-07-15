@@ -28,6 +28,17 @@ public struct DebrisUploadOutcome: Codable, Equatable, Sendable {
         self.statusCode = statusCode
         self.date = date
     }
+
+    /// Short human label for debug surfaces ("Rejected (HTTP 401)") — the
+    /// text `DebrisStatusView`'s outcome row shows.
+    public var displayLabel: String {
+        let code = statusCode.map { " (HTTP \($0))" } ?? ""
+        switch category {
+        case .accepted: return "Accepted"
+        case .rejected: return "Rejected\(code)"
+        case .transientFailure: return "Failed\(code) — will retry"
+        }
+    }
 }
 
 /// Small persisted status under `Debris/status/`:

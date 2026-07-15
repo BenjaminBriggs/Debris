@@ -227,13 +227,9 @@ public final class DebrisReporter: Sendable {
 
     /// Non-fatals recorded per session before further captures are dropped —
     /// a hot loop calling `capture` must not flood the queue (breadcrumbs set
-    /// the 100-per-session precedent).
-    public static let maxNonFatalsPerSession = 100
-    static let maxNonFatalMessageLength = 500
-    static let maxNonFatalKeyLength = 200
-    static let maxNonFatalContextPairs = 20
-    static let maxNonFatalContextKeyLength = 64
-    static let maxNonFatalContextValueLength = 200
+    /// the 100-per-session precedent). Admission and trimming live in
+    /// `NonFatalReport` where they are unit-tested.
+    public static let maxNonFatalsPerSession = NonFatalReport.maxPerSession
 
     /// Records a developer-defined non-fatal event, e.g.
     /// `capture("payment decode failed", key: "payment-decode",
@@ -254,8 +250,10 @@ public final class DebrisReporter: Sendable {
         guard isCollectionEnabled else { return }
         let started: Started? = state.withLock { current in
             guard var updated = current,
-                  updated.configuration.collects.contains(.nonFatals),
-                  updated.nonFatalsCaptured < Self.maxNonFatalsPerSession else { return nil }
+                  NonFatalReport.admits(
+                      captured: updated.nonFatalsCaptured,
+                      collectsNonFatals: updated.configuration.collects.contains(.nonFatals)
+                  ) else { return nil }
             updated.nonFatalsCaptured += 1
             current = updated
             return updated
@@ -266,30 +264,16 @@ public final class DebrisReporter: Sendable {
         }
         // The stack must come from the caller's thread, synchronously.
         let tree = StackCapture.currentTree()
-        let trimmedMessage = String(message.prefix(Self.maxNonFatalMessageLength))
-        let trimmedKey = key.map { String($0.prefix(Self.maxNonFatalKeyLength)) }
-        // Oversize context trims deterministically (sorted keys) rather than
-        // dropping the event.
-        let trimmedContext: [String: String]? = context.flatMap { pairs in
-            guard pairs.isEmpty == false else { return nil }
-            let kept = pairs.sorted { $0.key < $1.key }.prefix(Self.maxNonFatalContextPairs)
-            // uniquingKeysWith: key truncation can collide.
-            return Dictionary(kept.map { pair in
-                (
-                    String(pair.key.prefix(Self.maxNonFatalContextKeyLength)),
-                    String(pair.value.prefix(Self.maxNonFatalContextValueLength))
-                )
-            }, uniquingKeysWith: { first, _ in first })
-        }
+        let trimmed = NonFatalReport.trimmed(message: message, key: key, context: context)
         Task {
             // Out-of-cohort installs record nothing (see the consumers).
             let identity = await started.installToken.identity()
             guard identity.roll < started.configuration.sampleRate else { return }
             var diagnostic = Diagnostic(
                 kind: .nonFatal,
-                nonFatalMessage: trimmedMessage,
-                nonFatalKey: trimmedKey,
-                nonFatalContext: trimmedContext,
+                nonFatalMessage: trimmed.message,
+                nonFatalKey: trimmed.key,
+                nonFatalContext: trimmed.context,
                 callStackTree: tree
             )
             let trail = await started.breadcrumbs.currentSessionBreadcrumbs()

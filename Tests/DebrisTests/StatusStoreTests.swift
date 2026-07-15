@@ -122,6 +122,22 @@ import Testing
         #expect(await store.lastUploadOutcome() == nil)
     }
 
+    /// The debug UI's outcome row text (DebrisStatusView renders exactly
+    /// this label).
+    @Test func uploadOutcomeDisplayLabels() {
+        let date = Date(timeIntervalSince1970: 1_752_000_000)
+        #expect(DebrisUploadOutcome(category: .accepted, date: date)
+            .displayLabel == "Accepted")
+        #expect(DebrisUploadOutcome(category: .rejected, statusCode: 401, date: date)
+            .displayLabel == "Rejected (HTTP 401)")
+        #expect(DebrisUploadOutcome(category: .rejected, date: date)
+            .displayLabel == "Rejected")
+        #expect(DebrisUploadOutcome(category: .transientFailure, statusCode: 503, date: date)
+            .displayLabel == "Failed (HTTP 503) — will retry")
+        #expect(DebrisUploadOutcome(category: .transientFailure, date: date)
+            .displayLabel == "Failed — will retry")
+    }
+
     @Test func corruptFilesReadAsNil() async throws {
         let (store, directory) = makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }

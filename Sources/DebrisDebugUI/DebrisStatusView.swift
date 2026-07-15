@@ -87,7 +87,7 @@ private struct OutcomeCell: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(label)
+            Text(outcome.displayLabel)
                 .foregroundStyle(color)
             Text(outcome.date, format: .relative(presentation: .named))
                 .font(.caption)
@@ -98,15 +98,6 @@ private struct OutcomeCell: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.trailing)
             }
-        }
-    }
-
-    private var label: String {
-        let code = outcome.statusCode.map { " (HTTP \($0))" } ?? ""
-        switch outcome.category {
-        case .accepted: return "Accepted"
-        case .rejected: return "Rejected\(code)"
-        case .transientFailure: return "Failed\(code) — will retry"
         }
     }
 

@@ -46,6 +46,49 @@ struct NonFatalReportTests {
 }
 
 struct NonFatalSignatureTests {
+    @Test func admissionEnforcesTheGateAndThePerSessionCap() {
+        // The non_fatals collect flag gates the API like every other kind.
+        #expect(NonFatalReport.admits(captured: 0, collectsNonFatals: false) == false)
+        // Under the cap, admitted; at the cap (100), dropped.
+        #expect(NonFatalReport.admits(captured: 0, collectsNonFatals: true))
+        #expect(NonFatalReport.admits(captured: 99, collectsNonFatals: true))
+        #expect(NonFatalReport.admits(captured: 100, collectsNonFatals: true) == false)
+        #expect(NonFatalReport.maxPerSession == 100)
+    }
+
+    @Test func trimmingCapsEveryFieldDeterministically() {
+        let trimmed = NonFatalReport.trimmed(
+            message: String(repeating: "m", count: 600),
+            key: String(repeating: "k", count: 300),
+            context: Dictionary(uniqueKeysWithValues: (0..<30).map {
+                (String(format: "key-%02d", $0), String(repeating: "v", count: 300))
+            })
+        )
+        #expect(trimmed.message.count == NonFatalReport.maxMessageLength)
+        #expect(trimmed.key?.count == NonFatalReport.maxKeyLength)
+        // Sorted-key trimming keeps the FIRST 20 pairs, not a random 20.
+        let context = try! #require(trimmed.context)
+        #expect(context.count == NonFatalReport.maxContextPairs)
+        #expect(context["key-00"] != nil)
+        #expect(context["key-29"] == nil)
+        #expect(context.values.allSatisfy { $0.count == NonFatalReport.maxContextValueLength })
+    }
+
+    @Test func trimmingEdgeCases() {
+        // Empty context becomes nil; nil key stays nil; short values pass
+        // through untouched.
+        let simple = NonFatalReport.trimmed(message: "ok", key: nil, context: [:])
+        #expect(simple == NonFatalReport.Trimmed(message: "ok", key: nil, context: nil))
+
+        // Truncated context keys can collide: first (sorted) wins, no crash.
+        let long = String(repeating: "a", count: NonFatalReport.maxContextKeyLength)
+        let colliding = NonFatalReport.trimmed(
+            message: "ok", key: nil,
+            context: [long + "1": "first", long + "2": "second"]
+        )
+        #expect(colliding.context == [long: "first"])
+    }
+
     @Test func keyDefinesTheGroupAndMessageIsTheFallback() {
         func diagnostic(message: String, key: String?) -> Diagnostic {
             Diagnostic(

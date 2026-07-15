@@ -1792,6 +1792,32 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testWeeklyDigestComparesWindows() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        // One crash today (this week's window; received_on is stamped at
+        // ingest, so both land this week).
+        try await seedFixtureCrash(apiKey: registered.apiKey)
+        // Production sessions this week: 90/10 → 90.00%.
+        try await seedMetrics(apiKey: registered.apiKey, report: TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(fgNormal: 90, fgMemoryLimit: 0, fgAbnormal: 10)
+        ))
+        let sessionCookie = try await login()
+
+        try await app.test(.GET, "/dashboard/digest", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("Weekly digest"))
+            XCTAssertTrue(html.contains("1 this week"))
+            XCTAssertTrue(html.contains("0 prior week"))
+            XCTAssertTrue(html.contains("90.00%"))
+            // The group first appeared this week.
+            XCTAssertTrue(html.contains("1 first seen this week"))
+        })
+    }
+
     func testDashboardSymbolUploadResolvesFramesAndInvalidatesCache() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

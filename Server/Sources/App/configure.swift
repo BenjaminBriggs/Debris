@@ -65,8 +65,10 @@ func configure(_ app: Application) async throws {
     }
 
     // Instantiate the OIDC client now (single-threaded) so its discovery cache
-    // is shared and later concurrent reads never race to create it.
+    // is shared and later concurrent reads never race to create it. Same for
+    // the symbolication cache.
     _ = app.oidcClient
+    _ = app.symbolicationCache
 
     // Scheduled retention: purge on boot, then every 24h (RETENTION_MONTHS,
     // default 6; clamped to 1...24, no disable value). Tests drive the purge

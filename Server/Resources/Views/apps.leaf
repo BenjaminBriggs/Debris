@@ -58,6 +58,13 @@
                 <input type="hidden" name="csrfToken" value="#(csrfToken)">
                 <button type="submit" class="btn-secondary">Rotate symbols key</button>
             </form>
+            <form method="post" action="/dashboard/apps/#(app.id)/symbols" enctype="multipart/form-data" class="rotate-key">
+                <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                <label class="field">Symbols JSON
+                    <input type="file" name="payload" accept=".json,application/json">
+                </label>
+                <button type="submit" class="btn-secondary">Upload</button>
+            </form>
         </div>
         #endif
     </div>

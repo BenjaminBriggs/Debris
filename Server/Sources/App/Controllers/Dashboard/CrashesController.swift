@@ -275,20 +275,11 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let rawJSON = String(data: try encoder.encode(raw), encoding: .utf8) ?? "{}"
 
-        // Lazy symbolication: load only the maps for binaries in this crash.
-        let binaryUUIDs = Set(
-            model.callStackTree.threads
-                .flatMap { $0.flattenedFrames.compactMap(\.binaryUUID) }
-        )
-        let symbolicator = try await Symbolicator.load(
-            appID: model.$app.id, binaryUUIDs: binaryUUIDs, on: req.db
-        )
-        let missingSymbols = binaryUUIDs
-            .filter { symbolicator.hasMap(binaryUUID: $0) == false }
-            .map { uuid in
-                "\(model.callStackTree.binaryInfo[uuid]?.name ?? "unknown binary") (\(uuid))"
-            }
-            .sorted()
+        // Cached symbolication: computed once per crash, invalidated by any
+        // symbol upload (or the TTL). See Self.symbolicatedStacks.
+        let stacks = try await req.application.symbolicationCache.stacks(for: id) {
+            try await Self.symbolicatedStacks(for: model, on: req.db)
+        }
 
         let context = CrashDetailContext(
             id: model.id?.uuidString ?? "",
@@ -315,28 +306,12 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             isTestFlightApp: model.isTestFlightApp ?? false,
             lowPowerModeEnabled: model.lowPowerModeEnabled ?? false,
             virtualMemoryRegionInfo: raw.virtualMemoryRegionInfo ?? "",
-            threads: CallStackFormatter.threads(
-                from: model.callStackTree,
-                symbolicate: symbolicator.symbol(binaryUUID:offset:)
-            ).map { thread in
-                ThreadContext(
-                    title: thread.title,
-                    attributed: thread.attributed,
-                    frames: thread.frames.map {
-                        FrameContext(
-                            indent: min($0.depth, 40) * 12,
-                            text: $0.text,
-                            binaryUUID: $0.binaryUUID,
-                            symbol: $0.symbol
-                        )
-                    }
-                )
-            },
+            threads: stacks.threads,
             breadcrumbs: Self.breadcrumbContexts(model.breadcrumbs ?? []),
             eventContext: (raw.nonFatalContext ?? [:])
                 .sorted { $0.key < $1.key }
                 .map { ContextPair(key: $0.key, value: $0.value) },
-            missingSymbols: missingSymbols,
+            missingSymbols: stacks.missingSymbols,
             buildLabel: "\(model.appVersion) (\(model.buildNumber))",
             rawJSON: rawJSON,
             activeTab: "crashes",
@@ -346,5 +321,44 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             csrfToken: req.csrfToken()
         )
         return try await req.view.render("crash-detail", context)
+    }
+
+    /// One crash's lazily loaded, symbolicated stacks plus its unmapped
+    /// binaries ("Name (UUID)", sorted) — the cacheable unit shared with
+    /// the group page's sample stack.
+    static func symbolicatedStacks(
+        for model: CrashReportModel, on db: Database
+    ) async throws -> SymbolicatedStacks {
+        let binaryUUIDs = Set(
+            model.callStackTree.threads
+                .flatMap { $0.flattenedFrames.compactMap(\.binaryUUID) }
+        )
+        let symbolicator = try await Symbolicator.load(
+            appID: model.$app.id, binaryUUIDs: binaryUUIDs, on: db
+        )
+        let threads = CallStackFormatter.threads(
+            from: model.callStackTree,
+            symbolicate: symbolicator.symbol(binaryUUID:offset:)
+        ).map { thread in
+            ThreadContext(
+                title: thread.title,
+                attributed: thread.attributed,
+                frames: thread.frames.map {
+                    FrameContext(
+                        indent: min($0.depth, 40) * 12,
+                        text: $0.text,
+                        binaryUUID: $0.binaryUUID,
+                        symbol: $0.symbol
+                    )
+                }
+            )
+        }
+        let missing = binaryUUIDs
+            .filter { symbolicator.hasMap(binaryUUID: $0) == false }
+            .map { uuid in
+                "\(model.callStackTree.binaryInfo[uuid]?.name ?? "unknown binary") (\(uuid))"
+            }
+            .sorted()
+        return SymbolicatedStacks(threads: threads, missingSymbols: missing)
     }
 }

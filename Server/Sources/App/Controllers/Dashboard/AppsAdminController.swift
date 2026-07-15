@@ -12,6 +12,11 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         routes.post("apps", use: createApp)
         routes.post("apps", ":id", "rotate-key", use: rotateKey)
         routes.post("apps", ":id", "rotate-symbols-key", use: rotateSymbolsKey)
+        // Symbol maps are far bigger than form posts: 50 MB, matching the
+        // API endpoint.
+        routes.on(
+            .POST, "apps", ":id", "symbols",
+            body: .collect(maxSize: "50mb"), use: uploadSymbols)
         routes.post("apps", ":id", "sample-rate", use: setSampleRate)
     }
 
@@ -204,6 +209,66 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
             target: app.bundleID, on: req.db
         )
         return try await keyShownOnce(req, app: app, heading: "Symbols key rotated")
+    }
+
+    /// Dashboard-session upload of a `debris-symbols --output` JSON payload —
+    /// the browser path for when CI isn't wired up yet. Same validation and
+    /// upsert as POST /api/v1/symbols; authenticated by the session (and
+    /// admin role) instead of the symbols key.
+    @Sendable
+    func uploadSymbols(_ req: Request) async throws -> Response {
+        try requireAdmin(req)
+        struct Form: Content {
+            let csrfToken: String?
+            let payload: File?
+        }
+        let form = try req.content.decode(Form.self)
+        guard req.isValidCSRF(form.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let app = try await AppModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+        guard var buffer = form.payload?.data,
+            let data = buffer.readData(length: buffer.readableBytes),
+            data.isEmpty == false
+        else {
+            return try await appListResponse(
+                req, status: .badRequest,
+                formError: "Choose a symbols JSON file (debris-symbols --output symbols.json).")
+        }
+        let result: SymbolsController.SymbolsResponse
+        do {
+            result = try await SymbolsController.ingest(data: data, appID: id, on: req.db)
+        } catch let error as AbortError {
+            return try await appListResponse(
+                req, status: .badRequest,
+                formError: "Symbols upload failed: \(error.reason)")
+        }
+        await req.application.symbolicationCache.bumpGeneration()
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "app.symbols-upload",
+            target: "\(app.bundleID): \(result.accepted) new, \(result.updated) replaced",
+            on: req.db
+        )
+        return req.redirect(to: "/dashboard/apps")
+    }
+
+    /// Re-renders the apps page with a form error at the given status.
+    private func appListResponse(
+        _ req: Request, status: HTTPStatus, formError: String
+    ) async throws -> Response {
+        let context = try await appListContext(req, formError: formError)
+        // Explicitly typed: the async vs EventLoopFuture render() overloads
+        // resolve differently across toolchains (see authMessage).
+        let rendered: EventLoopFuture<View> = req.view.render("apps", context)
+        let view = try await rendered.get()
+        let response = Response(status: status, body: .init(buffer: view.data))
+        response.headers.contentType = .html
+        return response
     }
 
     struct AppKeyContext: Codable {

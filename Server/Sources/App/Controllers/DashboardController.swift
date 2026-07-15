@@ -25,5 +25,6 @@ struct DashboardController: RouteCollection {
         try authed.register(collection: AccessController())
         try authed.register(collection: OpsController())
         try authed.register(collection: ExportsController())
+        try authed.register(collection: DigestController())
     }
 }

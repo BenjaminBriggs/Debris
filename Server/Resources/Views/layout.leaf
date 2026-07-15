@@ -23,6 +23,7 @@
                 <a href="/dashboard" #if(activeTab == "overview"):class="active"#endif>Overview</a>
                 <a href="/dashboard/crashes" #if(activeTab == "crashes"):class="active"#endif>Crashes</a>
                 <a href="/dashboard/groups" #if(activeTab == "groups"):class="active"#endif>Groups</a>
+                <a href="/dashboard/digest" #if(activeTab == "digest"):class="active"#endif>Digest</a>
                 <a href="/dashboard/versions" #if(activeTab == "versions"):class="active"#endif>Versions</a>
                 <a href="/dashboard/apps" #if(activeTab == "apps"):class="active"#endif>Apps</a>
                 <a href="/dashboard/access" #if(activeTab == "access"):class="active"#endif>Access</a>

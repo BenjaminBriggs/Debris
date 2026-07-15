@@ -29,7 +29,7 @@
         #else:
         <table>
             <thead>
-                <tr><th>App</th><th>Version</th><th class="num">Crash-free</th><th>Regressed</th></tr>
+                <tr><th>App</th><th>Version</th><th class="num">Crash-free</th><th class="num">Crashes</th><th class="num">OOMs</th><th>Regressed</th></tr>
             </thead>
             <tbody>
                 #for(release in releaseRows):
@@ -37,12 +37,14 @@
                     <td class="primary">#(release.appName)</td>
                     <td><a href="/dashboard/apps/#(release.appID)/versions" class="mono">#(release.version)</a>#if(release.prodRate == "" && release.betaRate != ""): <span class="badge chan-tf">TestFlight</span>#endif</td>
                     <td class="num">#if(release.prodRate != ""):#(release.prodRate)#elseif(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
+                    <td class="num">#(release.crashes)#if(release.betaCrashes > 0): <span class="muted">+#(release.betaCrashes)</span>#endif</td>
+                    <td class="num">#(release.ooms)#if(release.betaOOMs > 0): <span class="muted">+#(release.betaOOMs)</span>#endif</td>
                     <td>#if(release.regressed > 0):<span class="badge badge-regressed">regressed (#(release.regressed))</span>#else:<span class="muted">&mdash;</span>#endif</td>
                 </tr>
                 #endfor
             </tbody>
         </table>
-        <p class="footnote">Latest version by last-seen date. The rate is production crash-free sessions, or TestFlight (badged) when a version has no production data yet — beta never blends into a production figure. A missing rate is an em dash, never 0%/100%.</p>
+        <p class="footnote">Latest version by last-seen date. The rate is production crash-free sessions, or TestFlight (badged) when a version has no production data yet — beta never blends into a production figure. Crash/OOM counts are production; a muted +n is TestFlight. A missing rate is an em dash, never 0%/100%.</p>
         #endif
     </div>
 </div>

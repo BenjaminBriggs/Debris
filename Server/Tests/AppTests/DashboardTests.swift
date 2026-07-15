@@ -1409,6 +1409,15 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(releaseRow.contains(
                 "/dashboard/apps/\(alpha.id!.uuidString)/versions"
             ))
+            // Per-channel counts render: the fixture crash and OOM are
+            // TestFlight, so production shows 0 with a muted +1 in both
+            // the Crashes and OOMs columns.
+            XCTAssertEqual(
+                releaseRow.components(
+                    separatedBy: "<td class=\"num\">0 <span class=\"muted\">+1</span></td>"
+                ).count - 1,
+                2
+            )
         })
     }
 

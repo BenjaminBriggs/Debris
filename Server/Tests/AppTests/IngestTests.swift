@@ -673,6 +673,22 @@ final class IngestTests: XCTestCase {
         }
     }
 
+    func testPurgeBatchesDrainTheWholeBacklog() async throws {
+        let days = Retention.defaultMonths * Retention.daysPerMonth
+        for _ in 0..<5 {
+            try await makePurgeableModel(daysAgo: 400).create(on: app.db)
+        }
+        try await makePurgeableModel(daysAgo: 0).create(on: app.db)
+
+        // batchRows 2 forces three delete rounds; the total stays exact and
+        // in-window rows survive.
+        let deleted = try await Retention.purgeReports(
+            olderThanDays: days, batchRows: 2, on: app.db)
+        XCTAssertEqual(deleted, 5)
+        let remaining = try await CrashReportModel.query(on: app.db).count()
+        XCTAssertEqual(remaining, 1)
+    }
+
     func testIngestNeverStoresClientAddress() async throws {
         // Privacy check at the schema level: no column could hold an IP.
         let submission = try fixtureSubmission()

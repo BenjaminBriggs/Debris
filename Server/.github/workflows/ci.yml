@@ -16,6 +16,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 concurrency:
@@ -73,9 +74,18 @@ jobs:
           DATABASE_URL: postgres://admin:admin123@postgres:5432/debris_test
         run: swift test
 
+  # Builds always; publishes to GHCR on main pushes (git-sha + latest) and
+  # on v* tags (semver). The image is the sibling-checkout build — the two
+  # repos are built at their concurrent mains, and the exact SDK commit is
+  # recorded in the io.debris.sdk-commit OCI label — rather than pinning
+  # DebrisModels to a tagged git URL, which would demand an SDK release tag
+  # per server build for no reproducibility gain over the recorded SHA.
   docker-image:
-    name: docker build
+    name: docker build & publish
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Check out DebrisServer
         uses: actions/checkout@v4
@@ -89,7 +99,37 @@ jobs:
           ssh-key: ${{ secrets.DEBRIS_DEPLOY_KEY }}
           path: Debris
 
+      - name: Record sibling SDK commit
+        id: sdk
+        run: echo "sha=$(git -C Debris rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/debrisserver
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=tag
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       # Parent-directory build context so ../Debris is visible, exactly as
       # documented in the Dockerfile header and docker-compose.yml.
-      - name: Build image
-        run: docker build -f DebrisServer/Dockerfile .
+      - name: Build image (push on main and tags)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: DebrisServer/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            io.debris.sdk-commit=${{ steps.sdk.outputs.sha }}

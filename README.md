@@ -42,7 +42,16 @@ Xcode, and readable as plain markdown) covers three things, kept distinct:
 
 ## Integration
 
-1. Add the package and link the `Debris` product into your app target.
+1. Add the package and link the `Debris` product into your app target:
+
+```swift
+.package(url: "https://github.com/BenjaminBriggs/Debris.git", from: "0.2.0")
+```
+
+   Releases follow semver; [CHANGELOG.md](CHANGELOG.md) records which wire
+   schema each release speaks — when a release notes a schema bump, upgrade
+   DebrisServer first (the server 422s unknown schema versions and the SDK
+   discards rejected reports).
 2. In the Debris dashboard, open your app's page and download
    `DebrisConfig.plist`; add it to your app target.
 3. Start the reporter early in launch:

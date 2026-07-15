@@ -33,6 +33,22 @@ Add the plist to your app target. Its keys:
 
 ## 3. Start the reporter
 
+## Installation
+
+Add the package in Xcode (File ▸ Add Package Dependencies) or in
+`Package.swift`:
+
+```swift
+.package(url: "https://github.com/BenjaminBriggs/Debris.git", from: "0.2.0")
+```
+
+and depend on the `Debris` product (plus `DebrisDebugUI` for the debug
+screen, if wanted). Releases follow semver; each release's wire-schema
+compatibility is recorded in the repo's `CHANGELOG.md` — upgrade the server
+first when a release notes a schema bump.
+
+## Starting the reporter
+
 Call once, early in launch:
 
 ```swift

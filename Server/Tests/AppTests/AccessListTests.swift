@@ -270,6 +270,11 @@ final class AccessListTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .forbidden)
         })
+        try await app.test(.GET, "/dashboard/ops", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .forbidden)
+        })
         let token = try await csrfToken(cookie: cookie)
         try await app.test(.POST, "/dashboard/apps", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: cookie)

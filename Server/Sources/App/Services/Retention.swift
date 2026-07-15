@@ -72,6 +72,57 @@ enum Retention {
         return row?.count ?? 0
     }
 
+    /// One scheduled pass: all three purges, each failure logged AND folded
+    /// into the persisted outcome (see `RetentionState`) so a silently
+    /// failing nightly purge is visible on the Ops page, not just in logs.
+    static func runScheduledPass(
+        days: Int, months: Int, on database: any Database, logger: Logger
+    ) async {
+        var reports = 0, metrics = 0, sessions = 0
+        var failures: [String] = []
+        do {
+            reports = try await purgeReports(olderThanDays: days, on: database)
+            logger.info(
+                "Retention purge removed \(reports) reports older than \(months) months (\(days) days)"
+            )
+        } catch {
+            failures.append("reports: \(String(reflecting: error))")
+            logger.error("Retention purge failed: \(String(reflecting: error))")
+        }
+        do {
+            metrics = try await purgeMetricsReports(olderThanDays: days, on: database)
+            logger.info(
+                "Retention purge removed \(metrics) metric reports older than \(months) months (\(days) days)"
+            )
+        } catch {
+            failures.append("metrics: \(String(reflecting: error))")
+            logger.error("Metrics retention purge failed: \(String(reflecting: error))")
+        }
+        do {
+            sessions = try await purgeExpiredSessions(on: database)
+            logger.info("Session purge removed \(sessions) expired dashboard sessions")
+        } catch {
+            failures.append("sessions: \(String(reflecting: error))")
+            logger.error("Session purge failed: \(String(reflecting: error))")
+        }
+        do {
+            try await RetentionState.record(
+                RetentionState.Snapshot(
+                    lastRunOn: Date(),
+                    ok: failures.isEmpty,
+                    reportsPurged: reports,
+                    metricsPurged: metrics,
+                    sessionsPurged: sessions,
+                    failure: failures.isEmpty
+                        ? nil : String(failures.joined(separator: " | ").prefix(500))
+                ),
+                on: database
+            )
+        } catch {
+            logger.error("Recording retention outcome failed: \(String(reflecting: error))")
+        }
+    }
+
     /// Deletes dashboard sessions whose stored expiry has passed and returns
     /// how many rows were removed. Every session carries an expiry (an hour
     /// for pre-login OIDC-flow sessions, seven days once authenticated); rows
@@ -117,30 +168,9 @@ final class RetentionScheduler: LifecycleHandler, @unchecked Sendable {
         let logger = application.logger
         task = Task.detached {
             while Task.isCancelled == false {
-                do {
-                    let deleted = try await Retention.purgeReports(olderThanDays: days, on: database)
-                    logger.info(
-                        "Retention purge removed \(deleted) reports older than \(months) months (\(days) days)"
-                    )
-                } catch {
-                    logger.error("Retention purge failed: \(String(reflecting: error))")
-                }
-                do {
-                    let deleted = try await Retention.purgeMetricsReports(
-                        olderThanDays: days, on: database
-                    )
-                    logger.info(
-                        "Retention purge removed \(deleted) metric reports older than \(months) months (\(days) days)"
-                    )
-                } catch {
-                    logger.error("Metrics retention purge failed: \(String(reflecting: error))")
-                }
-                do {
-                    let deleted = try await Retention.purgeExpiredSessions(on: database)
-                    logger.info("Session purge removed \(deleted) expired dashboard sessions")
-                } catch {
-                    logger.error("Session purge failed: \(String(reflecting: error))")
-                }
+                await Retention.runScheduledPass(
+                    days: days, months: months, on: database, logger: logger
+                )
                 do {
                     try await Task.sleep(for: Retention.interval)
                 } catch {

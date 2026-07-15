@@ -26,6 +26,7 @@
                 <a href="/dashboard/versions" #if(activeTab == "versions"):class="active"#endif>Versions</a>
                 <a href="/dashboard/apps" #if(activeTab == "apps"):class="active"#endif>Apps</a>
                 <a href="/dashboard/access" #if(activeTab == "access"):class="active"#endif>Access</a>
+                <a href="/dashboard/ops" #if(activeTab == "ops"):class="active"#endif>Ops</a>
             </div>
 
             <div class="nav-right">

@@ -23,5 +23,6 @@ struct DashboardController: RouteCollection {
         try authed.register(collection: VersionsController())
         try authed.register(collection: AppsAdminController())
         try authed.register(collection: AccessController())
+        try authed.register(collection: OpsController())
     }
 }

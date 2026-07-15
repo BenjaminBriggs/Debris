@@ -185,7 +185,8 @@ wall-clock time.
 | `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid, `429` daily quota (below). |
 | `POST /api/v1/metrics` | `X-API-Key` | `MetricsSubmission` JSON, wire `schemaVersion` 2. `202 {accepted, duplicates}`; idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch (nil bundle ID allowed), `413` >5 MB, `422` unsupported version / empty batch / >50 reports / >100 histogram buckets / >16 metalFrameRate entries / >128-char layer names, `429` daily quota (below). |
 | `POST /api/v1/symbols` | `X-API-Key` (symbols key `dbrs_…`, not the ingest key) | Symbol-map upload (see below). `200 {accepted, updated}`; idempotent upsert per binary UUID. `400` undecodable, `401` bad/ingest key, `413` >50 MB, `422` invalid. |
-| `GET /api/v1/health` | — | Liveness. |
+| `GET /api/v1/health` | — | Liveness (static). |
+| `GET /api/v1/ready` | — | Readiness: pings Postgres; `503` when the pool can't serve. Point load-balancer checks here. |
 
 Both report endpoints share a per-app daily ingest budget
 (`INGEST_DAILY_ROW_LIMIT`, default 250,000 rows/day): the bundled key is

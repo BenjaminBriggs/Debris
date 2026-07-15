@@ -1,0 +1,24 @@
+#extend("layout"):
+#export("title"):#(heading)#endexport
+#export("mainClass"):narrow#endexport
+#export("body"):
+<div class="page-head">
+    <div>
+        <h1>#(heading)</h1>
+        <div class="sub">This screen shows one app at a time.</div>
+    </div>
+</div>
+
+<div class="card">
+    #if(count(links) == 0):
+    <p class="empty">No apps registered yet — an admin can register one on the Apps page.</p>
+    #else:
+    <ul class="app-picker">
+        #for(link in links):
+        <li><a href="#(link.url)">#(link.name)</a></li>
+        #endfor
+    </ul>
+    #endif
+</div>
+#endexport
+#endextend

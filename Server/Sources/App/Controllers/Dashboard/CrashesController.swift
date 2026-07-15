@@ -34,7 +34,17 @@ struct CrashesController: RouteCollection, DashboardHelpers {
     }
 
     @Sendable
-    func crashes(_ req: Request) async throws -> View {
+    func crashes(_ req: Request) async throws -> Response {
+        // A single-app screen: the explicit ?app=, or the only registered
+        // app; with several apps and no scope, pick one — two apps at
+        // "1.2.0" must never interleave.
+        let navApps = try await navAppList(on: req.db)
+        guard let appID = resolvedAppScope(req, navApps: navApps) else {
+            return try await appPicker(
+                req, activeTab: "crashes", heading: "Crashes", navApps: navApps
+            ) { "/dashboard/crashes?app=\($0.id)" }
+        }
+
         // Keyset pagination on (received_on, id): `after` pages toward older
         // rows, `before` back toward newer ones. `after` wins if both appear.
         let after = CrashCursor(try? req.query.get(String.self, at: "after"))
@@ -45,19 +55,13 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let device = (try? req.query.get(String.self, at: "device")) ?? ""
         let channelParam = (try? req.query.get(String.self, at: "channel")) ?? ""
         let channel = ChannelFilter(rawValue: channelParam) ?? .all
-        // App scope (?app=<id>) from the nav selector or a version
-        // drill-down: on a multi-app server, two apps at "1.2.0" must not
-        // interleave. Malformed ids fall back to all apps.
-        let appID = UUID(uuidString: (try? req.query.get(String.self, at: "app")) ?? "")
         // Free-text search (?q=) over termination reasons, exception names,
         // non-fatal messages/keys, and stack binary names.
         let search = ((try? req.query.get(String.self, at: "q")) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         var query = CrashReportModel.query(on: req.db)
-        if let appID {
-            query = query.filter(\.$app.$id == appID)
-        }
+            .filter(\.$app.$id == appID)
         if search.isEmpty == false {
             let clause = StatsQueries.searchClause(
                 pattern: StatsQueries.searchPattern(search))
@@ -115,7 +119,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         if version.isEmpty == false { filterQuery += "&version=\(urlEncoded(version))" }
         if device.isEmpty == false { filterQuery += "&device=\(urlEncoded(device))" }
         if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
-        if let appID { filterQuery += "&app=\(appID.uuidString)" }
+        filterQuery += "&app=\(appID.uuidString)"
         if search.isEmpty == false { filterQuery += "&q=\(urlEncoded(search))" }
 
         func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
@@ -148,12 +152,13 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             selectedChannel: channel.rawValue,
             searchQuery: search,
             activeTab: "crashes",
-            navApps: try await navAppList(on: req.db),
-            selectedAppID: appID?.uuidString ?? "",
+            navApps: navApps,
+            selectedAppID: appID.uuidString,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
-        return try await req.view.render("crashes", context)
+        let view = try await req.view.render("crashes", context)
+        return try await view.encodeResponse(for: req)
     }
 
     // MARK: - Crash detail

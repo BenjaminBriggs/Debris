@@ -125,6 +125,41 @@ nav .brand svg { display: block; height: 26px; width: auto; }
 
 .nav-tabs a:hover { color: var(--text-primary); }
 
+/* Secondary screens live behind a zero-JS details/summary submenu. */
+.nav-more { position: relative; display: flex; align-items: center; }
+.nav-more summary {
+    list-style: none;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--text-muted);
+    line-height: 1;
+}
+.nav-more summary::-webkit-details-marker { display: none; }
+.nav-more summary::after { content: " ▾"; font-size: 11px; }
+.nav-more summary:hover, .nav-more summary.active { color: var(--text-primary); }
+.nav-more summary.active { font-weight: 600; }
+.nav-more-menu {
+    position: absolute;
+    top: calc(100% - 8px);
+    left: -12px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    min-width: 120px;
+    padding: 6px 0;
+    background: var(--surface-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
+}
+.nav-more-menu a {
+    margin: 0;
+    padding: 8px 14px;
+    border-bottom: none;
+}
+.nav-more-menu a.active { border-bottom: none; margin: 0; padding: 8px 14px; }
+.nav-more-menu a:hover { background: var(--surface-inset); }
+
 .nav-tabs a.active {
     color: var(--text-primary);
     font-weight: 600;

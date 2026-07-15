@@ -951,6 +951,49 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testSingleAppScreensDemandAnAppScope() async throws {
+        let alpha = AppModel(name: "Alpha", bundleID: "com.example.demo")
+        try await alpha.create(on: app.db)
+        try await seedFixtureCrash(apiKey: alpha.apiKey)
+        let sessionCookie = try await login()
+
+        // One registered app: the unscoped URL serves that app directly.
+        try await app.test(.GET, "/dashboard/crashes", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("SIGSEGV"))
+        })
+
+        // A second app appears: unscoped Crashes and Groups become the
+        // pick-an-app interstitial — never a blended multi-app list.
+        let beta = AppModel(name: "Beta", bundleID: "com.example.beta")
+        try await beta.create(on: app.db)
+        for path in ["/dashboard/crashes", "/dashboard/groups"] {
+            try await app.test(.GET, path, beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            }, afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("one app at a time"))
+                XCTAssertTrue(html.contains("?app=\(alpha.id!.uuidString)"))
+                XCTAssertTrue(html.contains("?app=\(beta.id!.uuidString)"))
+                XCTAssertFalse(html.contains("SIGSEGV"))
+            })
+        }
+
+        // Secondary screens live in the More submenu, not the tab row.
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("nav-more-menu"))
+            XCTAssertTrue(html.contains("/dashboard/digest"))
+            XCTAssertTrue(html.contains("/dashboard/ops"))
+        })
+    }
+
     func testCrashesAndGroupsTabsScopeToTheSelectedApp() async throws {
         let alpha = AppModel(name: "Alpha", bundleID: "com.example.demo")
         try await alpha.create(on: app.db)

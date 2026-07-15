@@ -29,13 +29,19 @@ struct GroupsController: RouteCollection, DashboardHelpers {
     }
 
     @Sendable
-    func groups(_ req: Request) async throws -> View {
+    func groups(_ req: Request) async throws -> Response {
+        // A single-app screen: the explicit ?app=, or the only registered
+        // app; with several apps and no scope, pick one.
+        let navApps = try await navAppList(on: req.db)
+        guard let appID = resolvedAppScope(req, navApps: navApps) else {
+            return try await appPicker(
+                req, activeTab: "groups", heading: "Crash groups", navApps: navApps
+            ) { "/dashboard/groups?app=\($0.id)" }
+        }
+
         let page = pageNumber(req)
         let state = (try? req.query.get(String.self, at: "state")) ?? ""
         let filter = StatsQueries.GroupStateFilter(rawValue: state) ?? .defaultView
-        // App scope (?app=<id>): on a multi-app server the blended list is
-        // rarely what triage wants. Malformed ids fall back to all apps.
-        let appID = UUID(uuidString: (try? req.query.get(String.self, at: "app")) ?? "")
         // Free-text search (?q=): a group matches when any member report's
         // reason/exception/non-fatal text or stack binary names match.
         let search = ((try? req.query.get(String.self, at: "q")) ?? "")
@@ -45,7 +51,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             filter: filter, appID: appID, search: search.isEmpty ? nil : search
         )
         var filterQuery = filter == .defaultView ? "" : "&state=\(urlEncoded(filter.rawValue))"
-        if let appID { filterQuery += "&app=\(appID.uuidString)" }
+        filterQuery += "&app=\(appID.uuidString)"
         if search.isEmpty == false { filterQuery += "&q=\(urlEncoded(search))" }
         let context = GroupListContext(
             groups: try await groupRows(
@@ -57,12 +63,13 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             searchQuery: search,
             filterQuery: filterQuery,
             activeTab: "groups",
-            navApps: try await navAppList(on: req.db),
-            selectedAppID: appID?.uuidString ?? "",
+            navApps: navApps,
+            selectedAppID: appID.uuidString,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
-        return try await req.view.render("groups", context)
+        let view = try await req.view.render("groups", context)
+        return try await view.encodeResponse(for: req)
     }
 
     struct GroupDetailContext: Codable {

@@ -172,8 +172,42 @@ struct CrashesController: RouteCollection, DashboardHelpers {
     }
 
     struct BreadcrumbContext: Codable {
+        /// Humanized offset from session start ("1h 2m 3s", not "+3712.4s").
         let offset: String
+        /// Gap since the previous crumb ("+12s"); empty on the first.
+        let delta: String
+        /// The last crumb before termination — visually emphasized.
+        let isLast: Bool
         let message: String
+    }
+
+    /// "1h 2m 3s" pacing for session offsets; sub-10s keeps one decimal so
+    /// rapid-fire early crumbs stay distinguishable.
+    static func breadcrumbDuration(_ seconds: Double) -> String {
+        if seconds < 10 { return String(format: "%.1fs", seconds) }
+        let total = Int(seconds.rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 { return "\(hours)h \(minutes)m \(secs)s" }
+        if minutes > 0 { return "\(minutes)m \(secs)s" }
+        return "\(secs)s"
+    }
+
+    /// Offsets stay session-relative (the wall-clock prohibition is
+    /// untouched) — this is pure display formatting plus pacing deltas.
+    static func breadcrumbContexts(_ crumbs: [Breadcrumb]) -> [BreadcrumbContext] {
+        crumbs.enumerated().map { index, crumb in
+            BreadcrumbContext(
+                offset: breadcrumbDuration(crumb.sessionOffsetSeconds),
+                delta: index == 0
+                    ? ""
+                    : "+" + breadcrumbDuration(
+                        max(crumb.sessionOffsetSeconds - crumbs[index - 1].sessionOffsetSeconds, 0)),
+                isLast: index == crumbs.count - 1,
+                message: crumb.message
+            )
+        }
     }
 
     struct ContextPair: Codable {
@@ -270,12 +304,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
                     }
                 )
             },
-            breadcrumbs: (model.breadcrumbs ?? []).map {
-                BreadcrumbContext(
-                    offset: String(format: "%.1f", $0.sessionOffsetSeconds),
-                    message: $0.message
-                )
-            },
+            breadcrumbs: Self.breadcrumbContexts(model.breadcrumbs ?? []),
             eventContext: (raw.nonFatalContext ?? [:])
                 .sorted { $0.key < $1.key }
                 .map { ContextPair(key: $0.key, value: $0.value) },

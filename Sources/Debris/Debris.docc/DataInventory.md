@@ -93,7 +93,10 @@ mappers never read the source properties:
 
 - `received_on` is a DATE. Retention deletes reports after
   `RETENTION_MONTHS` (default 6) automatically — it cannot be disabled.
-- API keys are stored as SHA-256 digests; the raw report JSON is stored
-  verbatim (`diagnostic_raw`) for re-grouping and display.
+- API keys are stored as SHA-256 digests. The report is stored re-encoded
+  from the typed wire schema (`diagnostic_raw`) for re-grouping and display —
+  stronger than verbatim: any key outside this inventory is dropped at
+  decode, so nothing beyond the schema can persist even if a client smuggles
+  it (machine-checked by the server's negative-persistence tests).
 - Under sampling, dashboard counts are estimates scaled by 1/rate; the raw
   rows remain exactly what clients sent.

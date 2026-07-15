@@ -35,25 +35,36 @@ enum Retention {
         return months
     }
 
-    /// Deletes reports received more than `days` days ago and returns how many
-    /// rows were removed — a single statement (DELETE in a CTE, then COUNT),
-    /// not a count() scan followed by a delete() scan.
+    /// Rows deleted per purge statement. Batching keeps each DELETE a short
+    /// transaction, so the first boot after downtime doesn't hold a long
+    /// lock over a giant backlog while ingest is trying to write.
+    static let purgeBatchRows = 10_000
+
+    /// Deletes reports received more than `days` days ago and returns how
+    /// many rows were removed, in `purgeBatchRows`-sized batches.
     @discardableResult
-    static func purgeReports(olderThanDays days: Int, on database: any Database) async throws -> Int {
-        try await purge(table: "crash_reports", olderThanDays: days, on: database)
+    static func purgeReports(
+        olderThanDays days: Int, batchRows: Int = purgeBatchRows, on database: any Database
+    ) async throws -> Int {
+        try await purge(
+            table: "crash_reports", olderThanDays: days, batchRows: batchRows, on: database)
     }
 
     /// Same cutoff for daily metric reports — the retention promise covers
     /// both tables.
     @discardableResult
-    static func purgeMetricsReports(olderThanDays days: Int, on database: any Database) async throws -> Int {
-        try await purge(table: "metrics_reports", olderThanDays: days, on: database)
+    static func purgeMetricsReports(
+        olderThanDays days: Int, batchRows: Int = purgeBatchRows, on database: any Database
+    ) async throws -> Int {
+        try await purge(
+            table: "metrics_reports", olderThanDays: days, batchRows: batchRows, on: database)
     }
 
     /// `table` is a compile-time constant from the two callers above, never
-    /// user input.
+    /// user input. Each loop iteration is its own statement (autocommit), so
+    /// a huge backlog never holds one long transaction.
     private static func purge(
-        table: String, olderThanDays days: Int, on database: any Database
+        table: String, olderThanDays days: Int, batchRows: Int, on database: any Database
     ) async throws -> Int {
         let cutoff = Calendar(identifier: .gregorian)
             .date(byAdding: .day, value: -days, to: Date())!
@@ -61,15 +72,27 @@ enum Retention {
             throw Abort(.internalServerError, reason: "Retention requires a SQL database")
         }
         struct CountRow: Decodable { let count: Int }
-        let row = try await sql.raw(
-            """
-            WITH deleted AS (
-                DELETE FROM \(ident: table) WHERE received_on < \(bind: cutoff) RETURNING 1
-            )
-            SELECT COUNT(*)::INT AS count FROM deleted
-            """
-        ).first(decoding: CountRow.self)
-        return row?.count ?? 0
+        var total = 0
+        while true {
+            let row = try await sql.raw(
+                """
+                WITH doomed AS (
+                    SELECT id FROM \(ident: table)
+                    WHERE received_on < \(bind: cutoff)
+                    LIMIT \(bind: batchRows)
+                ), deleted AS (
+                    DELETE FROM \(ident: table)
+                    WHERE id IN (SELECT id FROM doomed) RETURNING 1
+                )
+                SELECT COUNT(*)::INT AS count FROM deleted
+                """
+            ).first(decoding: CountRow.self)
+            let deleted = row?.count ?? 0
+            total += deleted
+            if deleted < batchRows {
+                return total
+            }
+        }
     }
 
     /// One scheduled pass: all three purges, each failure logged AND folded

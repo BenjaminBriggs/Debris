@@ -12,6 +12,13 @@ struct OpsController: RouteCollection, DashboardHelpers {
         routes.get("ops", use: ops)
     }
 
+    struct AdminEventRow: Codable {
+        let day: String
+        let actor: String
+        let action: String
+        let target: String
+    }
+
     struct OpsContext: Codable {
         let retentionMonths: Int
         /// Empty string when no scheduled pass has recorded yet.
@@ -22,6 +29,8 @@ struct OpsController: RouteCollection, DashboardHelpers {
         let sessionsPurged: Int
         let failure: String
         let ingestDailyRowLimit: Int
+        /// Latest admin actions, newest day first.
+        let events: [AdminEventRow]
         let activeTab: String
         let navApps: [NavApp]
         let selectedAppID: String
@@ -33,6 +42,7 @@ struct OpsController: RouteCollection, DashboardHelpers {
     func ops(_ req: Request) async throws -> View {
         try requireAdmin(req)
         let snapshot = try await RetentionState.load(on: req.db)
+        let events = try await AdminEvents.recent(on: req.db)
         let context = OpsContext(
             retentionMonths: Retention.months(
                 fromEnvironment: Environment.get("RETENTION_MONTHS")),
@@ -43,6 +53,12 @@ struct OpsController: RouteCollection, DashboardHelpers {
             sessionsPurged: snapshot?.sessionsPurged ?? 0,
             failure: snapshot?.failure ?? "",
             ingestDailyRowLimit: IngestQuota.dailyRowLimit(),
+            events: events.map {
+                AdminEventRow(
+                    day: dayString($0.day), actor: $0.actor,
+                    action: $0.action, target: $0.target
+                )
+            },
             activeTab: "ops",
             navApps: try await navAppList(on: req.db),
             selectedAppID: "",

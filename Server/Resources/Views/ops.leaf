@@ -30,5 +30,22 @@
     <div class="kv-row"><span class="k">Daily row quota per app</span><span class="v mono">#(ingestDailyRowLimit)</span></div>
     <p class="hint">Over-budget batches answer 429 with Retry-After; the SDK keeps the reports and retries after midnight. Raise with INGEST_DAILY_ROW_LIMIT.</p>
 </div>
+
+<div class="card flush">
+    <h2>Admin activity</h2>
+    #if(count(events) == 0):
+    <p class="empty">No admin actions recorded yet.</p>
+    #else:
+    <table>
+        <thead><tr><th>Day</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+        <tbody>
+            #for(event in events):
+            <tr><td class="mono muted">#(event.day)</td><td>#(event.actor)</td><td class="mono">#(event.action)</td><td>#(event.target)</td></tr>
+            #endfor
+        </tbody>
+    </table>
+    <p class="footnote">Latest 200 actions. Dates are day-coarse, consistent with every other stored timestamp; within a day, order is arbitrary.</p>
+    #endif
+</div>
 #endexport
 #endextend

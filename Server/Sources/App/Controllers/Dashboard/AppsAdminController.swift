@@ -145,6 +145,10 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
             response.headers.contentType = .html
             return response
         }
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "app.create",
+            target: registered.bundleID, on: req.db
+        )
         return try await keyShownOnce(req, app: registered, heading: "App registered")
     }
 
@@ -168,6 +172,10 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
             throw Abort(.notFound)
         }
         try await AppRegistration.rotateKey(for: app, on: req.db)
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "app.rotate-key",
+            target: app.bundleID, on: req.db
+        )
         return try await keyShownOnce(req, app: app, heading: "Key rotated")
     }
 
@@ -191,6 +199,10 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
             throw Abort(.notFound)
         }
         try await AppRegistration.rotateSymbolsKey(for: app, on: req.db)
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "app.rotate-symbols-key",
+            target: app.bundleID, on: req.db
+        )
         return try await keyShownOnce(req, app: app, heading: "Symbols key rotated")
     }
 
@@ -260,6 +272,10 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         }
         app.sampleRate = Double(percent) / 100
         try await app.save(on: req.db)
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "app.sample-rate",
+            target: "\(app.bundleID) → \(percent)%", on: req.db
+        )
         return req.redirect(to: "/dashboard/apps")
     }
 }

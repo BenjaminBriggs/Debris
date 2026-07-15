@@ -267,6 +267,10 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         try await ReleaseMarkers.setManual(
             appID: app.id!, appVersion: version, releasedOn: releasedOn, on: req.db
         )
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "app.release-date",
+            target: "\(app.bundleID) \(version) → \(raw)", on: req.db
+        )
         return req.redirect(to: "/dashboard/apps/\(app.id!.uuidString)/versions")
     }
 }

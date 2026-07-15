@@ -195,6 +195,8 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let eventContext: [ContextPair]
         let rawJSON: String
         let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -268,6 +270,8 @@ struct CrashesController: RouteCollection, DashboardHelpers {
                 .map { ContextPair(key: $0.key, value: $0.value) },
             rawJSON: rawJSON,
             activeTab: "crashes",
+            navApps: try await navAppList(on: req.db),
+            selectedAppID: model.$app.id.uuidString,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )

@@ -9,6 +9,10 @@ let package = Package(
         // server (macOS 26 hosts and Linux); the macOS-27-only MetricKit API
         // in the Debris target is gated purely by @available annotations.
         .macOS(.v15),
+        // Diagnostics work on visionOS (it inherits the iOS 27 annotations);
+        // MetricManager.metricReports is visionOS-unavailable, so the
+        // metrics wiring is #if !os(visionOS)-gated in DebrisReporter.
+        .visionOS("27.0"),
     ],
     products: [
         .library(name: "Debris", targets: ["Debris"]),

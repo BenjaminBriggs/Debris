@@ -50,7 +50,7 @@
 </div>
 
 <div class="card">
-    <div class="card-head"><h2>Reports per day</h2><span class="card-note">all apps · last 30 days</span></div>
+    <div class="card-head"><h2>Reports per day</h2><span class="card-note">all apps · last 30 days · <a href="/dashboard/reports-per-day.csv">CSV</a></span></div>
     #unsafeHTML(perDayChart)
     <div class="trend-headline"><span class="big-trend #(reportsTrend)">#(reportsTrend)</span><span class="muted">#(totalReports) reports over the window</span></div>
 </div>

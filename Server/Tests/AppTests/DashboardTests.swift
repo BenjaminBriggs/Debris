@@ -1792,6 +1792,61 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testCSVExportsCarryAggregatesOnly() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].installToken = UUID()
+        }
+        let sessionCookie = try await login()
+
+        try await app.test(.GET, "/dashboard/groups.csv", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(
+                res.headers.first(name: .contentType)?.hasPrefix("text/csv") ?? false)
+            let csv = res.body.string
+            XCTAssertTrue(csv.hasPrefix("signature,kind,state,assignee,count,versions,first_seen,last_seen"))
+            XCTAssertTrue(csv.contains(stored.signature!))
+            // Aggregates only: no row-level sample pointer, no tokens.
+            XCTAssertFalse(csv.contains("sample"))
+            XCTAssertFalse(csv.contains(stored.id!.uuidString))
+            XCTAssertFalse(csv.contains(stored.installToken!.uuidString))
+        })
+
+        try await app.test(
+            .GET, "/dashboard/apps/\(registered.id!.uuidString)/versions.csv",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains("1.2.0,42,1,0,1"))
+            }
+        )
+
+        try await app.test(.GET, "/dashboard/reports-per-day.csv", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.hasPrefix("day,reports"))
+        })
+
+        // Exports sit behind the dashboard session like every other screen.
+        try await app.test(.GET, "/dashboard/groups.csv", afterResponse: { res async in
+            XCTAssertEqual(res.status, .seeOther)
+        })
+    }
+
+    func testCSVFieldEscapingNeutralizesFormulasAndQuotes() {
+        XCTAssertEqual(ExportsController.csvField("plain"), "plain")
+        XCTAssertEqual(ExportsController.csvField("a,b"), "\"a,b\"")
+        XCTAssertEqual(ExportsController.csvField("say \"hi\""), "\"say \"\"hi\"\"\"")
+        XCTAssertEqual(ExportsController.csvField("=1+2"), "'=1+2")
+        XCTAssertEqual(ExportsController.csvField("@cmd"), "'@cmd")
+    }
+
     func testGroupDetailRendersSampleCallStack() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

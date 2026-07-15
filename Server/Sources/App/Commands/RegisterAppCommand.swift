@@ -27,8 +27,10 @@ struct RegisterAppCommand: AsyncCommand {
             return
         }
         context.console.print("Registered \(app.name) (\(app.bundleID))")
-        context.console.print("API key (shown once — stored hashed): \(app.apiKey)")
-        context.console.print("DebrisConfig.plist for this key:")
+        context.console.print("Ingest API key (shown once — stored hashed): \(app.apiKey)")
+        context.console.print(
+            "Symbols key for debris-symbols/CI (shown once — never bundle it): \(app.symbolsKey)")
+        context.console.print("DebrisConfig.plist for the ingest key:")
         context.console.print(AppRegistration.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate))
     }
 }
@@ -58,6 +60,36 @@ struct RotateKeyCommand: AsyncCommand {
         context.console.print("New API key (shown once — stored hashed): \(app.apiKey)")
         context.console.print("The old key no longer works. DebrisConfig.plist for the new key:")
         context.console.print(AppRegistration.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate))
+    }
+}
+
+struct RotateSymbolsKeyCommand: AsyncCommand {
+    struct Signature: CommandSignature {
+        @Option(name: "bundle-id", help: "The app's bundle identifier")
+        var bundleID: String?
+    }
+
+    var help: String {
+        "Generates a new symbols-upload key for an app (the CI-side secret for debris-symbols), invalidating the old one"
+    }
+
+    func run(using context: CommandContext, signature: Signature) async throws {
+        guard let bundleID = signature.bundleID else {
+            context.console.error("Usage: rotate-symbols-key --bundle-id <bundle id>")
+            return
+        }
+        guard
+            let app = try await AppModel.query(on: context.application.db)
+                .filter(\.$bundleID == bundleID)
+                .first()
+        else {
+            context.console.error("No app registered with bundle ID \(bundleID)")
+            return
+        }
+        try await AppRegistration.rotateSymbolsKey(for: app, on: context.application.db)
+        context.console.print(
+            "New symbols key (shown once — stored hashed, never bundle it): \(app.symbolsKey)")
+        context.console.print("The old symbols key no longer works.")
     }
 }
 

@@ -54,6 +54,10 @@
                 <input type="hidden" name="csrfToken" value="#(csrfToken)">
                 <button type="submit" class="btn-secondary">Rotate key</button>
             </form>
+            <form method="post" action="/dashboard/apps/#(app.id)/rotate-symbols-key" class="rotate-key">
+                <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                <button type="submit" class="btn-secondary">Rotate symbols key</button>
+            </form>
         </div>
         #endif
     </div>
@@ -62,7 +66,7 @@
         <p class="error">#(rejection.count) submission(s) rejected — unsupported wire schema v#(rejection.schemaVersion), last seen #(rejection.lastSeen). Fielded builds are running an incompatible SDK version and their reports are being discarded.</p>
         #endfor
         #if(count(app.symbolMaps) == 0):
-        <p class="hint">No symbol maps uploaded. Run <span class="mono">debris-symbols &lt;dSYMs&gt; --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt; --api-key &lt;key&gt;</span> to symbolicate crash detail.</p>
+        <p class="hint">No symbol maps uploaded. Run <span class="mono">debris-symbols &lt;dSYMs&gt; --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt; --api-key &lt;symbols key&gt;</span> to symbolicate crash detail. Uploads need the symbols key (dbrs_…), not the bundled ingest key.</p>
         #else:
         <div class="eyebrow">Symbol maps</div>
         <table class="symbol-maps">

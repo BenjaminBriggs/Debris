@@ -20,7 +20,10 @@ struct SymbolsController: RouteCollection {
         let api = routes.grouped("api", "v1")
         // Symbol maps are far bigger than crash batches: raise the body cap to
         // 50 MB for this route only (the global default stays 5 MB).
-        api.grouped(APIKeyAuthenticator())
+        // Symbols-key auth, NOT the bundled ingest key: symbols come from
+        // CI/developer machines, and a key extracted from a shipping IPA must
+        // not be able to rewrite the names the team reads during triage.
+        api.grouped(SymbolsKeyAuthenticator())
             .on(.POST, "symbols", body: .collect(maxSize: "50mb"), use: upload)
     }
 
@@ -59,17 +62,29 @@ struct SymbolsController: RouteCollection {
             let data = body.readData(length: body.readableBytes) ?? Data()
             submission = try JSONDecoder().decode(SymbolUploadSubmission.self, from: data)
         } catch {
-            throw Abort(.badRequest, reason: "Body is not a valid SymbolUploadSubmission")
+            throw Abort(
+                .badRequest,
+                reason: "Body is not a valid SymbolUploadSubmission"
+            )
         }
 
         guard submission.schemaVersion == Self.currentSchemaVersion else {
-            throw Abort(.unprocessableEntity, reason: "Unsupported schemaVersion \(submission.schemaVersion)")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Unsupported schemaVersion \(submission.schemaVersion)"
+            )
         }
         guard submission.symbolMaps.isEmpty == false else {
-            throw Abort(.unprocessableEntity, reason: "Empty symbolMaps")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Empty symbolMaps"
+            )
         }
         guard submission.symbolMaps.count <= Self.maxSymbolMapsPerUpload else {
-            throw Abort(.unprocessableEntity, reason: "Upload exceeds \(Self.maxSymbolMapsPerUpload) symbol maps")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Upload exceeds \(Self.maxSymbolMapsPerUpload) symbol maps"
+            )
         }
         guard
             (1...Self.maxVersionLength).contains(submission.appVersion.count),
@@ -87,11 +102,17 @@ struct SymbolsController: RouteCollection {
         var maps: [(binaryUUID: String, binaryName: String, symbols: [SymbolEntry])] = []
         for map in submission.symbolMaps {
             guard let parsed = UUID(uuidString: map.binaryUUID) else {
-                throw Abort(.unprocessableEntity, reason: "Unparseable binaryUUID \(map.binaryUUID)")
+                throw Abort(
+                    .unprocessableEntity,
+                    reason: "Unparseable binaryUUID \(map.binaryUUID)"
+                )
             }
             let uuid = parsed.uuidString
             guard seenUUIDs.insert(uuid).inserted else {
-                throw Abort(.unprocessableEntity, reason: "Duplicate binaryUUID \(uuid) in request")
+                throw Abort(
+                    .unprocessableEntity,
+                    reason: "Duplicate binaryUUID \(uuid) in request"
+                )
             }
             guard (1...Self.maxBinaryNameLength).contains(map.binaryName.count) else {
                 throw Abort(
@@ -100,7 +121,10 @@ struct SymbolsController: RouteCollection {
                 )
             }
             guard map.symbols.count <= Self.maxSymbolsPerMap else {
-                throw Abort(.unprocessableEntity, reason: "Map exceeds \(Self.maxSymbolsPerMap) symbols")
+                throw Abort(
+                    .unprocessableEntity,
+                    reason: "Map exceeds \(Self.maxSymbolsPerMap) symbols"
+                )
             }
             guard map.symbols.allSatisfy({
                 $0.name.isEmpty == false && $0.name.count <= Self.maxSymbolNameLength
@@ -111,7 +135,10 @@ struct SymbolsController: RouteCollection {
                 )
             }
             guard Self.strictlyAscending(map.symbols) else {
-                throw Abort(.unprocessableEntity, reason: "Symbol offsets must be strictly ascending")
+                throw Abort(
+                    .unprocessableEntity,
+                    reason: "Symbol offsets must be strictly ascending"
+                )
             }
             maps.append((uuid, map.binaryName, map.symbols))
         }
@@ -164,7 +191,10 @@ struct SymbolsController: RouteCollection {
         let accepted = insertedFlags.count(where: { $0 })
         let response = Response(status: .ok)
         try response.content.encode(
-            SymbolsResponse(accepted: accepted, updated: insertedFlags.count - accepted)
+            SymbolsResponse(
+                accepted: accepted,
+                updated: insertedFlags.count - accepted
+            )
         )
         return response
     }

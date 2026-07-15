@@ -1,9 +1,7 @@
 # DebrisServer
 
-Vapor 4 + PostgreSQL server for [Debris](../Debris) crash reports: an ingest
-API, and a self-contained web dashboard (server-rendered SVG charts, zero
-JavaScript, no external assets) for browsing crashes, hangs, memory exceptions
-(OOM terminations), and crash groups.
+Vapor 4 + Leaf & Fluent (PostgreSQL) server for [Debris](../Debris) crash reports: an ingest
+API, and a self-contained web dashboard (server-rendered SVG charts, no external assets) for browsing crashes, hangs, memory exceptions (OOM terminations), and crash groups.
 
 The SDK's DocC catalog documents the whole system: [How Debris
 Works](../Debris/Sources/Debris/Debris.docc/HowDebrisWorks.md) walks the
@@ -103,15 +101,22 @@ so neither can be retrieved later. Download the plist then and bundle it with
 the iOS app; if the key is lost, rotate. **Rotate key** on the apps page
 replaces the API key in one click — the old key stops working immediately,
 and the new key and plist are again shown once. Use it to invalidate a leaked
-key. The key is a low-privilege ingest token: it can only submit reports for
-its own bundle ID.
+key. The ingest key (`dbr_…`) can only submit reports for its own bundle ID —
+it ships in the app bundle and is therefore public. Symbol upload is *not*
+among its privileges: `POST /api/v1/symbols` requires the separate **symbols
+key** (`dbrs_…`), issued at registration and rotatable independently, which
+lives on CI / developer machines and must never be bundled. A key extracted
+from a shipping IPA can send junk reports for its own app, nothing more — it
+cannot rewrite the symbol names the team reads during triage or stamp release
+dates.
 
 Scripted setups can use the CLI, which shares the same code path and prints
-the key and plist to stdout:
+the keys and plist to stdout:
 
 ```sh
 swift run App register-app --name Demo --bundle-id com.example.demo
 swift run App rotate-key --bundle-id com.example.demo
+swift run App rotate-symbols-key --bundle-id com.example.demo
 ```
 
 ## Group triage
@@ -173,7 +178,7 @@ wall-clock time.
 |---|---|---|
 | `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid. |
 | `POST /api/v1/metrics` | `X-API-Key` | `MetricsSubmission` JSON, wire `schemaVersion` 2. `202 {accepted, duplicates}`; idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch (nil bundle ID allowed), `413` >5 MB, `422` unsupported version / empty batch / >50 reports / >100 histogram buckets / >16 metalFrameRate entries / >128-char layer names. |
-| `POST /api/v1/symbols` | `X-API-Key` | Symbol-map upload (see below). `200 {accepted, updated}`; idempotent upsert per binary UUID. `400` undecodable, `401` bad key, `413` >50 MB, `422` invalid. |
+| `POST /api/v1/symbols` | `X-API-Key` (symbols key `dbrs_…`, not the ingest key) | Symbol-map upload (see below). `200 {accepted, updated}`; idempotent upsert per binary UUID. `400` undecodable, `401` bad/ingest key, `413` >50 MB, `422` invalid. |
 | `GET /api/v1/health` | — | Liveness. |
 
 ## Symbolication
@@ -186,8 +191,12 @@ in the [Debris](../Debris) package (no dSYMs or Mach-O parsing server-side):
 
 ```sh
 debris-symbols MyApp.app.dSYM --app-version 1.2.0 --build-number 42 \
-    --upload https://debris.example.com --api-key dbr_...
+    --upload https://debris.example.com --api-key dbrs_...
 ```
+
+Uploads authenticate with the app's **symbols key** (`dbrs_…`, shown once at
+registration or via **Rotate symbols key**) — the bundled ingest key is
+deliberately not accepted here.
 
 The upload contract (`schemaVersion` 1) is plain JSON: `appVersion`,
 `buildNumber`, and `symbolMaps` — each with a `binaryUUID`, a `binaryName`,

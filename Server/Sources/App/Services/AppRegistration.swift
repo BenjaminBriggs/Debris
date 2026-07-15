@@ -50,6 +50,14 @@ enum AppRegistration {
         app.apiKeyDigest = AppModel.digest(app.apiKey)
         try await app.save(on: db)
     }
+
+    /// Replaces (or first mints, for apps registered before the split) the
+    /// symbols-upload key. Same show-once lifecycle as the ingest key.
+    static func rotateSymbolsKey(for app: AppModel, on db: Database) async throws {
+        app.symbolsKey = AppModel.generateSymbolsKey()
+        app.symbolsKeyDigest = AppModel.digest(app.symbolsKey)
+        try await app.save(on: db)
+    }
 }
 
 extension AppRegistration {

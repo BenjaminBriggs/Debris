@@ -790,7 +790,7 @@ final class DashboardTests: XCTestCase {
                  "symbols": [[1000, "tooLate()"]]}
             ]}
             """,
-            apiKey: registered.apiKey
+            apiKey: registered.symbolsKey
         )
 
         let sessionCookie = try await login()
@@ -932,7 +932,7 @@ final class DashboardTests: XCTestCase {
                  "symbols": [[0, "_kit"]]}
             ]}
             """,
-            apiKey: registered.apiKey
+            apiKey: registered.symbolsKey
         )
 
         let today = Date().formatted(

@@ -32,20 +32,26 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let page = pageNumber(req)
         let state = (try? req.query.get(String.self, at: "state")) ?? ""
         let filter = StatsQueries.GroupStateFilter(rawValue: state) ?? .defaultView
+        // App scope (?app=<id>): on a multi-app server the blended list is
+        // rarely what triage wants. Malformed ids fall back to all apps.
+        let appID = UUID(uuidString: (try? req.query.get(String.self, at: "app")) ?? "")
         let summaries = try await StatsQueries.groups(
             on: req.db, limit: DashboardController.pageSize + 1, offset: (page - 1) * DashboardController.pageSize,
-            filter: filter
+            filter: filter, appID: appID
         )
+        var filterQuery = filter == .defaultView ? "" : "&state=\(urlEncoded(filter.rawValue))"
+        if let appID { filterQuery += "&app=\(appID.uuidString)" }
         let context = GroupListContext(
-            groups: try await groupRows(Array(summaries.prefix(DashboardController.pageSize)), on: req.db),
+            groups: try await groupRows(
+                Array(summaries.prefix(DashboardController.pageSize)), on: req.db, appID: appID),
             page: page,
             hasNext: summaries.count > DashboardController.pageSize,
             hasPrevious: page > 1,
             selectedState: filter.rawValue,
-            filterQuery: filter == .defaultView ? "" : "&state=\(urlEncoded(filter.rawValue))",
+            filterQuery: filterQuery,
             activeTab: "groups",
             navApps: try await navAppList(on: req.db),
-            selectedAppID: "",
+            selectedAppID: appID?.uuidString ?? "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )

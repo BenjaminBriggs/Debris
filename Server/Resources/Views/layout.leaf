@@ -31,7 +31,7 @@
 
             <div class="nav-right">
                 #if(navApps):
-                <form method="get" action="/dashboard" class="app-select">
+                <form method="get" #if(activeTab == "crashes"):action="/dashboard/crashes"#elseif(activeTab == "groups"):action="/dashboard/groups"#else:action="/dashboard"#endif class="app-select">
                     <select name="app" aria-label="Select app">
                         <option value="">All apps</option>
                         #for(app in navApps):

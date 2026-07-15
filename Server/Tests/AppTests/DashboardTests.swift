@@ -951,6 +951,56 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testCrashesAndGroupsTabsScopeToTheSelectedApp() async throws {
+        let alpha = AppModel(name: "Alpha", bundleID: "com.example.demo")
+        try await alpha.create(on: app.db)
+        let beta = AppModel(name: "Beta", bundleID: "com.example.beta")
+        try await beta.create(on: app.db)
+
+        // Both apps report the same version string — the classic interleave.
+        try await seedFixtureCrash(apiKey: alpha.apiKey) { submission in
+            submission.reports[0].appVersion = "1.2.0"
+            submission.reports[0].diagnostics[0].terminationReason = "ALPHA-ONLY-REASON"
+        }
+        try await seedFixtureCrash(apiKey: beta.apiKey) { submission in
+            submission.reports[0].appBundleID = "com.example.beta"
+            submission.reports[0].appVersion = "1.2.0"
+            submission.reports[0].diagnostics[0].signal = 6
+            submission.reports[0].diagnostics[0].terminationReason = "BETA-ONLY-REASON"
+        }
+        let sessionCookie = try await login()
+
+        // Unscoped blends both; scoped shows one and carries the scope in
+        // the filter form and pagination base.
+        try await app.test(
+            .GET, "/dashboard/crashes?version=1.2.0&app=\(alpha.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("SIGSEGV"))
+                XCTAssertFalse(html.contains("SIGABRT"))
+            }
+        )
+
+        try await app.test(
+            .GET, "/dashboard/groups?app=\(beta.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("SIGABRT"))
+                XCTAssertFalse(html.contains("SIGSEGV"))
+                // The nav selector remembers the scope on list tabs.
+                XCTAssertTrue(html.contains("value=\"\(beta.id!.uuidString)\" selected"))
+            }
+        )
+    }
+
     func testAdminActionsAppearOnTheOpsPage() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

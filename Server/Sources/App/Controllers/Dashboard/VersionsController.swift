@@ -80,7 +80,8 @@ struct VersionsController: RouteCollection, DashboardHelpers {
                 newGroups: newGroupsByVersion["\(summary.appVersion)\u{0}\(summary.buildNumber)"] ?? 0,
                 firstSeen: dayString(summary.firstSeen),
                 lastSeen: dayString(summary.lastSeen),
-                crashesLink: "/dashboard/crashes?version=\(urlEncoded(summary.appVersion))",
+                // App-scoped: two apps at "1.2.0" must not interleave.
+                crashesLink: "/dashboard/crashes?version=\(urlEncoded(summary.appVersion))&app=\(id.uuidString)",
                 adoption: adoptionShare(adoption, version: summary.appVersion),
                 released: releaseDates[summary.appVersion].map(dayString) ?? ""
             )

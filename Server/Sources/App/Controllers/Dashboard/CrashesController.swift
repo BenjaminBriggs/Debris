@@ -23,6 +23,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let selectedKind: String
         let selectedVersion: String
         let selectedChannel: String
+        let searchQuery: String
         let activeTab: String
         let navApps: [NavApp]
         let selectedAppID: String
@@ -45,10 +46,19 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         // drill-down: on a multi-app server, two apps at "1.2.0" must not
         // interleave. Malformed ids fall back to all apps.
         let appID = UUID(uuidString: (try? req.query.get(String.self, at: "app")) ?? "")
+        // Free-text search (?q=) over termination reasons, exception names,
+        // non-fatal messages/keys, and stack binary names.
+        let search = ((try? req.query.get(String.self, at: "q")) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
 
         var query = CrashReportModel.query(on: req.db)
         if let appID {
             query = query.filter(\.$app.$id == appID)
+        }
+        if search.isEmpty == false {
+            let clause = StatsQueries.searchClause(
+                pattern: StatsQueries.searchPattern(search))
+            query = query.filter(.sql(embed: "\(clause)"))
         }
         if kind.isEmpty == false {
             query = query.filter(\.$kind == kind)
@@ -99,6 +109,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         if version.isEmpty == false { filterQuery += "&version=\(urlEncoded(version))" }
         if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
         if let appID { filterQuery += "&app=\(appID.uuidString)" }
+        if search.isEmpty == false { filterQuery += "&q=\(urlEncoded(search))" }
 
         func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
             guard let model, let id = model.id else { return "" }
@@ -124,6 +135,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             selectedKind: kind,
             selectedVersion: version,
             selectedChannel: channel.rawValue,
+            searchQuery: search,
             activeTab: "crashes",
             navApps: try await navAppList(on: req.db),
             selectedAppID: appID?.uuidString ?? "",

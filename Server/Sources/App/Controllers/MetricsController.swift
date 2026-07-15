@@ -233,7 +233,7 @@ struct MetricsController: RouteCollection {
 
     // MARK: - Raw insert
 
-    private static let insertColumns = [
+    static let insertColumns = [
         "id", "client_report_id", "app_id", "received_on",
         "window_start", "window_end", "app_version", "build_number",
         "os_version", "platform", "device_model", "is_testflight_app",

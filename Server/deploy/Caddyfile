@@ -1,0 +1,29 @@
+# Debris reverse proxy — Caddy edition.
+#
+# The app promises client IPs are never read, stored, or logged; a default
+# proxy config is where that promise usually dies (access logs = client IP +
+# path + wall-clock time for every crash report). Caddy is the easy path:
+# it writes NO HTTP access logs unless a `log` directive is added — so the
+# rule here is simply: do not add one to this site.
+#
+# TLS is automatic (ACME) for a public hostname. Set PUBLIC_BASE_URL on the
+# app to https://<this hostname>.
+
+debris.example.com {
+	# No `log` directive: no access logs. Keep it that way.
+
+	# Deliberately NOT forwarding client addresses: the app never reads
+	# them, so strip rather than trust-and-ignore.
+	reverse_proxy 127.0.0.1:8080 {
+		header_up -X-Forwarded-For
+		header_up -X-Real-IP
+	}
+
+	# Body limit covering symbol uploads (the app enforces 50 MB there and
+	# 5 MB on ingest routes itself).
+	request_body {
+		max_size 50MB
+	}
+
+	encode gzip
+}

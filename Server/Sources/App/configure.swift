@@ -5,8 +5,9 @@ import Vapor
 
 func configure(_ app: Application) async throws {
     // Privacy: no request/access logging anywhere in this app. Client IPs are
-    // never read (`req.remoteAddress` is unused) and must not be logged. If a
-    // reverse proxy fronts this server, configure it to not log ingest paths.
+    // never read (`req.remoteAddress` is unused) and must not be logged —
+    // NoIPLoggingTests fails if either regresses. A fronting proxy must keep
+    // the promise too: use the no-access-log configs in deploy/.
     app.logger.logLevel = Environment.get("LOG_LEVEL")
         .flatMap { Logger.Level(rawValue: $0) } ?? .notice
 

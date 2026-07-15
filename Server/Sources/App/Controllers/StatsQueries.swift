@@ -56,6 +56,7 @@ enum StatsQueries {
     static func crashesPerDay(on db: Database, days: Int = 30, appID: UUID? = nil) async throws -> [DayCount] {
         guard let sql = db as? SQLDatabase else { return [] }
         let query: SQLQueryString
+        
         if let appID {
             query = """
                 SELECT received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
@@ -71,6 +72,7 @@ enum StatsQueries {
                 GROUP BY received_on ORDER BY received_on
                 """
         }
+        
         return try await sql.raw(query).all(decoding: DayCount.self)
     }
 
@@ -88,6 +90,7 @@ enum StatsQueries {
     ) async throws -> [SignatureDayCount] {
         guard let sql = db as? SQLDatabase, signatures.isEmpty == false else { return [] }
         let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
+        
         return try await sql.raw(
             """
             SELECT signature, received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
@@ -135,6 +138,7 @@ enum StatsQueries {
             let signature: String
             let users: Int
         }
+        
         let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
         let rows = try await sql.raw(
             """
@@ -149,6 +153,7 @@ enum StatsQueries {
             ) tokens GROUP BY signature
             """
         ).all(decoding: Row.self)
+        
         return Dictionary(uniqueKeysWithValues: rows.map { ($0.signature, $0.users) })
     }
 
@@ -168,6 +173,7 @@ enum StatsQueries {
                 case users
             }
         }
+        
         let active = try await sql.raw(
             """
             SELECT app_id, round(sum(w))::int AS users FROM (
@@ -181,6 +187,7 @@ enum StatsQueries {
             ) tokens GROUP BY app_id
             """
         ).all(decoding: Row.self)
+        
         let crashed = try await sql.raw(
             """
             SELECT app_id, round(sum(w))::int AS users FROM (
@@ -195,6 +202,7 @@ enum StatsQueries {
             ) tokens GROUP BY app_id
             """
         ).all(decoding: Row.self)
+        
         let crashedByApp = Dictionary(uniqueKeysWithValues: crashed.map { ($0.appID, $0.users) })
         var counts: [UUID: (active: Int, crashed: Int)] = [:]
         for row in active {
@@ -543,9 +551,38 @@ enum StatsQueries {
         ).all(decoding: SymbolMapSummary.self)
     }
 
+    /// The ILIKE pattern for a user search string: wildcards escaped, then
+    /// wrapped in %…% for substring matching.
+    static func searchPattern(_ raw: String) -> String {
+        let escaped = raw
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+        return "%\(escaped)%"
+    }
+
+    /// The searchable text of one crash_reports row (`table` is the alias
+    /// in the caller's query, never user input): termination reason, ObjC
+    /// exception name, non-fatal message/key, and the stack's binary names.
+    /// Deliberately NOT the signature — it's a SHA-256 digest, substring
+    /// search over it is meaningless.
+    static func searchClause(pattern: String, table: String = "crash_reports") -> SQLQueryString {
+        """
+        (\(ident: table).termination_reason ILIKE \(bind: pattern)
+         OR \(ident: table).diagnostic_raw->>'objcExceptionName' ILIKE \(bind: pattern)
+         OR \(ident: table).diagnostic_raw->>'nonFatalMessage' ILIKE \(bind: pattern)
+         OR \(ident: table).diagnostic_raw->>'nonFatalKey' ILIKE \(bind: pattern)
+         OR EXISTS (
+            SELECT 1 FROM jsonb_each(\(ident: table).call_stack_tree->'binaryInfo') AS binary_info(uuid, info)
+            WHERE binary_info.info->>'name' ILIKE \(bind: pattern)
+         ))
+        """
+    }
+
     static func groups(
         on db: Database, limit: Int = 100, offset: Int = 0,
-        filter: GroupStateFilter = .defaultView, appID: UUID? = nil
+        filter: GroupStateFilter = .defaultView, appID: UUID? = nil,
+        search: String? = nil
     ) async throws -> [GroupSummary] {
         guard let sql = db as? SQLDatabase else { return [] }
         // Effective state per signature across apps: regressed > ignored >
@@ -563,6 +600,10 @@ enum StatsQueries {
         let appScope: SQLQueryString = appID.map { (id: UUID) -> SQLQueryString in
             "AND app_id = \(bind: id)"
         } ?? ""
+        // A group matches when ANY of its member reports matches.
+        let searchScope: SQLQueryString = search.map { (raw: String) -> SQLQueryString in
+            "AND \(searchClause(pattern: searchPattern(raw), table: "cr"))"
+        } ?? ""
         return try await sql.raw(
             """
             WITH g AS (
@@ -573,8 +614,8 @@ enum StatsQueries {
                        max(received_on) AS last_seen,
                        count(DISTINCT app_version)::int AS versions,
                        (array_agg(id ORDER BY received_on DESC))[1] AS sample_id
-                FROM crash_reports
-                WHERE signature IS NOT NULL \(appScope)
+                FROM crash_reports cr
+                WHERE signature IS NOT NULL \(appScope) \(searchScope)
                 GROUP BY signature
             ), s AS (
                 SELECT signature, max(CASE state WHEN 'regressed' THEN 3

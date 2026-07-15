@@ -19,6 +19,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let hasNext: Bool
         let hasPrevious: Bool
         let selectedState: String
+        let searchQuery: String
         let filterQuery: String
         let activeTab: String
         let navApps: [NavApp]
@@ -35,12 +36,17 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         // App scope (?app=<id>): on a multi-app server the blended list is
         // rarely what triage wants. Malformed ids fall back to all apps.
         let appID = UUID(uuidString: (try? req.query.get(String.self, at: "app")) ?? "")
+        // Free-text search (?q=): a group matches when any member report's
+        // reason/exception/non-fatal text or stack binary names match.
+        let search = ((try? req.query.get(String.self, at: "q")) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let summaries = try await StatsQueries.groups(
             on: req.db, limit: DashboardController.pageSize + 1, offset: (page - 1) * DashboardController.pageSize,
-            filter: filter, appID: appID
+            filter: filter, appID: appID, search: search.isEmpty ? nil : search
         )
         var filterQuery = filter == .defaultView ? "" : "&state=\(urlEncoded(filter.rawValue))"
         if let appID { filterQuery += "&app=\(appID.uuidString)" }
+        if search.isEmpty == false { filterQuery += "&q=\(urlEncoded(search))" }
         let context = GroupListContext(
             groups: try await groupRows(
                 Array(summaries.prefix(DashboardController.pageSize)), on: req.db, appID: appID),
@@ -48,6 +54,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             hasNext: summaries.count > DashboardController.pageSize,
             hasPrevious: page > 1,
             selectedState: filter.rawValue,
+            searchQuery: search,
             filterQuery: filterQuery,
             activeTab: "groups",
             navApps: try await navAppList(on: req.db),

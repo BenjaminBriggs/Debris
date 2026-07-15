@@ -35,6 +35,9 @@
             <option value="testflight" #if(selectedChannel == "testflight"):selected#endif>TestFlight</option>
         </select>
     </label>
+    <label>Search
+        <input type="search" name="q" value="#(searchQuery)" placeholder="reason, exception, binary…">
+    </label>
     <button type="submit" class="btn-primary">Filter</button>
 </form>
 

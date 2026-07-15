@@ -1001,6 +1001,58 @@ final class DashboardTests: XCTestCase {
         )
     }
 
+    func testTextSearchFiltersCrashesAndGroups() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].diagnostics[0].terminationReason = "WATCHDOG timeout in checkout"
+        }
+        try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].diagnostics[0].signal = 6
+            submission.reports[0].diagnostics[0].terminationReason = "Namespace SIGNAL"
+        }
+        let sessionCookie = try await login()
+
+        // Case-insensitive match on termination reason.
+        try await app.test(.GET, "/dashboard/crashes?q=watchdog", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            // The matching row is the SIGSEGV crash (its reason is the
+            // WATCHDOG text; summaries render the signal form).
+            let html = res.body.string
+            XCTAssertTrue(html.contains("SIGSEGV"))
+            XCTAssertFalse(html.contains("SIGABRT"))
+        })
+
+        // Wildcards in the query are literals, not LIKE syntax.
+        try await app.test(.GET, "/dashboard/crashes?q=%25%25", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("No diagnostics match"))
+        })
+
+        // Groups match when any member matches — here via a binary name
+        // from the call stack, which both groups share.
+        try await app.test(.GET, "/dashboard/groups?q=demoapp", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("SIGSEGV"))
+            XCTAssertTrue(html.contains("SIGABRT"))
+        })
+        try await app.test(.GET, "/dashboard/groups?q=watchdog+timeout", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("SIGSEGV"))
+            XCTAssertFalse(html.contains("SIGABRT"))
+        })
+    }
+
     func testAdminActionsAppearOnTheOpsPage() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

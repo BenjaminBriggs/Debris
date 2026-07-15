@@ -8,6 +8,7 @@ actor UploadCoordinator {
     private let diagnosticsUploader: BatchUploader<CrashReport>
     private let metricsUploader: BatchUploader<MetricsReport>
     private let status: StatusStore
+    private let optOut: OptOutStore
     /// Minimum seconds between successful drains; `0` means always due.
     private let interval: TimeInterval
     /// Injected for tests.
@@ -28,12 +29,14 @@ actor UploadCoordinator {
         metricsUploader: BatchUploader<MetricsReport>,
         status: StatusStore,
         interval: TimeInterval,
+        optOut: OptOutStore = OptOutStore(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.diagnosticsUploader = diagnosticsUploader
         self.metricsUploader = metricsUploader
         self.status = status
         self.interval = interval
+        self.optOut = optOut
         self.now = now
     }
 
@@ -47,6 +50,9 @@ actor UploadCoordinator {
     /// Drains without the due-check. Diagnostics first, then metrics.
     /// No-op while another drain is in flight (see `isDraining`).
     func drainNow() async {
+        // The opt-out gate for uploads: reports queued by previous sessions
+        // must not leave the device once the user said no.
+        if optOut.isOptedOut { return }
         if isDraining { return }
         isDraining = true
         defer { isDraining = false }

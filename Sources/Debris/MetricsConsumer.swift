@@ -24,10 +24,14 @@ final class MetricsConsumer: Sendable {
         metricsStore: PendingStore<MetricsReport>,
         statusStore: StatusStore,
         coordinator: UploadCoordinator,
-        installToken: InstallTokenStore
+        installToken: InstallTokenStore,
+        optOut: OptOutStore = OptOutStore()
     ) {
         task = Task {
             for await report in manager.metricReports {
+                // Checked per delivery: opting out stops persistence (the
+                // debug-UI snapshot included) at the next event.
+                guard optOut.isOptedOut == false else { continue }
                 guard var wire = MetricsMapper.report(
                     from: report, collects: configuration.metricsCollects) else { continue }
                 // Out-of-cohort installs queue nothing (see the diagnostics

@@ -72,8 +72,37 @@ public final class DebrisReporter: Sendable {
     }
 
     private let state = OSAllocatedUnfairLock<Started?>(initialState: nil)
+    /// The persisted "share diagnostics" toggle — usable before `start()`.
+    private let optOut = OptOutStore()
 
     private init() {}
+
+    /// Whether collection and upload are enabled (default true). The value
+    /// is persisted: opting out stops new diagnostics, metrics, breadcrumbs,
+    /// and non-fatals from being saved AND stops queued reports from earlier
+    /// sessions from uploading — effective immediately, surviving restarts.
+    public var isCollectionEnabled: Bool {
+        optOut.isOptedOut == false
+    }
+
+    /// Sets the persisted "share diagnostics" toggle. Callable before or
+    /// after `start()`. Disabling does not delete already-queued data —
+    /// pair with `purgeLocalData()` for a full "forget me".
+    public func setCollectionEnabled(_ enabled: Bool) {
+        optOut.setOptedOut(enabled == false)
+        if enabled == false {
+            logger.notice("Debris collection disabled by user opt-out")
+        }
+    }
+
+    /// Deletes everything Debris stored on this device: pending report
+    /// queues, breadcrumb session logs, upload status, and the install
+    /// token. The opt-out preference survives. A later opt-in starts from a
+    /// fresh install token — nothing links across the purge.
+    public func purgeLocalData() {
+        optOut.purgeLocalData()
+        logger.notice("Debris local data purged")
+    }
 
     /// Loads DebrisConfig.plist (downloaded from the Debris dashboard) from
     /// the main bundle and starts collecting.
@@ -93,7 +122,8 @@ public final class DebrisReporter: Sendable {
                 metricsUploader: BatchUploader<MetricsReport>(
                     configuration: configuration, store: metricsStore),
                 status: statusStore,
-                interval: configuration.uploadInterval
+                interval: configuration.uploadInterval,
+                optOut: optOut
             )
             let breadcrumbs = BreadcrumbStore()
             let installToken = InstallTokenStore()
@@ -106,7 +136,8 @@ public final class DebrisReporter: Sendable {
                 store: diagnosticsStore,
                 coordinator: coordinator,
                 breadcrumbs: breadcrumbs,
-                installToken: installToken
+                installToken: installToken,
+                optOut: optOut
             )
             #if !os(visionOS)
             let metricsConsumer = MetricsConsumer(
@@ -115,7 +146,8 @@ public final class DebrisReporter: Sendable {
                 metricsStore: metricsStore,
                 statusStore: statusStore,
                 coordinator: coordinator,
-                installToken: installToken
+                installToken: installToken,
+                optOut: optOut
             )
             #endif
             let foregroundObserver = ForegroundObserver(coordinator: coordinator)
@@ -170,6 +202,7 @@ public final class DebrisReporter: Sendable {
     /// for that session. Do not put user content in messages — they are
     /// uploaded with crash reports. No-op before `start()`.
     public func addBreadcrumb(_ message: String) {
+        guard isCollectionEnabled else { return }
         guard let breadcrumbs = state.withLock({ $0?.breadcrumbs }) else {
             logger.warning("addBreadcrumb(_:) called before start(); breadcrumb dropped")
             return
@@ -204,6 +237,7 @@ public final class DebrisReporter: Sendable {
     public func capture(
         _ message: String, key: String? = nil, context: [String: String]? = nil
     ) {
+        guard isCollectionEnabled else { return }
         let started: Started? = state.withLock { current in
             guard var updated = current,
                   updated.configuration.collects.contains(.nonFatals),

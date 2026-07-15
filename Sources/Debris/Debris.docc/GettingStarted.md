@@ -44,6 +44,22 @@ try DebrisReporter.shared.start()   // reads DebrisConfig.plist
 Manual setups and tests can pass a ``DebrisConfiguration`` directly via
 ``DebrisReporter/start(configuration:)``.
 
+## User opt-out
+
+Back a "share diagnostics" toggle with
+``DebrisReporter/setCollectionEnabled(_:)`` — persisted, callable before or
+after `start()`. Disabling stops new diagnostics, metrics, breadcrumbs, and
+non-fatals from being saved *and* stops reports queued by earlier sessions
+from uploading. For a full "forget me", pair it with
+``DebrisReporter/purgeLocalData()``, which deletes the pending queues,
+breadcrumb logs, upload status, and the install token — a later opt-in
+starts from a fresh token, so nothing links across the purge.
+
+```swift
+DebrisReporter.shared.setCollectionEnabled(false)
+DebrisReporter.shared.purgeLocalData()
+```
+
 ## Breadcrumbs
 
 Record app events to see what led up to a crash:

@@ -22,12 +22,16 @@ final class DiagnosticReportConsumer: Sendable {
         store: PendingStore<CrashReport>,
         coordinator: UploadCoordinator,
         breadcrumbs: BreadcrumbStore,
-        installToken: InstallTokenStore
+        installToken: InstallTokenStore,
+        optOut: OptOutStore = OptOutStore()
     ) {
         task = Task {
             // Reports generally arrive on the launch after the incident, so
             // the trail that led up to a crash is the previous session's log.
             for await diagnosticReport in manager.diagnosticReports {
+                // Checked per delivery, not once: opting out mid-session
+                // stops persistence at the next event.
+                guard optOut.isOptedOut == false else { continue }
                 guard var report = DiagnosticMapper.report(
                     from: diagnosticReport, collects: configuration.collects) else { continue }
                 // Sampling: out-of-cohort installs (roll ≥ sample_rate) queue

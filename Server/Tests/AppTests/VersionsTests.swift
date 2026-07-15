@@ -298,9 +298,11 @@ final class VersionsTests: XCTestCase {
                 XCTAssertEqual(res.status, .ok)
                 let html = self.compact(res.body.string)
                 // Build, adoption/released placeholders (no tokens or markers
-                // seeded), crashes, hangs, groups, new groups, first/last seen.
+                // seeded), symbols coverage ("no maps" — nothing uploaded),
+                // crashes, hangs, groups, new groups, first/last seen.
                 let placeholders = "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
                     + "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
+                    + "<td class=\"num\"><span class=\"badge\">no maps</span></td>"
                 XCTAssertTrue(html.contains(
                     ">1.1.0</a></td><td>2</td>" + placeholders
                         + "<td>2</td><td>1</td><td>2</td><td>1</td>"

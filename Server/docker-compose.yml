@@ -65,6 +65,23 @@ services:
       timeout: 5s
       retries: 5
 
+  # Daily pg_dump into the backup_data volume, pruned on the retention
+  # window (dump archives are the retention leak — see deploy/backup.sh).
+  # Restore rehearsal is documented in README ▸ Backups.
+  backup:
+    image: postgres:17
+    container_name: debris-backup
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: admin123
+      RETENTION_MONTHS: "6"
+    volumes:
+      - backup_data:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+
   pgadmin:
     image: dpage/pgadmin4:9
     container_name: debris-pgadmin
@@ -84,3 +101,4 @@ services:
 volumes:
   postgres_data:
   pgadmin_data:
+  backup_data:

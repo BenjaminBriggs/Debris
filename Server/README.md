@@ -253,6 +253,33 @@ stored `created_on` is day-coarse.
   default with a warning). `swift run App purge --older-than-days N` still
   works for one-off runs with an explicit day cutoff.
 
+## Backups
+
+The `postgres_data` volume is the entire durability story, so the compose
+stack includes a `backup` sidecar: one `pg_dump -Fc` per day into the
+`backup_data` volume (see [`deploy/backup.sh`](deploy/backup.sh)).
+
+**Rotation is load-bearing for privacy, not just disk space.** Dump
+archives are the retention leak: the app deletes reports after
+`RETENTION_MONTHS`, but a dump taken before the purge still holds them.
+Backup files therefore age out on the same window (set the sidecar's
+`RETENTION_MONTHS` to match the app's), so nothing outlives the promise by
+more than one window.
+
+Restore path — rehearse it before you need it:
+
+```sh
+docker compose exec backup sh -c 'ls -lh /backups'   # pick a dump
+docker compose stop app
+docker compose exec backup pg_restore -h postgres -U admin -d debris \
+    --clean --if-exists /backups/debris-2026-07-15.dump
+docker compose start app
+```
+
+Restored rows that are already past the retention window self-heal: the
+boot purge deletes them at the next start. That is expected behavior, not
+data loss — the restore brings back the window, not the leak.
+
 ## Deployment
 
 Serve behind TLS — and behind a proxy that keeps the no-IP promise: a

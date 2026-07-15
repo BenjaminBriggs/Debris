@@ -71,6 +71,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let count: Int
         let state: String
         let notes: String
+        let assignee: String
+        let issueURL: String
         let resolvedInVersion: String
         let latestVersion: String
         let versionChart: String
@@ -122,6 +124,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             count: count,
             state: groupState?.state ?? "open",
             notes: groupState?.notes ?? "",
+            assignee: groupState?.assignee ?? "",
+            issueURL: groupState?.issueURL ?? "",
             resolvedInVersion: groupState?.resolvedInAppVersion ?? "",
             latestVersion: sample?.appVersion ?? "",
             versionChart: SVGChart.rows(flooredBars(byVersion)),
@@ -157,6 +161,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             let action: String
             let version: String?
             let notes: String?
+            let assignee: String?
+            let issueURL: String?
         }
         let form = try req.content.decode(Form.self)
         guard req.isValidCSRF(form.csrfToken) else {
@@ -190,20 +196,40 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             // "Resolved in" only makes sense for resolve; ignore clears it.
             let version = state == .resolved ? trimmedOrNil(form.version) : nil
             let notes = trimmedOrNil(form.notes)
+            let assignee = trimmedOrNil(form.assignee).map { String($0.prefix(200)) }
+            let issueURL = trimmedOrNil(form.issueURL)
+            // The issue link renders as an anchor, so only validated https
+            // URLs are accepted — never javascript: or bare text.
+            if let issueURL {
+                guard
+                    issueURL.count <= 500,
+                    let parsed = URL(string: issueURL),
+                    parsed.scheme?.lowercased() == "https",
+                    parsed.host?.isEmpty == false
+                else {
+                    throw Abort(.badRequest, reason: "issueURL must be a valid https URL")
+                }
+            }
             // nil → SQL NULL, matching IngestController's raw-insert idiom.
             let versionExpr: any SQLExpression = version.map { SQLBind($0) } ?? SQLLiteral.null
             let notesExpr: any SQLExpression = notes.map { SQLBind($0) } ?? SQLLiteral.null
+            let assigneeExpr: any SQLExpression = assignee.map { SQLBind($0) } ?? SQLLiteral.null
+            let issueExpr: any SQLExpression = issueURL.map { SQLBind($0) } ?? SQLLiteral.null
             for appID in appIDs {
                 try await sql.raw(
                     """
                     INSERT INTO group_states
-                        (id, app_id, signature, state, resolved_in_app_version, notes, updated_on)
+                        (id, app_id, signature, state, resolved_in_app_version, notes,
+                         assignee, issue_url, updated_on)
                     VALUES (\(bind: UUID()), \(bind: appID), \(bind: signature),
-                            \(bind: state.rawValue), \(versionExpr), \(notesExpr), CURRENT_DATE)
+                            \(bind: state.rawValue), \(versionExpr), \(notesExpr),
+                            \(assigneeExpr), \(issueExpr), CURRENT_DATE)
                     ON CONFLICT (app_id, signature) DO UPDATE SET
                         state = EXCLUDED.state,
                         resolved_in_app_version = EXCLUDED.resolved_in_app_version,
                         notes = EXCLUDED.notes,
+                        assignee = EXCLUDED.assignee,
+                        issue_url = EXCLUDED.issue_url,
                         updated_on = EXCLUDED.updated_on
                     """
                 ).run()

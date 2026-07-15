@@ -27,6 +27,15 @@ final class GroupStateModel: Model, @unchecked Sendable {
     @OptionalField(key: "notes")
     var notes: String?
 
+    /// Free text — dashboard identities are OIDC emails, there is no user
+    /// table to reference.
+    @OptionalField(key: "assignee")
+    var assignee: String?
+
+    /// Validated https URL at POST; rendered as a plain anchor.
+    @OptionalField(key: "issue_url")
+    var issueURL: String?
+
     @Field(key: "updated_on")
     var updatedOn: Date
 

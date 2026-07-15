@@ -18,12 +18,31 @@
     #if(state == "regressed"):
     <div class="callout">This group was resolved#if(resolvedInVersion != ""): in <b>#(resolvedInVersion)</b>#endif, then reappeared — automatically flipped to regressed.</div>
     #endif
+    #if(assignee != "" || issueURL != "" || notes != ""):
+    <div class="kv-rows">
+        #if(assignee != ""):
+        <div class="kv-row"><span class="k">Assignee</span><span class="v">#(assignee)</span></div>
+        #endif
+        #if(issueURL != ""):
+        <div class="kv-row"><span class="k">Issue</span><span class="v"><a href="#(issueURL)" rel="noopener noreferrer">#(issueURL)</a></span></div>
+        #endif
+        #if(notes != ""):
+        <div class="kv-row"><span class="k">Notes</span><span class="v">#(notes)</span></div>
+        #endif
+    </div>
+    #endif
     <div class="triage-actions">
         <form method="post" action="/dashboard/groups/#(signature)/state">
             <input type="hidden" name="csrfToken" value="#(csrfToken)">
             <input type="hidden" name="action" value="resolve">
             <label>Fixed in version
                 <input type="text" name="version" value="#(latestVersion)">
+            </label>
+            <label>Assignee
+                <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix">
+            </label>
+            <label>Issue URL
+                <input type="url" name="issueURL" value="#(issueURL)" placeholder="https://…">
             </label>
             <label>Notes
                 <textarea name="notes" rows="2">#(notes)</textarea>

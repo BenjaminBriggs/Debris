@@ -31,6 +31,9 @@ enum StatsQueries {
         let versions: Int
         let sampleID: UUID
         let state: String
+        /// Owner from group_states (max across apps when a signature spans
+        /// several — in practice one).
+        let assignee: String?
 
         enum CodingKeys: String, CodingKey {
             case signature, kind, count
@@ -39,6 +42,7 @@ enum StatsQueries {
             case versions
             case sampleID = "sample_id"
             case state
+            case assignee
         }
     }
 
@@ -620,11 +624,13 @@ enum StatsQueries {
             ), s AS (
                 SELECT signature, max(CASE state WHEN 'regressed' THEN 3
                                                  WHEN 'ignored'  THEN 2
-                                                 WHEN 'resolved' THEN 1 END) AS pri
+                                                 WHEN 'resolved' THEN 1 END) AS pri,
+                       max(assignee) AS assignee
                 FROM group_states GROUP BY signature
             )
             SELECT g.*, CASE s.pri WHEN 3 THEN 'regressed' WHEN 2 THEN 'ignored'
-                                   WHEN 1 THEN 'resolved' ELSE 'open' END AS state
+                                   WHEN 1 THEN 'resolved' ELSE 'open' END AS state,
+                   s.assignee AS assignee
             FROM g LEFT JOIN s USING (signature)
             WHERE \(unsafeRaw: stateFilter)
             ORDER BY count DESC
@@ -715,11 +721,15 @@ enum StatsQueries {
         let state: String
         let resolvedInAppVersion: String?
         let notes: String?
+        let assignee: String?
+        let issueURL: String?
 
         enum CodingKeys: String, CodingKey {
             case state
             case resolvedInAppVersion = "resolved_in_app_version"
             case notes
+            case assignee
+            case issueURL = "issue_url"
         }
     }
 
@@ -728,7 +738,7 @@ enum StatsQueries {
         guard let sql = db as? SQLDatabase else { return nil }
         return try await sql.raw(
             """
-            SELECT state, resolved_in_app_version, notes
+            SELECT state, resolved_in_app_version, notes, assignee, issue_url
             FROM group_states
             WHERE signature = \(bind: signature)
             ORDER BY updated_on DESC

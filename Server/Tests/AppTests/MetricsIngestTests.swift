@@ -122,6 +122,12 @@ final class MetricsIngestTests: XCTestCase {
             XCTAssertEqual(res.status, .unprocessableEntity)
             XCTAssertContains(res.body.string, "Unsupported schemaVersion 99")
         }
+        // Metrics rejections feed the same per-app counter as reports.
+        let rows = try await SchemaRejections.perApp(on: app.db)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows[0].appID, registeredApp.id)
+        XCTAssertEqual(rows[0].schemaVersion, 99)
+        XCTAssertEqual(rows[0].count, 1)
     }
 
     func testSchemaVersionProbeBeatsUndecodableBody() async throws {

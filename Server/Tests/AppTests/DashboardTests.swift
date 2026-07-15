@@ -951,6 +951,32 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testAppsPageSurfacesSchemaRejections() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let sessionCookie = try await login()
+
+        // No rejections: no warning.
+        try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertFalse(res.body.string.contains("unsupported wire schema"))
+        })
+
+        await SchemaRejections.record(on: app.db, appID: registered.id, schemaVersion: 1)
+        await SchemaRejections.record(on: app.db, appID: registered.id, schemaVersion: 1)
+
+        try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("unsupported wire schema v1"))
+            XCTAssertTrue(html.contains("2 submission(s) rejected"))
+        })
+    }
+
     // MARK: - Metrics page (roadmap #2)
 
     /// Ingests a metrics report through the API so the page renders from the

@@ -47,26 +47,49 @@ struct IngestController: RouteCollection {
         do {
             probe = try CrashReportCoding.decoder().decode(SchemaVersionProbe.self, from: data)
         } catch {
-            throw Abort(.badRequest, reason: "Body is not a valid CrashReportSubmission")
+            throw Abort(
+                .badRequest,
+                reason: "Body is not a valid CrashReportSubmission"
+            )
         }
         guard probe.schemaVersion == CrashReportSchema.current else {
-            throw Abort(.unprocessableEntity, reason: "Unsupported schemaVersion \(probe.schemaVersion)")
+            // The SDK deletes reports on 422, so count the rejection first —
+            // it is the only trace an outdated fleet leaves (see the
+            // dashboard's wire-schema warning on the Apps page).
+            await SchemaRejections.record(
+                on: req.db, appID: app.id, schemaVersion: probe.schemaVersion)
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Unsupported schemaVersion \(probe.schemaVersion)"
+            )
         }
 
         let submission: CrashReportSubmission
         do {
             submission = try CrashReportCoding.decoder().decode(CrashReportSubmission.self, from: data)
         } catch {
-            throw Abort(.badRequest, reason: "Body is not a valid CrashReportSubmission")
+            throw Abort(
+                .badRequest,
+                reason: "Body is not a valid CrashReportSubmission"
+            )
         }
         guard submission.reports.isEmpty == false else {
-            throw Abort(.unprocessableEntity, reason: "Empty batch")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Empty batch"
+            )
         }
         guard submission.reports.count <= Self.maxReportsPerBatch else {
-            throw Abort(.unprocessableEntity, reason: "Batch exceeds \(Self.maxReportsPerBatch) reports")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Batch exceeds \(Self.maxReportsPerBatch) reports"
+            )
         }
         guard submission.reports.allSatisfy({ $0.diagnostics.count <= Self.maxDiagnosticsPerReport }) else {
-            throw Abort(.unprocessableEntity, reason: "Report exceeds \(Self.maxDiagnosticsPerReport) diagnostics")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Report exceeds \(Self.maxDiagnosticsPerReport) diagnostics"
+            )
         }
         guard submission.reports.allSatisfy(Self.breadcrumbsWithinLimits) else {
             throw Abort(
@@ -85,16 +108,27 @@ struct IngestController: RouteCollection {
         }
         // Rate 0 or negative would divide by zero in the scaled aggregates.
         guard submission.reports.allSatisfy(Self.sampleRateValid) else {
-            throw Abort(.unprocessableEntity, reason: "sampleRate must be in (0...1]")
+            throw Abort(
+                .unprocessableEntity,
+                reason: "sampleRate must be in (0...1]"
+            )
         }
         // The key only permits submitting reports for its own bundle ID.
         guard submission.reports.allSatisfy({ $0.appBundleID == app.bundleID }) else {
-            throw Abort(.forbidden, reason: "Bundle ID does not match API key")
+            throw Abort(
+                .forbidden,
+                reason: "Bundle ID does not match API key"
+            )
         }
 
         let models = submission.reports.flatMap { report in
             report.diagnostics.enumerated().map { index, diagnostic in
-                CrashReportModel(report: report, diagnostic: diagnostic, index: index, appID: app.id)
+                CrashReportModel(
+                    report: report,
+                    diagnostic: diagnostic,
+                    index: index,
+                    appID: app.id
+                )
             }
         }
 
@@ -123,14 +157,23 @@ struct IngestController: RouteCollection {
                         .all()
                     newRows += inserted.count
                 }
-                try await Self.flipRegressions(sql: sql, appID: app.id, models: models)
+                try await Self.flipRegressions(
+                    sql: sql,
+                    appID: app.id,
+                    models: models
+                )
                 return newRows
             }
         }
         let duplicates = models.count - accepted
 
         let response = Response(status: .accepted)
-        try response.content.encode(IngestResponse(accepted: accepted, duplicates: duplicates))
+        try response.content.encode(
+            IngestResponse(
+                accepted: accepted,
+                duplicates: duplicates
+            )
+        )
         return response
     }
 
@@ -175,9 +218,11 @@ struct IngestController: RouteCollection {
             let incoming = models
                 .filter { $0.signature == row.signature }
                 .map(\.appVersion)
+            
             guard let maxIncoming = incoming.max(by: {
                 AppVersion.compare($0, $1) == .orderedAscending
             }) else { continue }
+            
             if AppVersion.isNewer(maxIncoming, than: resolvedIn) {
                 flipped.append(row.signature)
             }

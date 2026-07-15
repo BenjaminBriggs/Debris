@@ -58,6 +58,9 @@
         #endif
     </div>
     <div class="app-body">
+        #for(rejection in app.schemaRejections):
+        <p class="error">#(rejection.count) submission(s) rejected — unsupported wire schema v#(rejection.schemaVersion), last seen #(rejection.lastSeen). Fielded builds are running an incompatible SDK version and their reports are being discarded.</p>
+        #endfor
         #if(count(app.symbolMaps) == 0):
         <p class="hint">No symbol maps uploaded. Run <span class="mono">debris-symbols &lt;dSYMs&gt; --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt; --api-key &lt;key&gt;</span> to symbolicate crash detail.</p>
         #else:

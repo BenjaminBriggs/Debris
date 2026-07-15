@@ -31,6 +31,9 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         /// Release date from the marker (first symbols upload or manual set);
         /// empty when unmarked — first seen stays the visible proxy.
         let released: String
+        /// Uploaded symbol-map binaries for this (version, build); 0 renders
+        /// as a "no maps" warning — the WHICH-build answer to em-dash frames.
+        let symbolBinaries: Int
         // Crash-free rate lives on the metrics page (termination aggregates).
     }
 
@@ -69,6 +72,13 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         )
         let adoption = try await StatsQueries.versionAdoption(on: req.db, appID: id)
         let releaseDates = try await ReleaseMarkers.dates(appID: id, on: req.db)
+        // Symbol coverage per (version, build) — already aggregated for the
+        // Apps page, now joined here where triage actually looks.
+        let symbolsByBuild = Dictionary(
+            uniqueKeysWithValues: try await StatsQueries.symbolMapSummaries(on: req.db)
+                .filter { $0.appID == id }
+                .map { ("\($0.appVersion)\u{0}\($0.buildNumber)", $0.binaries) }
+        )
         let pageSummaries = summaries.prefix(DashboardController.pageSize)
         let rows = pageSummaries.map { summary in
             VersionRow(
@@ -83,7 +93,8 @@ struct VersionsController: RouteCollection, DashboardHelpers {
                 // App-scoped: two apps at "1.2.0" must not interleave.
                 crashesLink: "/dashboard/crashes?version=\(urlEncoded(summary.appVersion))&app=\(id.uuidString)",
                 adoption: adoptionShare(adoption, version: summary.appVersion),
-                released: releaseDates[summary.appVersion].map(dayString) ?? ""
+                released: releaseDates[summary.appVersion].map(dayString) ?? "",
+                symbolBinaries: symbolsByBuild["\(summary.appVersion)\u{0}\(summary.buildNumber)"] ?? 0
             )
         }
         let context = VersionListContext(

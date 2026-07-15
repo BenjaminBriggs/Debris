@@ -58,6 +58,13 @@ struct Symbolicator {
         return Symbolicator(maps: maps)
     }
 
+    /// Whether a map is loaded for the UUID — crash detail uses this to name
+    /// exactly which of the crash's binaries lack uploaded symbol maps.
+    func hasMap(binaryUUID: String) -> Bool {
+        guard let key = UUID(uuidString: binaryUUID)?.uuidString else { return false }
+        return maps[key] != nil
+    }
+
     /// Nearest-preceding lookup: the symbol with the largest start offset
     /// `<= offset`. Offsets past the last symbol resolve to the last symbol
     /// (nearest-preceding by definition); nil for an unknown/unparseable UUID,

@@ -248,6 +248,11 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         /// Developer-set non-fatal context pairs, key-sorted; empty for
         /// MetricKit kinds.
         let eventContext: [ContextPair]
+        /// "Name (UUID)" for each of this crash's binaries with no uploaded
+        /// symbol map — names WHICH build artifacts are missing instead of a
+        /// generic "upload symbol maps" hint.
+        let missingSymbols: [String]
+        let buildLabel: String
         let rawJSON: String
         let activeTab: String
         let navApps: [NavApp]
@@ -278,6 +283,12 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let symbolicator = try await Symbolicator.load(
             appID: model.$app.id, binaryUUIDs: binaryUUIDs, on: req.db
         )
+        let missingSymbols = binaryUUIDs
+            .filter { symbolicator.hasMap(binaryUUID: $0) == false }
+            .map { uuid in
+                "\(model.callStackTree.binaryInfo[uuid]?.name ?? "unknown binary") (\(uuid))"
+            }
+            .sorted()
 
         let context = CrashDetailContext(
             id: model.id?.uuidString ?? "",
@@ -325,6 +336,8 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             eventContext: (raw.nonFatalContext ?? [:])
                 .sorted { $0.key < $1.key }
                 .map { ContextPair(key: $0.key, value: $0.value) },
+            missingSymbols: missingSymbols,
+            buildLabel: "\(model.appVersion) (\(model.buildNumber))",
             rawJSON: rawJSON,
             activeTab: "crashes",
             navApps: try await navAppList(on: req.db),

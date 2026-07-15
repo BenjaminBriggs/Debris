@@ -19,9 +19,11 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let olderQuery: String
         let kinds: [String]
         let versions: [String]
+        let devices: [String]
         let kindBars: String
         let selectedKind: String
         let selectedVersion: String
+        let selectedDevice: String
         let selectedChannel: String
         let searchQuery: String
         let activeTab: String
@@ -40,6 +42,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             ? CrashCursor(try? req.query.get(String.self, at: "before")) : nil
         let kind = (try? req.query.get(String.self, at: "kind")) ?? ""
         let version = (try? req.query.get(String.self, at: "version")) ?? ""
+        let device = (try? req.query.get(String.self, at: "device")) ?? ""
         let channelParam = (try? req.query.get(String.self, at: "channel")) ?? ""
         let channel = ChannelFilter(rawValue: channelParam) ?? .all
         // App scope (?app=<id>) from the nav selector or a version
@@ -65,6 +68,9 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         }
         if version.isEmpty == false {
             query = query.filter(\.$appVersion == version)
+        }
+        if device.isEmpty == false {
+            query = query.filter(\.$deviceModel == device)
         }
         switch channel {
         case .all:
@@ -107,6 +113,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         var filterQuery = ""
         if kind.isEmpty == false { filterQuery += "&kind=\(urlEncoded(kind))" }
         if version.isEmpty == false { filterQuery += "&version=\(urlEncoded(version))" }
+        if device.isEmpty == false { filterQuery += "&device=\(urlEncoded(device))" }
         if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
         if let appID { filterQuery += "&app=\(appID.uuidString)" }
         if search.isEmpty == false { filterQuery += "&q=\(urlEncoded(search))" }
@@ -123,6 +130,8 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         // scoped page never offers another app's versions.
         let versions = try await StatsQueries.countsByColumn(
             on: req.db, column: "app_version", appID: appID)
+        let devices = try await StatsQueries.countsByColumn(
+            on: req.db, column: "device_model", appID: appID)
         let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
 
         let context = CrashListContext(
@@ -131,9 +140,11 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             olderQuery: olderQuery,
             kinds: DiagnosticKind.allCases.map(\.rawValue),
             versions: versions.map(\.label),
+            devices: devices.map(\.label),
             kindBars: SVGChart.rows(byKind.map { .init(label: $0.label, count: $0.count) }),
             selectedKind: kind,
             selectedVersion: version,
+            selectedDevice: device,
             selectedChannel: channel.rawValue,
             searchQuery: search,
             activeTab: "crashes",

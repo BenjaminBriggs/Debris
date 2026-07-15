@@ -77,6 +77,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let latestVersion: String
         let versionChart: String
         let osChart: String
+        let deviceChart: String
         let crashes: [CrashRow]
         let page: Int
         let hasNext: Bool
@@ -118,6 +119,10 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let byOS = try await StatsQueries.countsByColumn(
             on: req.db, column: "os_version", signature: signature
         )
+        // "Only crashes on iPad" is stored but was never aggregated.
+        let byDevice = try await StatsQueries.countsByColumn(
+            on: req.db, column: "device_model", signature: signature
+        )
         let groupState = try await StatsQueries.groupState(on: req.db, signature: signature)
 
         let context = GroupDetailContext(
@@ -132,6 +137,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             latestVersion: sample?.appVersion ?? "",
             versionChart: SVGChart.rows(flooredBars(byVersion)),
             osChart: SVGChart.rows(flooredBars(byOS)),
+            deviceChart: SVGChart.rows(flooredBars(byDevice)),
             crashes: members.prefix(DashboardController.pageSize).map(crashRow),
             page: page,
             hasNext: members.count > DashboardController.pageSize,

@@ -129,34 +129,15 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         )
         let groupState = try await StatsQueries.groupState(on: req.db, signature: signature)
 
-        // Lazy symbolication of the sample's stack, exactly as crash detail
-        // does — the group page is where most drill-downs land.
+        // The sample's stack through the same cache as crash detail — the
+        // hot group during an incident is the one being reloaded.
         var sampleThreads: [CrashesController.ThreadContext] = []
-        if let sample {
-            let binaryUUIDs = Set(
-                sample.callStackTree.threads
-                    .flatMap { $0.flattenedFrames.compactMap(\.binaryUUID) }
-            )
-            let symbolicator = try await Symbolicator.load(
-                appID: sample.$app.id, binaryUUIDs: binaryUUIDs, on: req.db
-            )
-            sampleThreads = CallStackFormatter.threads(
-                from: sample.callStackTree,
-                symbolicate: symbolicator.symbol(binaryUUID:offset:)
-            ).map { thread in
-                CrashesController.ThreadContext(
-                    title: thread.title,
-                    attributed: thread.attributed,
-                    frames: thread.frames.map {
-                        CrashesController.FrameContext(
-                            indent: min($0.depth, 40) * 12,
-                            text: $0.text,
-                            binaryUUID: $0.binaryUUID,
-                            symbol: $0.symbol
-                        )
-                    }
-                )
-            }
+        if let sample, let sampleID = sample.id {
+            sampleThreads = try await req.application.symbolicationCache
+                .stacks(for: sampleID) {
+                    try await CrashesController.symbolicatedStacks(for: sample, on: req.db)
+                }
+                .threads
         }
 
         let context = GroupDetailContext(

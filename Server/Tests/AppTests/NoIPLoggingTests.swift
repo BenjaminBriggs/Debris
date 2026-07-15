@@ -54,6 +54,11 @@ final class NoIPLoggingTests: XCTestCase {
     }
 
     func testNoClientAddressReachesTheLogsAtTrace() async throws {
+        // Deterministic 503 on the login page regardless of OIDC env other
+        // test classes may have set (they re-set it in their own setUp).
+        unsetenv("OIDC_ISSUER")
+        unsetenv("OIDC_CLIENT_ID")
+        unsetenv("OIDC_CLIENT_SECRET")
         let app = try await Application.make(.testing)
         try await configure(app)
         let store = LogStore()

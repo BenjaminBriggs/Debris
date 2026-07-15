@@ -55,11 +55,24 @@ struct SymbolsController: RouteCollection {
         guard let app = req.authenticatedApp else {
             throw Abort(.unauthorized)
         }
+        var body = req.body.data ?? ByteBuffer()
+        let data = body.readData(length: body.readableBytes) ?? Data()
+        let result = try await Self.ingest(data: data, appID: app.id, on: req.db)
+        // New maps change what every affected crash page should render.
+        await req.application.symbolicationCache.bumpGeneration()
 
+        let response = Response(status: .ok)
+        try response.content.encode(result)
+        return response
+    }
+
+    /// Decode → validate → upsert → stamp release marker, shared by the API
+    /// endpoint and the dashboard upload form.
+    static func ingest(
+        data: Data, appID: UUID, on db: Database
+    ) async throws -> SymbolsResponse {
         let submission: SymbolUploadSubmission
         do {
-            var body = req.body.data ?? ByteBuffer()
-            let data = body.readData(length: body.readableBytes) ?? Data()
             submission = try JSONDecoder().decode(SymbolUploadSubmission.self, from: data)
         } catch {
             throw Abort(
@@ -149,7 +162,7 @@ struct SymbolsController: RouteCollection {
         // One transactional multi-row upsert (ingest idiom). Re-uploading a
         // binary UUID replaces its row; `RETURNING (xmax = 0) AS inserted`
         // distinguishes fresh inserts from replacements.
-        let insertedFlags = try await req.db.transaction { database -> [Bool] in
+        let insertedFlags = try await db.transaction { database -> [Bool] in
             guard let sql = database as? SQLDatabase else {
                 throw Abort(.internalServerError)
             }
@@ -159,7 +172,7 @@ struct SymbolsController: RouteCollection {
                 let symbolsJSON = String(decoding: try encoder.encode(map.symbols), as: UTF8.self)
                 insert = insert.values([
                     SQLBind(UUID()),
-                    SQLBind(app.id),
+                    SQLBind(appID),
                     SQLBind(map.binaryUUID),
                     SQLBind(map.binaryName),
                     SQLBind(submission.appVersion),
@@ -185,18 +198,14 @@ struct SymbolsController: RouteCollection {
         // The first symbols upload for a version marks its release date — CI
         // runs debris-symbols at release time (roadmap: adoption/release date).
         try await ReleaseMarkers.stampFromSymbols(
-            appID: app.id, appVersion: submission.appVersion, on: req.db
+            appID: appID, appVersion: submission.appVersion, on: db
         )
 
         let accepted = insertedFlags.count(where: { $0 })
-        let response = Response(status: .ok)
-        try response.content.encode(
-            SymbolsResponse(
-                accepted: accepted,
-                updated: insertedFlags.count - accepted
-            )
+        return SymbolsResponse(
+            accepted: accepted,
+            updated: insertedFlags.count - accepted
         )
-        return response
     }
 
     // MARK: - Validation

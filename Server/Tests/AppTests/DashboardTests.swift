@@ -435,7 +435,7 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let body = res.body.string
             XCTAssertEqual(rows(body), 50)
-            XCTAssertFalse(body.contains("OldDevice"))
+            XCTAssertFalse(body.contains("<td>OldDevice</td>"))
             XCTAssertNil(link("before", in: body))
             olderLink = link("after", in: body)
         })
@@ -447,8 +447,8 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let body = res.body.string
             XCTAssertEqual(rows(body), 10)
-            XCTAssertTrue(body.contains("OldDevice"))
-            XCTAssertFalse(body.contains("NewDevice"))
+            XCTAssertTrue(body.contains("<td>OldDevice</td>"))
+            XCTAssertFalse(body.contains("<td>NewDevice</td>"))
             XCTAssertNil(link("after", in: body), "last page offers no Older link")
             newerLink = link("before", in: body)
         })
@@ -460,7 +460,7 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let body = res.body.string
             XCTAssertEqual(rows(body), 50)
-            XCTAssertFalse(body.contains("OldDevice"))
+            XCTAssertFalse(body.contains("<td>OldDevice</td>"))
             XCTAssertNil(link("before", in: body), "back at the newest page")
             XCTAssertNotNil(link("after", in: body))
         })
@@ -1790,6 +1790,71 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(html.contains("<td>9.9.9</td>"))
             XCTAssertTrue(html.contains("<td>8.8.8</td>"))
         })
+    }
+
+    func testDashboardSymbolUploadResolvesFramesAndInvalidatesCache() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+        let sessionCookie = try await login()
+
+        // First render (populates the symbolication cache): unresolved.
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertFalse(res.body.string.contains("crashy()"))
+            }
+        )
+
+        // Upload via the dashboard form (multipart, session + admin + CSRF).
+        let token = try await appsPageCSRFToken(cookie: sessionCookie)
+        let payload = """
+            {"schemaVersion": 1, "appVersion": "1.2.0", "buildNumber": "42", "symbolMaps": [
+                {"binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A", "binaryName": "DemoApp",
+                 "symbols": [[0, "_start"], [100, "crashy()"]]}
+            ]}
+            """
+        try await app.test(
+            .POST, "/dashboard/apps/\(registered.id!.uuidString)/symbols",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+                struct Form: Content {
+                    var csrfToken: String
+                    var payload: File
+                }
+                try req.content.encode(
+                    Form(
+                        csrfToken: token,
+                        payload: File(data: payload, filename: "symbols.json")
+                    ),
+                    as: .formData
+                )
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .seeOther)
+                XCTAssertEqual(res.headers.first(name: .location), "/dashboard/apps")
+            }
+        )
+
+        // The upload bumped the cache generation: the same page now resolves.
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains("crashy()"))
+            }
+        )
+
+        // And the audit trail names the actor.
+        let events = try await AdminEvents.recent(on: app.db)
+        XCTAssertTrue(events.contains { $0.action == "app.symbols-upload" })
     }
 
     func testMissingSymbolsAreNamedPerBuild() async throws {

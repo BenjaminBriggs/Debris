@@ -286,6 +286,17 @@ final class AccessListTests: XCTestCase {
             XCTAssertEqual(res.status, .forbidden)
         })
 
+        // Symbol upload via the dashboard is admin-only too.
+        try await app.test(
+            .POST, "/dashboard/apps/\(UUID().uuidString)/symbols",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: cookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .forbidden)
+            }
+        )
+
         // The apps page hides the register form and rotate buttons.
         try await app.test(.GET, "/dashboard/apps", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: cookie)

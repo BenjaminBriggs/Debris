@@ -112,10 +112,10 @@ final class GroupTriageTests: XCTestCase {
     /// (signal 11 → "SIGSEGV" group, 6 → "SIGABRT" group).
     @discardableResult
     func ingestCrash(
-        appVersion: String, signal: Int = 11,
+        appVersion: String, signal: Int = 11, installToken: UUID? = nil,
         expectedAccepted: Int = 1, expectedDuplicates: Int = 0
     ) async throws -> String {
-        let report = CrashReport(
+        var report = CrashReport(
             reportID: UUID(),
             appBundleID: "com.example.demo",
             appVersion: appVersion,
@@ -134,6 +134,7 @@ final class GroupTriageTests: XCTestCase {
                 )
             ]
         )
+        report.installToken = installToken
         let signature = try XCTUnwrap(CrashSignature.compute(for: report.diagnostics[0]))
         let body = try CrashReportCoding.encoder().encode(CrashReportSubmission(reports: [report]))
         try await app.test(.POST, "/api/v1/reports", beforeRequest: { req in
@@ -181,6 +182,53 @@ final class GroupTriageTests: XCTestCase {
     }
 
     // MARK: - Tests
+
+    /// The k-suppression floor: distinct-user counts under 5 render "<5"
+    /// (a "2 users" row plus the group's device/OS breakdown would single
+    /// out people), exact from 5 up; token-less groups keep the em dash.
+    func testSmallUserCountsRenderFloored() async throws {
+        for _ in 0..<2 {
+            try await ingestCrash(appVersion: "1.0.0", installToken: UUID())
+        }
+        let cookie = try await login()
+
+        try await app.test(.GET, "/dashboard/groups", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("&lt;5"))
+        })
+
+        // Three more distinct tokens reach the floor: exact count again,
+        // no floored cell anywhere on the page.
+        for _ in 0..<3 {
+            try await ingestCrash(appVersion: "1.0.0", installToken: UUID())
+        }
+        try await app.test(.GET, "/dashboard/groups", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains(#"<td class="num">5</td>"#))
+            XCTAssertFalse(html.contains("&lt;5"))
+        })
+    }
+
+    /// The same floor on the group detail's signature-scoped breakdowns:
+    /// version/OS buckets under 5 draw at floor height labelled "<5".
+    func testGroupDetailBreakdownsAreFloored() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0", installToken: UUID())
+        let cookie = try await login()
+
+        try await app.test(.GET, "/dashboard/groups/\(signature)", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains(#"<span class="bar-count mono">&lt;5</span>"#))
+            XCTAssertFalse(html.contains(#"<span class="bar-count mono">1</span>"#))
+        })
+    }
 
     func testResolveThenNewerVersionRegresses() async throws {
         let signature = try await ingestCrash(appVersion: "1.0.0")

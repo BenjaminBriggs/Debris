@@ -8,6 +8,9 @@ struct DashboardController: RouteCollection {
     /// Largest page for which `page * pageSize + 1` still fits in Int, so
     /// offset arithmetic can never overflow (and trap) on a crafted `?page=`.
     static let maxPage = (Int.max - 1) / pageSize
+    /// k-suppression floor: distinct-user counts and signature-scoped
+    /// breakdown buckets below this render as "<5", never exact (privacy).
+    static let userCountFloor = 5
 
     func boot(routes: RoutesBuilder) throws {
         let dashboard = routes.grouped(SecurityHeadersMiddleware()).grouped("dashboard")

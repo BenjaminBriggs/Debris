@@ -951,6 +951,37 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testReadyEndpointPingsTheDatabase() async throws {
+        // /health is liveness (static); /ready proves the DB pool serves.
+        try await app.test(.GET, "/api/v1/ready", afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("ready"))
+        })
+    }
+
+    func testOpsPageShowsRetentionOutcome() async throws {
+        let sessionCookie = try await login()
+
+        // Nothing recorded yet: the empty state names the schedule.
+        try await app.test(.GET, "/dashboard/ops", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("No scheduled purge"))
+        })
+
+        await Retention.runScheduledPass(days: 180, months: 6, on: app.db, logger: app.logger)
+
+        try await app.test(.GET, "/dashboard/ops", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("OK &mdash; purged") || html.contains("OK — purged"))
+            XCTAssertFalse(html.contains("FAILED"))
+        })
+    }
+
     func testAppsPageSurfacesSchemaRejections() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

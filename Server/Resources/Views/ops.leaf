@@ -1,0 +1,34 @@
+#extend("layout"):
+#export("title"):Ops#endexport
+#export("body"):
+<div class="page-head">
+    <div>
+        <h1>Ops</h1>
+        <div class="sub">Operational state that otherwise lives only in logs.</div>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Retention</h2>
+    <div class="kv-row"><span class="k">Window</span><span class="v">#(retentionMonths) months (1 month = 30 days)</span></div>
+    #if(lastRunOn == ""):
+    <p class="empty">No scheduled purge has recorded an outcome yet — the scheduler runs at boot and every 24h.</p>
+    #else:
+    <div class="kv-row"><span class="k">Last run</span><span class="v mono">#(lastRunOn)</span></div>
+    #if(lastRunOK):
+    <div class="kv-row"><span class="k">Outcome</span><span class="v">OK — purged #(reportsPurged) reports, #(metricsPurged) metric reports, #(sessionsPurged) expired sessions</span></div>
+    #else:
+    <div class="kv-row"><span class="k">Outcome</span><span class="v"><span class="error">FAILED</span></span></div>
+    <p class="error">#(failure)</p>
+    <p class="hint">A purge that fails repeatedly is a retention-promise incident: reports older than the window are still on disk. Check database permissions and the server logs.</p>
+    #endif
+    #endif
+</div>
+
+<div class="card">
+    <h2>Ingest</h2>
+    <div class="kv-row"><span class="k">Daily row quota per app</span><span class="v mono">#(ingestDailyRowLimit)</span></div>
+    <p class="hint">Over-budget batches answer 429 with Retry-After; the SDK keeps the reports and retries after midnight. Raise with INGEST_DAILY_ROW_LIMIT.</p>
+</div>
+#endexport
+#endextend

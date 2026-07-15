@@ -210,36 +210,39 @@ final class URLProtocolStub: URLProtocol {
         defer { try? FileManager.default.removeItem(at: directory) }
         URLProtocolStub.reset(responseCodes: [202])
 
-        let outcome = await uploader.flush()
+        let result = await uploader.flush()
         #expect(URLProtocolStub.receivedBodies.isEmpty)
-        #expect(outcome == .nothingPending)
+        #expect(result == FlushResult(outcome: .nothingPending))
     }
 
-    @Test func flushOutcomeReflectsDrainResult() async throws {
-        // Accepted → .allAccepted.
+    @Test func flushResultReflectsDrainResult() async throws {
+        // Accepted → .allAccepted, no failure detail.
         do {
             let (uploader, store, directory) = try await makeUploader()
             defer { try? FileManager.default.removeItem(at: directory) }
             URLProtocolStub.reset(responseCodes: [202])
             try await seed(store)
-            #expect(await uploader.flush() == .allAccepted)
+            #expect(await uploader.flush() == FlushResult(outcome: .allAccepted))
         }
-        // Transient failure → .failed.
+        // Transient failure → .failed, carrying the HTTP status.
         do {
             let (uploader, store, directory) = try await makeUploader()
             defer { try? FileManager.default.removeItem(at: directory) }
             URLProtocolStub.reset(responseCodes: [500, 500, 500])
             try await seed(store)
-            #expect(await uploader.flush() == .failed)
+            #expect(await uploader.flush() == FlushResult(
+                outcome: .failed, transientStatusCode: 500))
         }
         // Permanent rejection deletes files; retrying can't help, so the
-        // drain still counts as complete.
+        // drain still counts as complete — but the rejection is reported,
+        // not laundered into a success.
         do {
             let (uploader, store, directory) = try await makeUploader()
             defer { try? FileManager.default.removeItem(at: directory) }
             URLProtocolStub.reset(responseCodes: [403])
             try await seed(store)
-            #expect(await uploader.flush() == .allAccepted)
+            #expect(await uploader.flush() == FlushResult(
+                outcome: .allAccepted, hadRejection: true, rejectionStatusCode: 403))
         }
     }
 }

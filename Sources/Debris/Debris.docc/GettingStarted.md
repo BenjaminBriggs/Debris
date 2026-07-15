@@ -77,8 +77,11 @@ per session. See ``DebrisReporter/capture(_:key:context:)``.
 
 The `DebrisDebugUI` library product ships `DebrisStatusView`, a SwiftUI view
 for your app's debug menu: the latest metric report's histograms, pending
-queue depths, and the last successful upload. The underlying data is
-available as ``DebrisReporter/statusSnapshot()``.
+queue depths, the last successful upload, and the last upload outcome. The
+outcome row is the fastest way to catch a broken setup — a wrong
+`endpoint_url` or `api_key` shows up as a red "Rejected (HTTP 401/404)"
+instead of silently discarding reports. The underlying data is available as
+``DebrisReporter/statusSnapshot()``.
 
 ## Symbolication
 

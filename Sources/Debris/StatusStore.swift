@@ -1,16 +1,52 @@
 import DebrisModels
 import Foundation
 
+/// The outcome of the most recent upload drain that actually spoke to the
+/// server, for debug surfaces (`DebrisStatusSnapshot`/`DebrisStatusView`).
+/// A rejection here is the number-one adoption failure signal: the server
+/// refused the reports and the SDK deleted them.
+public struct DebrisUploadOutcome: Codable, Equatable, Sendable {
+    public enum Category: String, Codable, Sendable {
+        /// Every batch was accepted by the server.
+        case accepted
+        /// At least one batch was rejected outright (non-429 4xx) and its
+        /// reports were deleted — almost always a configuration problem
+        /// (wrong `endpoint_url`, bad `api_key`, wire-schema mismatch).
+        case rejected
+        /// 429/5xx/network failure; reports stay queued and retry later.
+        case transientFailure
+    }
+
+    public var category: Category
+    /// The HTTP status behind the category, when one was received (nil for
+    /// network errors and encode failures; unset for clean acceptance).
+    public var statusCode: Int?
+    public var date: Date
+
+    public init(category: Category, statusCode: Int? = nil, date: Date) {
+        self.category = category
+        self.statusCode = statusCode
+        self.date = date
+    }
+}
+
 /// Small persisted status under `Debris/status/`:
 /// - `latest-metrics.json` — the latest wire `MetricsReport`, overwritten per
 ///   delivery (the debug UI's snapshot source).
-/// - `upload-state.json` — the upload-throttle clock.
+/// - `upload-state.json` — the upload-throttle clock, the last genuinely
+///   accepted upload, and the last drain outcome.
 ///
 /// Best-effort: reads return nil on missing/corrupt files, writes swallow
 /// errors (status is advisory, never load-bearing for report delivery).
 actor StatusStore {
     private struct UploadState: Codable {
+        /// Throttle clock: any drain that emptied the queue, permanent
+        /// rejections included (retrying can't help, so the clock advances).
+        var lastDrainDate: Date?
+        /// Only drains in which the server accepted every batch — what the
+        /// debug UI truthfully calls "last successful upload".
         var lastSuccessfulUploadDate: Date?
+        var lastOutcome: DebrisUploadOutcome?
     }
 
     private let directory: URL
@@ -21,12 +57,35 @@ actor StatusStore {
             .appending(components: "Debris", "status")
     }
 
+    /// The upload-throttle clock. Falls back to the success date for state
+    /// files written before the clock/success split, preserving the throttle
+    /// across the SDK update.
+    func lastDrainDate() -> Date? {
+        let state = read(UploadState.self, from: "upload-state.json")
+        return state?.lastDrainDate ?? state?.lastSuccessfulUploadDate
+    }
+
     func lastSuccessfulUploadDate() -> Date? {
         read(UploadState.self, from: "upload-state.json")?.lastSuccessfulUploadDate
     }
 
-    func recordSuccessfulUpload(_ date: Date) {
-        write(UploadState(lastSuccessfulUploadDate: date), to: "upload-state.json")
+    func lastUploadOutcome() -> DebrisUploadOutcome? {
+        read(UploadState.self, from: "upload-state.json")?.lastOutcome
+    }
+
+    /// Records what a drain did. The clock only advances when everything
+    /// pending left the queue; the success date only when the server
+    /// genuinely accepted every batch.
+    func recordDrainOutcome(_ outcome: DebrisUploadOutcome, advancingClock: Bool) {
+        var state = read(UploadState.self, from: "upload-state.json") ?? UploadState()
+        state.lastOutcome = outcome
+        if advancingClock {
+            state.lastDrainDate = outcome.date
+        }
+        if outcome.category == .accepted {
+            state.lastSuccessfulUploadDate = outcome.date
+        }
+        write(state, to: "upload-state.json")
     }
 
     func latestMetrics() -> MetricsReport? {

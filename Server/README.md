@@ -52,9 +52,12 @@ uses, so it behaves exactly like real reports.
 CI (`.github/workflows/ci.yml`) runs the test suite on Linux against a
 postgres service container and builds the Docker image with the
 parent-directory context; both jobs check out this repo and the sibling
-[Debris](../Debris) repo side by side so the path dependency resolves. The
-sibling repo slug in the workflow is a placeholder until the repos have
-remotes.
+[Debris](../Debris) repo side by side so the path dependency resolves.
+Pushes to main publish the image to GHCR as
+`ghcr.io/benjaminbriggs/debrisserver` tagged `sha-<short sha>` and
+`latest`; `v*` tags publish semver tags — so there is always an artifact to
+deploy or roll back to. Each image records the exact sibling SDK commit in
+its `io.debris.sdk-commit` OCI label.
 
 ## Dashboard authentication
 

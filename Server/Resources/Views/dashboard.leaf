@@ -128,7 +128,7 @@
                 <td><span class="badge kind-#(group.kind)">#(group.kind)</span></td>
                 <td class="trend-cell">#if(group.trendSpark != ""):#unsafeHTML(group.trendSpark)<span class="trend-label #(group.trend)">#(group.trend)</span>#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#(group.count)</td>
-                <td class="num">#if(group.users > 0):#(group.users)#else:<span class="muted">&mdash;</span>#endif</td>
+                <td class="num">#if(group.users != ""):#(group.users)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#(group.versions)</td>
                 <td class="num">#(group.firstSeen)</td>
                 <td class="num">#(group.lastSeen)</td>

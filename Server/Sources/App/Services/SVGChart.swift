@@ -8,6 +8,9 @@ enum SVGChart {
     struct Bar {
         let label: String
         let count: Int
+        /// Overrides the rendered count text (e.g. a k-suppression floor's
+        /// "<5") while `count` still drives the geometry.
+        var displayCount: String? = nil
     }
 
     /// Vertical bar chart (metrics histograms, reports-by-version). Labels are
@@ -83,7 +86,7 @@ enum SVGChart {
             rows += """
             <div class="bar-row">\
             <div class="bar-head"><span class="bar-name">\(escape(bar.label))</span>\
-            <span class="bar-count mono">\(grouped(bar.count))</span></div>\
+            <span class="bar-count mono">\(escape(bar.displayCount ?? grouped(bar.count)))</span></div>\
             <progress class="bar-meter" value="\(bar.count)" max="\(maxCount)"></progress>\
             </div>
             """

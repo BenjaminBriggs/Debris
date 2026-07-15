@@ -54,9 +54,11 @@ struct GroupRow: Codable {
     // climbing/steady/falling direction label.
     let trendSpark: String
     let trend: String
-    /// Distinct install tokens over the last 30 days. 0 (no tokens —
-    /// pre-token clients) renders as an em dash, never a fabricated count.
-    let users: Int
+    /// Distinct install tokens over the last 30 days, k-floored: "" (no
+    /// tokens — pre-token clients) renders as an em dash, counts below the
+    /// floor render as "<5" — a "1 user" row plus a device/OS breakdown
+    /// would identify a person to a viewer with out-of-band knowledge.
+    let users: String
 }
 
 struct CrashRow: Codable {
@@ -145,7 +147,7 @@ extension DashboardHelpers {
                 state: summary.state,
                 trendSpark: SVGChart.sparkline(series),
                 trend: Trend.direction(of: series).rawValue,
-                users: usersBySignature[summary.signature] ?? 0
+                users: userCountDisplay(usersBySignature[summary.signature] ?? 0)
             )
         }
     }
@@ -250,6 +252,36 @@ extension DashboardHelpers {
                 label: day.formatted(Date.ISO8601FormatStyle(dateSeparator: .dash).month().day()),
                 count: countsByDay[day] ?? 0
             )
+        }
+    }
+
+    // MARK: - k-suppression floor
+
+    /// Distinct-user counts for display: "" for 0 (pre-token clients — em
+    /// dash, never a fabricated count), "<5" below the floor, exact above.
+    /// The trade-off is documented in the roadmap: we lose the "exactly 1
+    /// user" triage signal so a small cohort can't be singled out. The raw
+    /// counts stay exact in the queries; this is display-layer only.
+    func userCountDisplay(_ count: Int) -> String {
+        if count == 0 { return "" }
+        if count < DashboardController.userCountFloor {
+            return "<\(DashboardController.userCountFloor)"
+        }
+        return "\(count)"
+    }
+
+    /// The same floor for signature-scoped breakdown charts (per-group
+    /// device/OS/version bars): buckets under the floor render "<5" and
+    /// draw at floor height, so tiny cohorts aren't enumerable per group.
+    func flooredBars(_ counts: [StatsQueries.LabelCount]) -> [SVGChart.Bar] {
+        counts.map { row in
+            row.count < DashboardController.userCountFloor
+                ? SVGChart.Bar(
+                    label: row.label,
+                    count: DashboardController.userCountFloor,
+                    displayCount: "<\(DashboardController.userCountFloor)"
+                )
+                : SVGChart.Bar(label: row.label, count: row.count)
         }
     }
 }

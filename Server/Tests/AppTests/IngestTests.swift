@@ -185,6 +185,36 @@ final class IngestTests: XCTestCase {
         XCTAssertEqual(rows[1].count, 1)
     }
 
+    func testDailyQuotaRejectsOverBudgetBatchesAndKeepsRetriesFree() async throws {
+        setenv("INGEST_DAILY_ROW_LIMIT", "2", 1)
+        defer { unsetenv("INGEST_DAILY_ROW_LIMIT") }
+
+        let first = try fixtureSubmission()
+        try await post(first, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .accepted)
+        }
+        try await post(try fixtureSubmission(), apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .accepted)
+        }
+        // Third new row crosses the budget: 429 with Retry-After, batch
+        // rolled back whole.
+        try await post(try fixtureSubmission(), apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .tooManyRequests)
+            XCTAssertNotNil(res.headers.first(name: "Retry-After").flatMap(Int.init))
+        }
+        let count = try await CrashReportModel.query(on: app.db).count()
+        XCTAssertEqual(count, 2)
+
+        // An idempotent retry of an accepted batch charges nothing and still
+        // succeeds at the limit.
+        try await post(first, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .accepted)
+            let body = try res.content.decode(IngestController.IngestResponse.self)
+            XCTAssertEqual(body.accepted, 0)
+            XCTAssertEqual(body.duplicates, 1)
+        }
+    }
+
     func testSchemaRejectionNotCountedWithoutValidKey() async throws {
         // Unauthenticated requests never reach the probe: no counter row, so
         // the table cannot be grown by anonymous garbage.

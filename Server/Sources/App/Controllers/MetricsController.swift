@@ -137,6 +137,8 @@ struct MetricsController: RouteCollection {
                     .all()
                 newRows += inserted.count
             }
+            // Same per-app daily budget as /reports; duplicates stay free.
+            try await IngestQuota.charge(rows: newRows, appID: app.id, on: sql)
             return newRows
         }
         let duplicates = models.count - accepted

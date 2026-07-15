@@ -176,10 +176,20 @@ wall-clock time.
 
 | | | |
 |---|---|---|
-| `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid. |
-| `POST /api/v1/metrics` | `X-API-Key` | `MetricsSubmission` JSON, wire `schemaVersion` 2. `202 {accepted, duplicates}`; idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch (nil bundle ID allowed), `413` >5 MB, `422` unsupported version / empty batch / >50 reports / >100 histogram buckets / >16 metalFrameRate entries / >128-char layer names. |
+| `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid, `429` daily quota (below). |
+| `POST /api/v1/metrics` | `X-API-Key` | `MetricsSubmission` JSON, wire `schemaVersion` 2. `202 {accepted, duplicates}`; idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch (nil bundle ID allowed), `413` >5 MB, `422` unsupported version / empty batch / >50 reports / >100 histogram buckets / >16 metalFrameRate entries / >128-char layer names, `429` daily quota (below). |
 | `POST /api/v1/symbols` | `X-API-Key` (symbols key `dbrs_…`, not the ingest key) | Symbol-map upload (see below). `200 {accepted, updated}`; idempotent upsert per binary UUID. `400` undecodable, `401` bad/ingest key, `413` >50 MB, `422` invalid. |
 | `GET /api/v1/health` | — | Liveness. |
+
+Both report endpoints share a per-app daily ingest budget
+(`INGEST_DAILY_ROW_LIMIT`, default 250,000 rows/day): the bundled key is
+public and dedup is keyed on client-minted IDs, so without a quota a hostile
+client could grow the tables without bound. Only newly accepted rows are
+charged — idempotent retries stay free — and an over-budget batch is rolled
+back whole with `429` + `Retry-After` (until local midnight), which the SDK
+treats as transient: nothing is lost, reports arrive after the reset. The
+counter is keyed `(app, day)` only — never per-install. Request-flood control
+(as opposed to stored-row growth) belongs to the fronting proxy.
 
 ## Symbolication
 

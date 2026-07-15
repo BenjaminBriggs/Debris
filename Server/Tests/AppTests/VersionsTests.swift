@@ -383,13 +383,13 @@ final class VersionsTests: XCTestCase {
 
     func testVersionsRedirect() async throws {
         let cookie = try await login()
-        // Zero apps: nothing to link to, land on the apps page.
+        // Zero apps: the pick-an-app interstitial with its empty state.
         try await registeredApp.delete(on: app.db)
         try await app.test(.GET, "/dashboard/versions", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: cookie)
         }, afterResponse: { res async in
-            XCTAssertEqual(res.status, .seeOther)
-            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/apps")
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("No apps registered yet"))
         })
         // Exactly one app: straight to its versions page.
         let only = AppModel(name: "Only", bundleID: "com.example.only")
@@ -402,6 +402,17 @@ final class VersionsTests: XCTestCase {
                 res.headers.first(name: .location),
                 "/dashboard/apps/\(only.id!.uuidString)/versions"
             )
+        })
+        // Several apps: the interstitial links each app's versions page.
+        let second = AppModel(name: "Second", bundleID: "com.example.second")
+        try await second.create(on: app.db)
+        try await app.test(.GET, "/dashboard/versions", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("/dashboard/apps/\(only.id!.uuidString)/versions"))
+            XCTAssertTrue(html.contains("/dashboard/apps/\(second.id!.uuidString)/versions"))
         })
     }
 

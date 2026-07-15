@@ -1790,7 +1790,8 @@ final class DashboardTests: XCTestCase {
         // Ingest a crash whose breadcrumb message contains HTML that must be escaped.
         let stored = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
             submission.reports[0].diagnostics[0].breadcrumbs = [
-                Breadcrumb(sessionOffsetSeconds: 2.0, message: "opened <script>alert(1)</script>")
+                Breadcrumb(sessionOffsetSeconds: 2.0, message: "opened <script>alert(1)</script>"),
+                Breadcrumb(sessionOffsetSeconds: 3_723.4, message: "tapped checkout"),
             ]
         }
         let sessionCookie = try await login()
@@ -1803,7 +1804,13 @@ final class DashboardTests: XCTestCase {
                 XCTAssertEqual(res.status, .ok)
                 let html = res.body.string
                 XCTAssertTrue(html.contains("Breadcrumbs"))
-                XCTAssertTrue(html.contains("+2.0s"))
+                // Humanized pacing: sub-10s keeps a decimal; an hour-plus
+                // offset reads as h/m/s with the gap since the prior crumb;
+                // the last crumb before termination is called out.
+                XCTAssertTrue(html.contains("2.0s"))
+                XCTAssertTrue(html.contains("1h 2m 3s"))
+                XCTAssertTrue(html.contains("(+1h 2m 1s)"))
+                XCTAssertTrue(html.contains("last before termination"))
                 // Leaf escapes the client-submitted message.
                 XCTAssertTrue(html.contains("opened &lt;script&gt;alert(1)&lt;/script&gt;"))
                 XCTAssertFalse(html.contains("<script>alert(1)</script>"))

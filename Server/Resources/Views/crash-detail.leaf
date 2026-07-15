@@ -50,10 +50,10 @@
 
     #if(count(breadcrumbs) > 0):
     <div class="card">
-        <div class="card-head"><h2>Breadcrumbs</h2><span class="card-note">oldest first</span></div>
+        <div class="card-head"><h2>Breadcrumbs</h2><span class="card-note">oldest first · offsets from session start</span></div>
         <ol class="breadcrumbs">
             #for(crumb in breadcrumbs):
-            <li><span class="off">+#(crumb.offset)s</span><span>#(crumb.message)</span></li>
+            <li#if(crumb.isLast): class="last-crumb"#endif><span class="off">#(crumb.offset)#if(crumb.delta != ""): <span class="muted">(#(crumb.delta))</span>#endif</span><span>#(crumb.message)#if(crumb.isLast): <span class="badge">last before termination</span>#endif</span></li>
             #endfor
         </ol>
     </div>

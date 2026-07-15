@@ -11,6 +11,7 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         routes.get("apps", use: apps)
         routes.post("apps", use: createApp)
         routes.post("apps", ":id", "rotate-key", use: rotateKey)
+        routes.post("apps", ":id", "rotate-symbols-key", use: rotateSymbolsKey)
         routes.post("apps", ":id", "sample-rate", use: setSampleRate)
     }
 
@@ -170,11 +171,37 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         return try await keyShownOnce(req, app: app, heading: "Key rotated")
     }
 
+    /// Rotates (or first mints) an app's symbols-upload key — the CI-side
+    /// secret that authorizes `POST /api/v1/symbols`. Separate from the
+    /// bundled ingest key by design.
+    @Sendable
+    func rotateSymbolsKey(_ req: Request) async throws -> Response {
+        try requireAdmin(req)
+        struct Form: Content {
+            let csrfToken: String?
+        }
+        let form = try? req.content.decode(Form.self)
+        guard req.isValidCSRF(form?.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let app = try await AppModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+        try await AppRegistration.rotateSymbolsKey(for: app, on: req.db)
+        return try await keyShownOnce(req, app: app, heading: "Symbols key rotated")
+    }
+
     struct AppKeyContext: Codable {
         let heading: String
         let appName: String
         let bundleID: String
+        /// Empty when only the symbols key was rotated (no plist either).
         let apiKey: String
+        /// Empty when only the ingest key was rotated.
+        let symbolsKey: String
         let plistBase64: String
         let activeTab: String
         let email: String
@@ -182,7 +209,7 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
     }
 
     /// The show-once key page after registration or rotation. The plaintext
-    /// key exists only in this response — storage holds its digest — so
+    /// keys exist only in this response — storage holds digests — so
     /// DebrisConfig.plist is delivered inline as a data: URI download rather
     /// than a regenerable endpoint.
     private func keyShownOnce(_ req: Request, app: AppModel, heading: String) async throws -> Response {
@@ -191,7 +218,10 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
             appName: app.name,
             bundleID: app.bundleID,
             apiKey: app.apiKey,
-            plistBase64: Data(AppRegistration.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate).utf8).base64EncodedString(),
+            symbolsKey: app.symbolsKey,
+            plistBase64: app.apiKey.isEmpty
+                ? ""
+                : Data(AppRegistration.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate).utf8).base64EncodedString(),
             activeTab: "apps",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()

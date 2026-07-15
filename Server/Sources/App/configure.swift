@@ -33,6 +33,7 @@ func configure(_ app: Application) async throws {
     app.migrations.add(CreateReleaseMarker())
     app.migrations.add(AddSampleRate())
     app.migrations.add(CreateSchemaRejection())
+    app.migrations.add(AddSymbolsKey())
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"
@@ -74,6 +75,7 @@ func configure(_ app: Application) async throws {
 
     app.asyncCommands.use(RegisterAppCommand(), as: "register-app")
     app.asyncCommands.use(RotateKeyCommand(), as: "rotate-key")
+    app.asyncCommands.use(RotateSymbolsKeyCommand(), as: "rotate-symbols-key")
     app.asyncCommands.use(PurgeCommand(), as: "purge")
     app.asyncCommands.use(SeedDemoCommand(), as: "seed-demo")
 

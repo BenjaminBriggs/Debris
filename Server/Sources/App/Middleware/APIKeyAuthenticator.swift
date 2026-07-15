@@ -26,6 +26,31 @@ struct APIKeyAuthenticator: AsyncMiddleware {
     }
 }
 
+/// Resolves `X-API-Key` against the *symbols* key digest — the CI/developer
+/// secret, deliberately not the bundled ingest key. An app registered before
+/// the split has no symbols key (NULL digest) and fails closed with 401.
+struct SymbolsKeyAuthenticator: AsyncMiddleware {
+    func respond(to request: Request, chainingTo next: AsyncResponder) async throws -> Response {
+        guard let key = request.headers.first(name: "X-API-Key"), key.isEmpty == false else {
+            throw Abort(.unauthorized, reason: "Missing X-API-Key header")
+        }
+        guard
+            let app = try await AppModel.query(on: request.db)
+                .filter(\.$symbolsKeyDigest == AppModel.digest(key))
+                .first(),
+            let appID = app.id
+        else {
+            throw Abort(
+                .unauthorized,
+                reason: "Unknown symbols key (the bundled ingest key does not authorize symbol upload)"
+            )
+        }
+        request.storage[AuthenticatedAppKey.self] =
+            APIKeyAuthenticator.AuthenticatedApp(id: appID, bundleID: app.bundleID)
+        return try await next.respond(to: request)
+    }
+}
+
 struct AuthenticatedAppKey: StorageKey {
     typealias Value = APIKeyAuthenticator.AuthenticatedApp
 }

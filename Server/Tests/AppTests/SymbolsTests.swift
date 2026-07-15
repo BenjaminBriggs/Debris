@@ -1,3 +1,4 @@
+import DebrisModels
 import Fluent
 import SQLKit
 import XCTVapor
@@ -85,8 +86,53 @@ final class SymbolsTests: XCTestCase {
 
     func testUnknownAPIKeyIs401() async throws {
         let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_main")])])
-        try await post(json, apiKey: "dbr_wrong") { res in
+        try await post(json, apiKey: "dbrs_wrong") { res in
             XCTAssertEqual(res.status, .unauthorized)
+        }
+    }
+
+    /// The trust boundary this endpoint exists behind: the bundled ingest key
+    /// is public (anyone can extract it from a shipping IPA) and must never
+    /// authorize rewriting the symbol names the team reads during triage.
+    func testBundledIngestKeyCannotUploadSymbols() async throws {
+        let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_main")])])
+        try await post(json, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .unauthorized)
+        }
+        let count = try await SymbolMapModel.query(on: app.db).count()
+        XCTAssertEqual(count, 0)
+    }
+
+    /// And the reverse: the CI-side symbols key is not an ingest key.
+    func testSymbolsKeyCannotIngestReports() async throws {
+        let body = try CrashReportCoding.encoder().encode(TestFixtures.submission())
+        try await app.test(.POST, "/api/v1/reports", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: "X-API-Key", value: registeredApp.symbolsKey)
+            req.headers.contentType = .json
+            req.body = ByteBuffer(data: body)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .unauthorized)
+        })
+    }
+
+    /// Apps registered before the split have no symbols key: default deny
+    /// until one is rotated into existence, at which point uploads work and
+    /// the previous (nonexistent) key situation cannot be replayed.
+    func testPreSplitAppDeniedUntilSymbolsKeyRotated() async throws {
+        guard let sql = app.db as? SQLDatabase else { return XCTFail("SQL database required") }
+        try await sql.raw(
+            "UPDATE apps SET symbols_key_digest = NULL WHERE id = \(bind: registeredApp.id!)"
+        ).run()
+
+        let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_main")])])
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
+            XCTAssertEqual(res.status, .unauthorized)
+        }
+
+        let reloaded = try await AppModel.find(registeredApp.id, on: app.db)!
+        try await AppRegistration.rotateSymbolsKey(for: reloaded, on: app.db)
+        try await post(json, apiKey: reloaded.symbolsKey) { res in
+            XCTAssertEqual(res.status, .ok)
         }
     }
 
@@ -97,7 +143,7 @@ final class SymbolsTests: XCTestCase {
             (Self.uuidA, "MyApp", [(0, "_main"), (1888, "$s5MyApp4blowyyF")]),
             (Self.uuidB, "MyKit", [(16, "_kit_start")]),
         ])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
             let body = try res.content.decode(SymbolsController.SymbolsResponse.self)
             XCTAssertEqual(body.accepted, 2)
@@ -127,7 +173,7 @@ final class SymbolsTests: XCTestCase {
 
     func testUploadStampsReleaseDateOnceAndManualWins() async throws {
         let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_main")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
         }
         let markers = try await ReleaseMarkerModel.query(on: app.db).all()
@@ -144,7 +190,7 @@ final class SymbolsTests: XCTestCase {
             appID: registeredApp.id!, appVersion: "1.2.0", releasedOn: manualDate, on: app.db
         )
         let reupload = submissionJSON(maps: [(Self.uuidB, "MyKit", [(0, "_kit")])])
-        try await post(reupload, apiKey: registeredApp.apiKey) { res in
+        try await post(reupload, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
         }
         let after = try await ReleaseMarkerModel.query(on: app.db).all()
@@ -155,7 +201,7 @@ final class SymbolsTests: XCTestCase {
 
     func testLowercaseUUIDIsNormalized() async throws {
         let json = submissionJSON(maps: [(Self.uuidA.lowercased(), "MyApp", [(0, "_main")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
         }
         let stored = try await SymbolMapModel.query(on: app.db).first()
@@ -166,14 +212,14 @@ final class SymbolsTests: XCTestCase {
 
     func testReuploadReplacesRow() async throws {
         let first = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_old")])])
-        try await post(first, apiKey: registeredApp.apiKey) { res in
+        try await post(first, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
         }
         let second = submissionJSON(
             appVersion: "1.3.0", buildNumber: "43",
             maps: [(Self.uuidA, "MyAppRenamed", [(0, "_new"), (64, "_other")])]
         )
-        try await post(second, apiKey: registeredApp.apiKey) { res in
+        try await post(second, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
             let body = try res.content.decode(SymbolsController.SymbolsResponse.self)
             XCTAssertEqual(body.accepted, 0)
@@ -194,13 +240,13 @@ final class SymbolsTests: XCTestCase {
     func testDifferentUUIDAddsSecondRow() async throws {
         try await post(
             submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_main")])]),
-            apiKey: registeredApp.apiKey
+            apiKey: registeredApp.symbolsKey
         ) { res in
             XCTAssertEqual(res.status, .ok)
         }
         try await post(
             submissionJSON(maps: [(Self.uuidB, "MyKit", [(0, "_start")])]),
-            apiKey: registeredApp.apiKey
+            apiKey: registeredApp.symbolsKey
         ) { res in
             XCTAssertEqual(res.status, .ok)
             let body = try res.content.decode(SymbolsController.SymbolsResponse.self)
@@ -214,7 +260,7 @@ final class SymbolsTests: XCTestCase {
     func testMixedInsertAndUpdateCounts() async throws {
         try await post(
             submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_main")])]),
-            apiKey: registeredApp.apiKey
+            apiKey: registeredApp.symbolsKey
         ) { res in
             XCTAssertEqual(res.status, .ok)
         }
@@ -222,7 +268,7 @@ final class SymbolsTests: XCTestCase {
             (Self.uuidA, "MyApp", [(0, "_main2")]),
             (Self.uuidB, "MyKit", [(0, "_start")]),
         ])
-        try await post(mixed, apiKey: registeredApp.apiKey) { res in
+        try await post(mixed, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
             let body = try res.content.decode(SymbolsController.SymbolsResponse.self)
             XCTAssertEqual(body.accepted, 1)
@@ -237,10 +283,10 @@ final class SymbolsTests: XCTestCase {
         try await otherApp.create(on: app.db)
 
         let json = submissionJSON(maps: [(Self.uuidA, "Shared", [(0, "_main")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
         }
-        try await post(json, apiKey: otherApp.apiKey) { res in
+        try await post(json, apiKey: otherApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
             let body = try res.content.decode(SymbolsController.SymbolsResponse.self)
             XCTAssertEqual(body.accepted, 1)
@@ -254,13 +300,13 @@ final class SymbolsTests: XCTestCase {
 
     func testUnsupportedSchemaVersionIs422() async throws {
         let json = submissionJSON(schemaVersion: 99, maps: [(Self.uuidA, "MyApp", [(0, "_main")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
 
     func testEmptySymbolMapsIs422() async throws {
-        try await post(submissionJSON(maps: []), apiKey: registeredApp.apiKey) { res in
+        try await post(submissionJSON(maps: []), apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
@@ -269,7 +315,7 @@ final class SymbolsTests: XCTestCase {
         let maps = (0...SymbolsController.maxSymbolMapsPerUpload).map { index in
             (UUID().uuidString, "Binary\(index)", [(UInt64(0), "_main")])
         }
-        try await post(submissionJSON(maps: maps), apiKey: registeredApp.apiKey) { res in
+        try await post(submissionJSON(maps: maps), apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
@@ -282,7 +328,7 @@ final class SymbolsTests: XCTestCase {
         {"schemaVersion": 1, "appVersion": "1.0", "buildNumber": "1", "symbolMaps": \
         [{"binaryUUID": "\(Self.uuidA)", "binaryName": "MyApp", "symbols": [\(symbols)]}]}
         """
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
         let count = try await SymbolMapModel.query(on: app.db).count()
@@ -291,21 +337,21 @@ final class SymbolsTests: XCTestCase {
 
     func testMalformedUUIDIs422() async throws {
         let json = submissionJSON(maps: [("not-a-uuid", "MyApp", [(0, "_main")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
 
     func testDescendingOffsetsIs422() async throws {
         let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(100, "_b"), (50, "_a")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
 
     func testEqualOffsetsIs422() async throws {
         let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(100, "_a"), (100, "_b")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
@@ -316,7 +362,7 @@ final class SymbolsTests: XCTestCase {
             (Self.uuidA, "MyApp", [(0, "_main")]),
             (Self.uuidA.lowercased(), "MyApp2", [(0, "_other")]),
         ])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
         let count = try await SymbolMapModel.query(on: app.db).count()
@@ -325,7 +371,7 @@ final class SymbolsTests: XCTestCase {
 
     func testEmptySymbolNameIs422() async throws {
         let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
@@ -333,14 +379,14 @@ final class SymbolsTests: XCTestCase {
     func testOverlongSymbolNameIs422() async throws {
         let name = String(repeating: "x", count: SymbolsController.maxSymbolNameLength + 1)
         let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, name)])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
 
     func testEmptyBinaryNameIs422() async throws {
         let json = submissionJSON(maps: [(Self.uuidA, "", [(0, "_main")])])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
@@ -350,13 +396,13 @@ final class SymbolsTests: XCTestCase {
             appVersion: String(repeating: "1", count: SymbolsController.maxVersionLength + 1),
             maps: [(Self.uuidA, "MyApp", [(0, "_main")])]
         )
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
         }
     }
 
     func testGarbageBodyIs400() async throws {
-        try await post("not json", apiKey: registeredApp.apiKey) { res in
+        try await post("not json", apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .badRequest)
         }
     }
@@ -367,7 +413,7 @@ final class SymbolsTests: XCTestCase {
         {"schemaVersion": 1, "appVersion": "1.0", "buildNumber": "1", "symbolMaps": \
         [{"binaryUUID": "\(Self.uuidA)", "binaryName": "MyApp", "symbols": [[1.5, "_main"]]}]}
         """
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .badRequest)
         }
     }
@@ -378,7 +424,7 @@ final class SymbolsTests: XCTestCase {
         var body = ByteBuffer()
         body.writeRepeatingByte(UInt8(ascii: "a"), count: 50 * 1024 * 1024 + 1)
         try await app.testable(method: .running).test(.POST, "/api/v1/symbols", beforeRequest: { req in
-            req.headers.replaceOrAdd(name: "X-API-Key", value: registeredApp.apiKey)
+            req.headers.replaceOrAdd(name: "X-API-Key", value: registeredApp.symbolsKey)
             req.headers.contentType = .json
             req.body = body
         }, afterResponse: { res async in
@@ -395,7 +441,7 @@ final class SymbolsTests: XCTestCase {
         let json = submissionJSON(maps: [
             (Self.uuidA, "MyApp", [(justPastDoublePrecision, "_edge"), (UInt64.max, "_max")])
         ])
-        try await post(json, apiKey: registeredApp.apiKey) { res in
+        try await post(json, apiKey: registeredApp.symbolsKey) { res in
             XCTAssertEqual(res.status, .ok)
         }
 

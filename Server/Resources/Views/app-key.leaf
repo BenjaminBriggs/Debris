@@ -11,10 +11,16 @@
 </div>
 
 <div class="card">
-    <div class="callout">This key is shown once. It is stored hashed, so it cannot be retrieved later — download the plist now, or rotate to get a new key.</div>
-    <div class="kv-row"><span class="k">API key</span><span class="v mono">#(apiKey)</span></div>
+    <div class="callout">Keys are shown once. They are stored hashed, so they cannot be retrieved later — save them now, or rotate to get new ones.</div>
+    #if(apiKey != ""):
+    <div class="kv-row"><span class="k">Ingest API key</span><span class="v mono">#(apiKey)</span></div>
     <p><a href="data:application/x-plist;base64,#(plistBase64)" download="DebrisConfig.plist" class="btn btn-outline">⤓ Download DebrisConfig.plist</a></p>
-    <p class="hint">Bundle the plist with the app.</p>
+    <p class="hint">Bundle the plist with the app. The ingest key only submits reports; it cannot upload symbol maps.</p>
+    #endif
+    #if(symbolsKey != ""):
+    <div class="kv-row"><span class="k">Symbols key</span><span class="v mono">#(symbolsKey)</span></div>
+    <p class="hint">For <span class="mono">debris-symbols --api-key</span> on CI or a developer machine. Never bundle this key with the app.</p>
+    #endif
 </div>
 #endexport
 #endextend

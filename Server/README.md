@@ -119,6 +119,12 @@ swift run App rotate-key --bundle-id com.example.demo
 swift run App rotate-symbols-key --bundle-id com.example.demo
 ```
 
+For transparency demonstrations and support, `swift run App token-audit
+<uuid> [--purge]` lists (and optionally deletes) every row one install token
+maps to — one app, at most ~30 days of day-coarse rows, because rotation is
+client-enforced. (The SDK never shows end users their token, so a full data
+subject request flow would also need SDK-side token visibility.)
+
 ## Group triage
 
 Crash groups can be triaged from the dashboard's group detail page: **Resolve**

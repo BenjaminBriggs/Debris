@@ -183,6 +183,29 @@ final class GroupTriageTests: XCTestCase {
 
     // MARK: - Tests
 
+    func testOrphanedGroupStatesArePurged() async throws {
+        // A triaged group whose reports still exist survives; a state row
+        // whose last report aged out (notes and all) is removed.
+        let live = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+        try await triage(live, action: "resolve", version: "1.0.0", cookie: cookie, token: token)
+
+        let orphan = GroupStateModel()
+        orphan.$app.id = registeredApp.id!
+        orphan.signature = "deadbeef-orphan"
+        orphan.state = "resolved"
+        orphan.notes = "kept forever without the purge"
+        orphan.updatedOn = Date()
+        try await orphan.create(on: app.db)
+
+        let purged = try await Retention.purgeOrphanGroupStates(on: app.db)
+        XCTAssertEqual(purged, 1)
+        let states = try await GroupStateModel.query(on: app.db).all()
+        XCTAssertEqual(states.count, 1)
+        XCTAssertEqual(states[0].signature, live)
+    }
+
     func testTriageWritesAuditEvent() async throws {
         let signature = try await ingestCrash(appVersion: "1.0.0")
         let cookie = try await login()

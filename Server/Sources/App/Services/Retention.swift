@@ -129,6 +129,20 @@ enum Retention {
             logger.error("Session purge failed: \(String(reflecting: error))")
         }
         do {
+            let orphans = try await purgeOrphanGroupStates(on: database)
+            logger.info("Group-state purge removed \(orphans) orphaned triage rows")
+        } catch {
+            failures.append("group-states: \(String(reflecting: error))")
+            logger.error("Group-state purge failed: \(String(reflecting: error))")
+        }
+        do {
+            let quotas = try await purgeStaleQuotas(olderThanDays: days, on: database)
+            logger.info("Quota purge removed \(quotas) stale ingest-quota rows")
+        } catch {
+            failures.append("quotas: \(String(reflecting: error))")
+            logger.error("Quota purge failed: \(String(reflecting: error))")
+        }
+        do {
             try await RetentionState.record(
                 RetentionState.Snapshot(
                     lastRunOn: Date(),
@@ -144,6 +158,53 @@ enum Retention {
         } catch {
             logger.error("Recording retention outcome failed: \(String(reflecting: error))")
         }
+    }
+
+    /// Deletes triage rows whose last crash report has aged out of
+    /// retention — otherwise a state row (including free-text notes)
+    /// outlives every report with its signature, a retention-promise gap.
+    /// Grows at triage speed, so one statement in the 24h loop suffices.
+    @discardableResult
+    static func purgeOrphanGroupStates(on database: any Database) async throws -> Int {
+        guard let sql = database as? SQLDatabase else {
+            throw Abort(.internalServerError, reason: "Retention requires a SQL database")
+        }
+        struct CountRow: Decodable { let count: Int }
+        let row = try await sql.raw(
+            """
+            WITH deleted AS (
+                DELETE FROM group_states gs
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM crash_reports cr
+                    WHERE cr.app_id = gs.app_id AND cr.signature = gs.signature
+                )
+                RETURNING 1
+            )
+            SELECT COUNT(*)::INT AS count FROM deleted
+            """
+        ).first(decoding: CountRow.self)
+        return row?.count ?? 0
+    }
+
+    /// Ingest-quota counters are only meaningful for today; anything past
+    /// the retention window is dead weight.
+    @discardableResult
+    static func purgeStaleQuotas(olderThanDays days: Int, on database: any Database) async throws -> Int {
+        guard let sql = database as? SQLDatabase else {
+            throw Abort(.internalServerError, reason: "Retention requires a SQL database")
+        }
+        let cutoff = Calendar(identifier: .gregorian)
+            .date(byAdding: .day, value: -days, to: Date())!
+        struct CountRow: Decodable { let count: Int }
+        let row = try await sql.raw(
+            """
+            WITH deleted AS (
+                DELETE FROM ingest_quotas WHERE day < \(bind: cutoff) RETURNING 1
+            )
+            SELECT COUNT(*)::INT AS count FROM deleted
+            """
+        ).first(decoding: CountRow.self)
+        return row?.count ?? 0
     }
 
     /// Deletes dashboard sessions whose stored expiry has passed and returns

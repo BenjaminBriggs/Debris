@@ -1,15 +1,18 @@
 # Debris
 
-Privacy-preserving crash reporting for iOS and macOS, built on MetricKit.
+Privacy-preserving crash reporting for iOS, macOS, and visionOS, built on
+MetricKit.
 Debris collects the diagnostics Apple already generates on-device (crashes,
 hangs, memory exceptions, and optionally CPU/disk-write exceptions and slow
 launches) plus daily performance metrics (hangs, hitches, launch/resume times,
 termination counts), converts them to a compact typed JSON wire format
 (schema v2), and uploads them to your own [DebrisServer](../DebrisServer).
 
-- **iOS 27+ / macOS 27+** (MetricKit's Swift Codable diagnostics API), Swift 6,
-  zero dependencies. `DebrisModels` (the wire package) still builds and runs on
-  macOS 15+ and Linux for the server.
+- **iOS 27+ / macOS 27+ / visionOS 27+** (MetricKit's Swift Codable
+  diagnostics API), Swift 6, zero dependencies. On visionOS, diagnostics work;
+  daily metrics don't (`MetricManager.metricReports` is visionOS-unavailable),
+  and CI builds the platform to keep that claim honest. `DebrisModels` (the
+  wire package) still builds and runs on macOS 15+ and Linux for the server.
 - **No permanent identifiers.** No device ID, no user identity, no IPs stored
   server-side. The only identifier is a random, app-scoped install token the
   SDK **rotates every 30 days** (destroying the old value), so distinct-device

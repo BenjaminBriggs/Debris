@@ -87,3 +87,24 @@ jobs:
         run: |
           xcodebuild build -scheme Debris \
             -destination 'generic/platform=tvOS Simulator'
+
+  visionos-build:
+    # Diagnostics work on visionOS (it inherits the iOS 27 annotations);
+    # metrics wiring is #if !os(visionOS)-gated. This job keeps the
+    # GettingStarted claim honest.
+    name: visionOS build
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$XCODE" ]; then
+            echo "::error::No Xcode 27 on this runner image yet — the SDK needs the 27 SDKs (typed MetricKit) and cannot build with $(ls -d /Applications/Xcode_2* | sort -V | tail -n 1). Re-run once actions/runner-images ships an Xcode 27 beta."
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE"
+      - name: Build Debris for visionOS Simulator
+        run: |
+          xcodebuild build -scheme Debris \
+            -destination 'generic/platform=visionOS Simulator'

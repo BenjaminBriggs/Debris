@@ -169,13 +169,14 @@ name (symbol-level only; file/line stays offline).
 1. Archive your app (Product ▸ Archive, or `xcodebuild archive`). dSYMs land
    in `MyApp.xcarchive/dSYMs/`.
 2. Run the `debris-symbols` CLI (built from this package, macOS only) over
-   the dSYMs — or the binaries themselves — and upload with your app's API
-   key:
+   the dSYMs — or the binaries themselves — and upload with your app's
+   symbols key (`dbrs_…`, a CI-side secret separate from the bundled ingest
+   key, which cannot upload symbols):
 
 ```sh
 swift run debris-symbols MyApp.xcarchive/dSYMs/MyApp.app.dSYM \
     --app-version 1.2.0 --build-number 42 \
-    --upload https://debris.example.com --api-key <key>
+    --upload https://debris.example.com --api-key <symbols key>
 ```
 
 `--output symbols.json` writes the payload instead of (or as well as)

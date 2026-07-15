@@ -91,11 +91,14 @@ the version's release date on the dashboard:
 
 ```sh
 debris-symbols MyApp.app.dSYM --app-version 1.2.0 --build-number 42 \
-    --upload https://debris.example.com --api-key dbr_...
+    --upload https://debris.example.com --api-key dbrs_...
 ```
 
-The dashboard then resolves frames lazily on first view. Symbol-level only;
-file/line resolution stays offline with your dSYMs.
+Uploads authenticate with the app's *symbols key* (`dbrs_…`, shown once at
+registration or rotation on the dashboard's Apps page) — a CI-side secret,
+deliberately distinct from the bundled `dbr_…` ingest key, which cannot
+upload symbols. The dashboard then resolves frames lazily on first view.
+Symbol-level only; file/line resolution stays offline with your dSYMs.
 
 ## Testing the integration
 

@@ -140,8 +140,22 @@ Symbol-level only; file/line resolution stays offline with your dSYMs.
 
 ## Testing the integration
 
-MetricKit produces no diagnostics in the Simulator. To test end to end: run
-the app on a device, crash it, relaunch — the diagnostic delivers on a later
-launch. `capture(_:)` works anywhere immediately, including the Simulator.
-Server-side, `swift run App seed-demo` fills the dashboard with realistic
-demo data without any device.
+The minutes-not-days path: with the app running from Xcode, use
+**Debug ▸ Simulate MetricKit Payloads** — sample diagnostics are delivered
+to the running app's `MetricManager` streams immediately (confirmed working
+with the iOS 27 typed streams Debris consumes) and upload on the next
+drain. This is the fastest way to see a first crash on the dashboard.
+
+For real events: run the app on a device, crash it, relaunch — MetricKit
+delivers the diagnostic on a later launch, and validation on real devices
+is still the ground truth. `capture(_:)` works anywhere immediately,
+including the Simulator. Server-side, `swift run App seed-demo` fills the
+dashboard with realistic demo data without any device.
+
+The [Example app](https://github.com/BenjaminBriggs/Debris/tree/main/Example)
+is a ready-made verification harness: it starts the reporter against a local
+DebrisServer (surfacing `start()` errors instead of swallowing them), has
+one-tap crash/hang/OOM/non-fatal triggers plus breadcrumbs, embeds
+`DebrisStatusView`, and demonstrates the opt-out and purge APIs. Drop your
+app's `DebrisConfig.plist` over the placeholder and every trigger lands on
+your dashboard.

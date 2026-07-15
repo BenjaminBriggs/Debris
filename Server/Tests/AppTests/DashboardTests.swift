@@ -1783,6 +1783,29 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testGroupDetailRendersSampleCallStack() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+        let sessionCookie = try await login()
+
+        try await app.test(
+            .GET, "/dashboard/groups/\(stored.signature!)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("Sample call stack"))
+                // The fixture stack's frames render binary + offset.
+                XCTAssertTrue(html.contains("DemoApp + 0x"))
+                // Linked through to the full crash detail.
+                XCTAssertTrue(html.contains("/dashboard/crashes/\(stored.id!.uuidString)"))
+            }
+        )
+    }
+
     func testCrashDetailRendersStructuredExceptionRows() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

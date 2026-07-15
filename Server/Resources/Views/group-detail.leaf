@@ -79,6 +79,22 @@
     </div>
 </div>
 
+#if(count(sampleThreads) > 0):
+<div class="card">
+    <div class="card-head"><h2>Sample call stack</h2><span class="card-note">most recent occurrence#if(sampleID != ""): · <a href="/dashboard/crashes/#(sampleID)">full detail</a>#endif</span></div>
+    #for(thread in sampleThreads):
+    <details class="thread #if(thread.attributed):attributed#endif" #if(thread.attributed):open#endif>
+        <summary>#(thread.title)#if(thread.attributed): <span class="badge pill-latest">attributed</span>#endif</summary>
+        <ol class="stack">
+            #for(frame in thread.frames):
+            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#else:<span class="none">—</span>#endif</li>
+            #endfor
+        </ol>
+    </details>
+    #endfor
+</div>
+#endif
+
 <div class="card flush">
     <h2>Recent occurrences</h2>
     <table>

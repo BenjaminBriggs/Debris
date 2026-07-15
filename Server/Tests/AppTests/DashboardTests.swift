@@ -951,6 +951,34 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testAdminActionsAppearOnTheOpsPage() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let sessionCookie = try await login()
+        let token = try await appsPageCSRFToken(cookie: sessionCookie)
+
+        try await app.test(
+            .POST, "/dashboard/apps/\(registered.id!.uuidString)/rotate-key",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+                try req.content.encode(["csrfToken": token], as: .urlEncodedForm)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+            }
+        )
+
+        try await app.test(.GET, "/dashboard/ops", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("app.rotate-key"))
+            XCTAssertTrue(html.contains("com.example.demo"))
+            XCTAssertTrue(html.contains("admin@debris.dev"))
+        })
+    }
+
     func testReadyEndpointPingsTheDatabase() async throws {
         // /health is liveness (static); /ready proves the DB pool serves.
         try await app.test(.GET, "/api/v1/ready", afterResponse: { res async in

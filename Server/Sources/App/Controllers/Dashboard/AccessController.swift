@@ -93,6 +93,10 @@ struct AccessController: RouteCollection, DashboardHelpers {
                 req, status: .badRequest, formError: error.message, formEntry: form.entry ?? ""
             )
         }
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "access.add",
+            target: "\(form.entry ?? "") (\(role.rawValue))", on: req.db
+        )
         return req.redirect(to: "/dashboard/access")
     }
 
@@ -109,6 +113,8 @@ struct AccessController: RouteCollection, DashboardHelpers {
         guard let id = req.parameters.get("id", as: UUID.self) else {
             throw Abort(.notFound)
         }
+        // Resolve the entry text before deleting so the audit row names it.
+        let entry = try await DashboardAccessModel.find(id, on: req.db)?.entry
         do {
             try await AccessList.remove(id: id, on: req.db)
         } catch let error as AccessListError {
@@ -116,6 +122,10 @@ struct AccessController: RouteCollection, DashboardHelpers {
                 req, status: .badRequest, formError: error.message, formEntry: ""
             )
         }
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "access.remove",
+            target: entry ?? id.uuidString, on: req.db
+        )
         return req.redirect(to: "/dashboard/access")
     }
 }

@@ -204,6 +204,10 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             throw Abort(.badRequest)
         }
 
+        try await AdminEvents.record(
+            actor: req.dashboardEmail, action: "group.\(form.action)",
+            target: String(signature.prefix(12)), on: req.db
+        )
         return req.redirect(to: "/dashboard/groups/\(signature)")
     }
 }

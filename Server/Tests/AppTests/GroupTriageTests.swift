@@ -183,6 +183,20 @@ final class GroupTriageTests: XCTestCase {
 
     // MARK: - Tests
 
+    func testTriageWritesAuditEvent() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+
+        try await triage(signature, action: "resolve", version: "1.0.0", cookie: cookie, token: token)
+
+        let events = try await AdminEvents.recent(on: app.db)
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(events[0].actor, "admin@debris.dev")
+        XCTAssertEqual(events[0].action, "group.resolve")
+        XCTAssertEqual(events[0].target, String(signature.prefix(12)))
+    }
+
     /// The k-suppression floor: distinct-user counts under 5 render "<5"
     /// (a "2 users" row plus the group's device/OS breakdown would single
     /// out people), exact from 5 up; token-less groups keep the em dash.

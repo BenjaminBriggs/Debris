@@ -28,6 +28,24 @@
         #if(terminationCategory != ""):
         <div class="kv-row"><span class="k">Category</span><span class="v">#(terminationCategory)</span></div>
         #endif
+        #if(signal != ""):
+        <div class="kv-row"><span class="k">Signal</span><span class="v mono">#(signal)</span></div>
+        #endif
+        #if(exceptionType != ""):
+        <div class="kv-row"><span class="k">Exception type</span><span class="v mono">#(exceptionType)</span></div>
+        #endif
+        #if(exceptionCode != ""):
+        <div class="kv-row"><span class="k">Exception code</span><span class="v mono">#(exceptionCode)</span></div>
+        #endif
+        #if(objcExceptionName != ""):
+        <div class="kv-row"><span class="k">ObjC exception</span><span class="v mono">#(objcExceptionName)#if(objcExceptionClass != ""): (#(objcExceptionClass))#endif</span></div>
+        #endif
+        #if(hangDuration != ""):
+        <div class="kv-row"><span class="k">Hang duration</span><span class="v mono">#(hangDuration)</span></div>
+        #endif
+        #if(launchDuration != ""):
+        <div class="kv-row"><span class="k">Launch duration</span><span class="v mono">#(launchDuration)</span></div>
+        #endif
         #if(lowPowerModeEnabled):
         <div class="kv-row"><span class="k">Low Power Mode</span><span class="v">Enabled</span></div>
         #endif

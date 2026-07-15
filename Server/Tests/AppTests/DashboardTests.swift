@@ -1001,6 +1001,41 @@ final class DashboardTests: XCTestCase {
         )
     }
 
+    func testDeviceFilterAndGroupDeviceBreakdown() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let iphone = try await seedFixtureCrash(apiKey: registered.apiKey)
+        try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].deviceModel = "iPad13,4"
+            submission.reports[0].diagnostics[0].signal = 6
+        }
+        let sessionCookie = try await login()
+
+        // "Only crashes on iPad": filter the list down to one device model.
+        try await app.test(.GET, "/dashboard/crashes?device=iPad13,4", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("iPad13,4"))
+            XCTAssertFalse(html.contains("SIGSEGV"))
+        })
+
+        // Group detail charts by device now, floored like the others.
+        try await app.test(
+            .GET, "/dashboard/groups/\(iphone.signature!)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("By device"))
+                XCTAssertTrue(html.contains("iPhone15,3"))
+            }
+        )
+    }
+
     func testNavAppSelectorRidesOnDetailPages() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

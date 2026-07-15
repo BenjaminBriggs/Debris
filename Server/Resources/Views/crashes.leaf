@@ -28,6 +28,14 @@
             #endfor
         </select>
     </label>
+    <label>Device
+        <select name="device">
+            <option value="">All</option>
+            #for(device in devices):
+            <option value="#(device)" #if(device == selectedDevice):selected#endif>#(device)</option>
+            #endfor
+        </select>
+    </label>
     <label>Channel
         <select name="channel">
             <option value="">All</option>

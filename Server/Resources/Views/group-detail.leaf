@@ -73,6 +73,10 @@
         <h2>By OS version</h2>
         #unsafeHTML(osChart)
     </div>
+    <div class="card">
+        <h2>By device</h2>
+        #unsafeHTML(deviceChart)
+    </div>
 </div>
 
 <div class="card flush">

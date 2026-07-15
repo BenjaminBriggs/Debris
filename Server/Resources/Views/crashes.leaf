@@ -9,6 +9,9 @@
 </div>
 
 <form method="get" action="/dashboard/crashes" class="filters">
+    #if(selectedAppID != ""):
+    <input type="hidden" name="app" value="#(selectedAppID)">
+    #endif
     <label>Kind
         <select name="kind">
             <option value="">All</option>

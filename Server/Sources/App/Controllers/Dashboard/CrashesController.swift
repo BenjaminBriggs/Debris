@@ -41,8 +41,15 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let version = (try? req.query.get(String.self, at: "version")) ?? ""
         let channelParam = (try? req.query.get(String.self, at: "channel")) ?? ""
         let channel = ChannelFilter(rawValue: channelParam) ?? .all
+        // App scope (?app=<id>) from the nav selector or a version
+        // drill-down: on a multi-app server, two apps at "1.2.0" must not
+        // interleave. Malformed ids fall back to all apps.
+        let appID = UUID(uuidString: (try? req.query.get(String.self, at: "app")) ?? "")
 
         var query = CrashReportModel.query(on: req.db)
+        if let appID {
+            query = query.filter(\.$app.$id == appID)
+        }
         if kind.isEmpty == false {
             query = query.filter(\.$kind == kind)
         }
@@ -91,6 +98,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         if kind.isEmpty == false { filterQuery += "&kind=\(urlEncoded(kind))" }
         if version.isEmpty == false { filterQuery += "&version=\(urlEncoded(version))" }
         if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
+        if let appID { filterQuery += "&app=\(appID.uuidString)" }
 
         func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
             guard let model, let id = model.id else { return "" }
@@ -100,8 +108,11 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let newerQuery = hasNewer ? cursorQuery("before", models.first) : ""
         let olderQuery = hasOlder ? cursorQuery("after", models.last) : ""
 
-        let versions = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
-        let byKind = try await StatsQueries.countsByKind(on: req.db)
+        // Filter options and the by-kind chart follow the app scope, so a
+        // scoped page never offers another app's versions.
+        let versions = try await StatsQueries.countsByColumn(
+            on: req.db, column: "app_version", appID: appID)
+        let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
 
         let context = CrashListContext(
             crashes: models.map(crashRow),
@@ -115,7 +126,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             selectedChannel: channel.rawValue,
             activeTab: "crashes",
             navApps: try await navAppList(on: req.db),
-            selectedAppID: "",
+            selectedAppID: appID?.uuidString ?? "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )

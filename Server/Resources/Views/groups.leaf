@@ -7,6 +7,9 @@
         <div class="sub">Same signature = same failure</div>
     </div>
     <form method="get" action="/dashboard/groups" class="filters">
+        #if(selectedAppID != ""):
+        <input type="hidden" name="app" value="#(selectedAppID)">
+        #endif
         <label>State
             <select name="state">
                 <option value="">Open + regressed</option>

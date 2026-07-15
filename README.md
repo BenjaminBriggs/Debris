@@ -6,7 +6,7 @@ Debris collects the diagnostics Apple already generates on-device (crashes,
 hangs, memory exceptions, and optionally CPU/disk-write exceptions and slow
 launches) plus daily performance metrics (hangs, hitches, launch/resume times,
 termination counts), converts them to a compact typed JSON wire format
-(schema v2), and uploads them to your own [DebrisServer](../DebrisServer).
+(schema v2), and uploads them to your own [DebrisServer](https://github.com/BenjaminBriggs/DebrisServer).
 
 - **iOS 27+ / macOS 27+ / visionOS 27+** (MetricKit's Swift Codable
   diagnostics API), Swift 6, zero dependencies. On visionOS, diagnostics work;

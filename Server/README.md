@@ -231,7 +231,9 @@ stored `created_on` is day-coarse.
   apart are unlinkable, and the cap is enforced client-side — nothing this
   server stores can extend it.
 - Client IPs are never read (`remoteAddress` is unused), stored, or logged;
-  there is no access-log middleware. Configure any fronting proxy accordingly.
+  there is no access-log middleware, and tests fail if one appears
+  (`NoIPLoggingTests`). The fronting proxy must uphold this too — use the
+  shipped no-access-log configs in [`deploy/`](deploy/) (Caddy and nginx).
 - `received_on` is a DATE, not a timestamp; diagnostic windows are day-coarse.
 - The dashboard makes zero external requests (vendored CSS, inline SVG, system
   fonts) and sends `default-src 'self'` CSP.
@@ -243,10 +245,19 @@ stored `created_on` is day-coarse.
 
 ## Deployment
 
-Serve behind TLS. Set `DATABASE_URL`, `PUBLIC_BASE_URL` (public HTTPS origin,
+Serve behind TLS — and behind a proxy that keeps the no-IP promise: a
+default nginx (or any proxy with access logs on) records client IP + path +
+wall-clock time for every report, voiding the privacy properties above at
+the first real deployment. Start from the shipped configs in
+[`deploy/`](deploy/): `Caddyfile` (no access logs unless you add a `log`
+directive — don't) or `nginx.conf` (`access_log off`, error log at `crit`).
+Neither forwards `X-Forwarded-For`/`X-Real-IP` — the app never reads client
+addresses, so strip rather than trust-and-ignore.
+
+Set `DATABASE_URL`, `PUBLIC_BASE_URL` (public HTTPS origin,
 baked into generated plists), the `OIDC_*` auth variables (see above; seed
 the access list via `DASHBOARD_ALLOWED_EMAILS` before the first migration),
-and optionally `LOG_LEVEL` and `RETENTION_MONTHS`
+and optionally `LOG_LEVEL`, `INGEST_DAILY_ROW_LIMIT`, and `RETENTION_MONTHS`
 (months of crash and metric reports to keep, 1 month = 30 days; default 6,
 clamped to 1–24 — scheduled purges always run).
 The Docker entrypoint applies migrations, then starts the server. For image

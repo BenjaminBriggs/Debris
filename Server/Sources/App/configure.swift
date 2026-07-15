@@ -40,6 +40,7 @@ func configure(_ app: Application) async throws {
     app.migrations.add(CreateRetentionState())
     app.migrations.add(CreateAdminEvent())
     app.migrations.add(AddMetricsReceivedOnIndex())
+    app.migrations.add(AddGroupWorkflow())
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"

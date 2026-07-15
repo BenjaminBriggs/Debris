@@ -59,6 +59,8 @@ struct GroupRow: Codable {
     /// floor render as "<5" — a "1 user" row plus a device/OS breakdown
     /// would identify a person to a viewer with out-of-band knowledge.
     let users: String
+    /// Triage owner (free text); empty = unassigned.
+    let assignee: String
 }
 
 struct CrashRow: Codable {
@@ -147,7 +149,8 @@ extension DashboardHelpers {
                 state: summary.state,
                 trendSpark: SVGChart.sparkline(series),
                 trend: Trend.direction(of: series).rawValue,
-                users: userCountDisplay(usersBySignature[summary.signature] ?? 0)
+                users: userCountDisplay(usersBySignature[summary.signature] ?? 0),
+                assignee: summary.assignee ?? ""
             )
         }
     }

@@ -152,6 +152,7 @@ final class GroupTriageTests: XCTestCase {
 
     func triage(
         _ signature: String, action: String, version: String? = nil, notes: String? = nil,
+        assignee: String? = nil, issueURL: String? = nil,
         cookie: String, token: String?, expectedStatus: HTTPStatus = .seeOther
     ) async throws {
         try await app.test(
@@ -162,6 +163,8 @@ final class GroupTriageTests: XCTestCase {
                 if let token { form["csrfToken"] = token }
                 if let version { form["version"] = version }
                 if let notes { form["notes"] = notes }
+                if let assignee { form["assignee"] = assignee }
+                if let issueURL { form["issueURL"] = issueURL }
                 try req.content.encode(form, as: .urlEncodedForm)
             },
             afterResponse: { res async in
@@ -179,6 +182,15 @@ final class GroupTriageTests: XCTestCase {
         try await GroupStateModel.query(on: app.db)
             .filter(\.$signature == signature)
             .first()
+    }
+
+    /// XCTUnwrap over an async optional expression.
+    func XCTUnwrapAsync<T>(
+        _ expression: @autoclosure () async throws -> T?,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws -> T {
+        let value = try await expression()
+        return try XCTUnwrap(value, file: file, line: line)
     }
 
     // MARK: - Tests
@@ -204,6 +216,64 @@ final class GroupTriageTests: XCTestCase {
         let states = try await GroupStateModel.query(on: app.db).all()
         XCTAssertEqual(states.count, 1)
         XCTAssertEqual(states[0].signature, live)
+    }
+
+    func testAssigneeAndIssueLinkPersistAndRender() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+
+        try await triage(
+            signature, action: "resolve", version: "1.0.1", notes: "fixed in checkout rewrite",
+            assignee: "sam@debris.dev", issueURL: "https://github.com/acme/app/issues/42",
+            cookie: cookie, token: token
+        )
+
+        let state = try await XCTUnwrapAsync(await storedState(signature))
+        XCTAssertEqual(state.assignee, "sam@debris.dev")
+        XCTAssertEqual(state.issueURL, "https://github.com/acme/app/issues/42")
+
+        // Detail: read-only notes/owner and a plain anchor to the ticket.
+        try await app.test(.GET, "/dashboard/groups/\(signature)", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            XCTAssertTrue(html.contains("sam@debris.dev"))
+            XCTAssertTrue(html.contains(#"<a href="https://github.com/acme/app/issues/42""#))
+            XCTAssertTrue(html.contains("fixed in checkout rewrite"))
+        })
+
+        // List: the assignee column (state filter to include resolved).
+        try await app.test(.GET, "/dashboard/groups?state=resolved", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("sam@debris.dev"))
+        })
+
+        // The regression flip only touches state/updated_on: workflow
+        // fields survive a version-driven reopen.
+        try await ingestCrash(appVersion: "2.0.0")
+        let flipped = try await XCTUnwrapAsync(await storedState(signature))
+        XCTAssertEqual(flipped.state, "regressed")
+        XCTAssertEqual(flipped.assignee, "sam@debris.dev")
+        XCTAssertEqual(flipped.issueURL, "https://github.com/acme/app/issues/42")
+    }
+
+    func testIssueURLMustBeHTTPS() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+
+        for bad in ["http://insecure.example.com/1", "javascript:alert(1)", "not a url"] {
+            try await triage(
+                signature, action: "resolve", issueURL: bad,
+                cookie: cookie, token: token, expectedStatus: .badRequest
+            )
+        }
+        let state = try await storedState(signature)
+        XCTAssertNil(state)
     }
 
     func testTriageWritesAuditEvent() async throws {

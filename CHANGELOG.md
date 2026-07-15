@@ -1,0 +1,38 @@
+# Changelog
+
+Debris follows semantic versioning. Because the server rejects unknown wire
+`schemaVersion`s (422) and the SDK deletes permanently rejected reports,
+**deploy a DebrisServer that speaks a release's wire schema before shipping
+app builds with that release** — the table below records which SDK versions
+speak which schema. The dashboard's Apps page shows a per-app counter of
+schema-rejected submissions, so an outdated fleet is attributable rather
+than silent traffic decay.
+
+| SDK release | Wire schema | Server requirement |
+|---|---|---|
+| 0.2.0 | 2 | DebrisServer speaking schema 2 |
+| 0.1.0 | 1 | DebrisServer speaking schema 1 |
+
+## 0.2.0 (unreleased — tag pending)
+
+Wire schema **2**: typed call-stack tree with deduplicated `binaryInfo`,
+environment fields (platform, TestFlight flag, low-power mode), breadcrumbs,
+non-fatal events with keys and context, install token + sampling rate.
+
+- Install-cohort sampling (`sample_rate`) and non-fatal `capture(_:key:context:)`.
+- 30-day rotating install token for distinct-device counts; rotation is
+  client-enforced.
+- Upload outcome recorded in status: a rejected upload is never shown as a
+  successful one, and rejections are logged.
+- User opt-out (`setCollectionEnabled(_:)`) and local purge
+  (`purgeLocalData()`).
+- `start()` is a deliberate no-op in app extensions.
+- visionOS 27 support (diagnostics; daily metrics are unavailable there).
+- `debris-symbols` uploads authenticate with the server's symbols key
+  (`dbrs_…`), not the bundled ingest key.
+
+## 0.1.0
+
+Wire schema **1**: initial MetricKit collection (crashes, hangs, memory
+exceptions), raw MetricKit call-stack payloads, disk queue, throttled
+uploader.

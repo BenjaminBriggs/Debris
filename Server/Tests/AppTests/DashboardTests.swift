@@ -1792,6 +1792,39 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testFleetCrashFreeUsersNeverFabricatedByCrashOnlyDevices() async throws {
+        let alpha = AppModel(name: "Alpha", bundleID: "com.example.demo")
+        try await alpha.create(on: app.db)
+        let beta = AppModel(name: "Beta", bundleID: "com.example.beta")
+        try await beta.create(on: app.db)
+
+        // Alpha: one healthy production device (metrics, no crash).
+        try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
+            installToken: UUID(),
+            metrics: TestFixtures.metricsPayload(fgNormal: 90, fgMemoryLimit: 0, fgAbnormal: 10)
+        ))
+        // Beta: a device that crash-reports without ever sending metrics —
+        // crashed=1 with active=0 for its app. Unclamped this drags the
+        // fleet crash-free users to 0% (or negative with more devices).
+        try await seedFixtureCrash(apiKey: beta.apiKey) { submission in
+            submission.reports[0].appBundleID = "com.example.beta"
+            submission.reports[0].installToken = UUID()
+            submission.reports[0].isTestFlightApp = false
+        }
+        let sessionCookie = try await login()
+
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let html = res.body.string
+            // The one active device is crash-free: 100.00%, not 0.00%.
+            XCTAssertTrue(html.contains(">100.00%"))
+            XCTAssertFalse(html.contains(">0.00%"))
+            XCTAssertFalse(html.contains(">-"))
+        })
+    }
+
     func testWeeklyDigestComparesWindows() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

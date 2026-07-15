@@ -1,12 +1,12 @@
 # DebrisServer
 
-Vapor 4 + Leaf & Fluent (PostgreSQL) server for [Debris](../Debris) crash reports: an ingest
+Vapor 4 + Leaf & Fluent (PostgreSQL) server for [Debris](https://github.com/BenjaminBriggs/Debris) crash reports: an ingest
 API, and a self-contained web dashboard (server-rendered SVG charts, no external assets) for browsing crashes, hangs, memory exceptions (OOM terminations), and crash groups.
 
 The SDK's DocC catalog documents the whole system: [How Debris
-Works](../Debris/Sources/Debris/Debris.docc/HowDebrisWorks.md) walks the
+Works](https://github.com/BenjaminBriggs/Debris/blob/main/Sources/Debris/Debris.docc/HowDebrisWorks.md) walks the
 pipeline from device to dashboard, and the [Data
-Inventory](../Debris/Sources/Debris/Debris.docc/DataInventory.md) lists every
+Inventory](https://github.com/BenjaminBriggs/Debris/blob/main/Sources/Debris/Debris.docc/DataInventory.md) lists every
 field clients send, why, and what is never collected.
 
 ## Development
@@ -52,7 +52,7 @@ uses, so it behaves exactly like real reports.
 CI (`.github/workflows/ci.yml`) runs the test suite on Linux against a
 postgres service container and builds the Docker image with the
 parent-directory context; both jobs check out this repo and the sibling
-[Debris](../Debris) repo side by side so the path dependency resolves.
+[Debris](https://github.com/BenjaminBriggs/Debris) repo side by side so the path dependency resolves.
 Pushes to main publish the image to GHCR as
 `ghcr.io/benjaminbriggs/debrisserver` tagged `sha-<short sha>` and
 `latest`; `v*` tags publish semver tags — so there is always an artifact to
@@ -207,7 +207,7 @@ Crash frames arrive as `offsetIntoTextSegment` plus a binary UUID; binary
 names are resolved through the tree's deduplicated `binaryInfo` map (wire
 schema v2). The dashboard symbolicates frames lazily at render time from
 per-binary symbol maps, uploaded from the developer's Mac with the `debris-symbols` CLI
-in the [Debris](../Debris) package (no dSYMs or Mach-O parsing server-side):
+in the [Debris](https://github.com/BenjaminBriggs/Debris) package (no dSYMs or Mach-O parsing server-side):
 
 ```sh
 debris-symbols MyApp.app.dSYM --app-version 1.2.0 --build-number 42 \

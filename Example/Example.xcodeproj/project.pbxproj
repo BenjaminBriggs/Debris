@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		B55C796230005DAA00873E33 /* Debris in Frameworks */ = {isa = PBXBuildFile; productRef = B55C796130005DAA00873E33 /* Debris */; };
 		B55C796430005DAA00873E33 /* DebrisModels in Frameworks */ = {isa = PBXBuildFile; productRef = B55C796330005DAA00873E33 /* DebrisModels */; };
+		B55C796530005DAA00873E33 /* DebrisDebugUI in Frameworks */ = {isa = PBXBuildFile; productRef = B55C796630005DAA00873E33 /* DebrisDebugUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -29,6 +30,7 @@
 			files = (
 				B55C796230005DAA00873E33 /* Debris in Frameworks */,
 				B55C796430005DAA00873E33 /* DebrisModels in Frameworks */,
+				B55C796530005DAA00873E33 /* DebrisDebugUI in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -70,6 +72,7 @@
 			packageProductDependencies = (
 				B55C796130005DAA00873E33 /* Debris */,
 				B55C796330005DAA00873E33 /* DebrisModels */,
+				B55C796630005DAA00873E33 /* DebrisDebugUI */,
 			);
 			productName = MyApp;
 			productReference = 000000000000000000000120 /* Example.app */;
@@ -371,6 +374,10 @@
 		B55C796330005DAA00873E33 /* DebrisModels */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DebrisModels;
+		};
+		B55C796630005DAA00873E33 /* DebrisDebugUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DebrisDebugUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

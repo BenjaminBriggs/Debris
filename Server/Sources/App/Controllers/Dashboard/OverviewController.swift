@@ -268,11 +268,15 @@ struct OverviewController: RouteCollection, DashboardHelpers {
 
         // Fleet crash-free users: distinct production install tokens with no
         // crash/OOM ÷ active tokens. Em dash until pre-token clients report.
+        // Same min(crashed, active) clamp per app as the single-app path: a
+        // device that crash-reports without ever sending metrics must not
+        // push the fleet figure negative — the rule demands an em dash or a
+        // true rate, never a fabricated number.
         let userCounts = try await StatsQueries.userCounts(on: req.db)
         var fleetActive = 0, fleetCrashed = 0
         for counts in userCounts.values {
             fleetActive += counts.active
-            fleetCrashed += counts.crashed
+            fleetCrashed += min(counts.crashed, counts.active)
         }
         let crashFreeUsers = fleetActive > 0
             ? String(format: "%.2f%%", Double(fleetActive - fleetCrashed) / Double(fleetActive) * 100)

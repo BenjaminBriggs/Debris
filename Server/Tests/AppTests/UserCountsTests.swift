@@ -74,6 +74,43 @@ final class UserCountsTests: XCTestCase {
         try await model.create(on: app.db)
     }
 
+    func testFleetCrashFreeUsersClampsCrashOnlyDevices() async throws {
+        // A healthy device sends metrics only; a second device crash-reports
+        // without EVER sending metrics (crashed=1, active=0 for its app).
+        // Unclamped, the fleet figure goes to 0% — or negative with more
+        // such devices; clamped, the crash-only device can't subtract from
+        // devices it never added to.
+        try await makeMetrics(receivedOn: daysAgo(1), token: UUID(), testFlight: false)
+        let other = AppModel(name: "Other", bundleID: "com.example.other")
+        try await other.create(on: app.db)
+        let crashOnly = CrashReportModel()
+        crashOnly.clientReportID = UUID()
+        crashOnly.diagnosticIndex = 0
+        crashOnly.$app.id = other.id!
+        crashOnly.kind = DiagnosticKind.crash.rawValue
+        crashOnly.appVersion = "1.0.0"
+        crashOnly.buildNumber = "1"
+        crashOnly.osVersion = "iPhone OS 27.0 (27A100)"
+        crashOnly.deviceModel = "iPhone15,3"
+        crashOnly.installToken = UUID()
+        crashOnly.signature = "Z"
+        crashOnly.windowStart = daysAgo(1)
+        crashOnly.windowEnd = daysAgo(1)
+        crashOnly.receivedOn = daysAgo(1)
+        crashOnly.callStackTree = TestFixtures.emptyTree
+        crashOnly.diagnosticRaw = Diagnostic(kind: .crash, callStackTree: TestFixtures.emptyTree)
+        try await crashOnly.create(on: app.db)
+
+        let counts = try await StatsQueries.userCounts(on: app.db)
+        var active = 0, crashed = 0
+        for value in counts.values {
+            active += value.active
+            crashed += min(value.crashed, value.active)
+        }
+        XCTAssertEqual(active, 1)
+        XCTAssertEqual(crashed, 0)
+    }
+
     func testTokenAuditCollectsAndPurgesOnlyTheToken() async throws {
         let target = UUID(), other = UUID()
         try await makeReport(receivedOn: daysAgo(1), token: target)

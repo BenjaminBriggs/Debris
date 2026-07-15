@@ -68,8 +68,15 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
-        let view = try await req.view.render("groups", context)
-        return try await view.encodeResponse(for: req)
+        // Explicitly typed and hand-built Response: the async vs
+        // EventLoopFuture render()/encodeResponse() overloads resolve
+        // differently across toolchains (see authMessage) — Linux 6.1
+        // picks the future variants.
+        let rendered: EventLoopFuture<View> = req.view.render("groups", context)
+        let view = try await rendered.get()
+        let response = Response(status: .ok, body: .init(buffer: view.data))
+        response.headers.contentType = .html
+        return response
     }
 
     struct GroupDetailContext: Codable {

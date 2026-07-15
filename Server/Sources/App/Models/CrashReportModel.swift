@@ -2,8 +2,11 @@ import DebrisModels
 import Fluent
 import Vapor
 
-/// One diagnostic, denormalized for querying. The verbatim wire payload is in
-/// `diagnosticRaw`; `callStackTree` duplicates the stack for jsonb queries.
+/// One diagnostic, denormalized for querying. `diagnosticRaw` is the
+/// diagnostic re-encoded from the typed wire structs — schema-exact, not
+/// byte-verbatim: keys outside the wire schema are dropped at decode, so a
+/// smuggled field can never persist (NegativePersistenceTests proves it).
+/// `callStackTree` duplicates the stack for jsonb queries.
 final class CrashReportModel: Model, @unchecked Sendable {
     static let schema = "crash_reports"
 

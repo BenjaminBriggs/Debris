@@ -653,6 +653,26 @@ final class IngestTests: XCTestCase {
         XCTAssertEqual(secondPass, 0)
     }
 
+    func testCrashWindowsAreDayCoarsedServerSide() async throws {
+        // A hostile client sends wall-clock-precision windows; the DATE
+        // columns truncate them, so nothing sub-day ever persists.
+        var submission = try fixtureSubmission()
+        let wallClock = Date(timeIntervalSince1970: 1_752_049_530)  // mid-afternoon UTC
+        submission.reports[0].windowStart = wallClock
+        submission.reports[0].windowEnd = wallClock.addingTimeInterval(86_400)
+        try await post(submission, apiKey: registeredApp.apiKey) { res in
+            XCTAssertEqual(res.status, .accepted)
+        }
+
+        let model = try await CrashReportModel.query(on: app.db).first()!
+        for stored in [model.windowStart, model.windowEnd] {
+            XCTAssertEqual(
+                stored.timeIntervalSince1970.truncatingRemainder(dividingBy: 86_400), 0,
+                "window persisted wall-clock precision: \(stored)"
+            )
+        }
+    }
+
     func testIngestNeverStoresClientAddress() async throws {
         // Privacy check at the schema level: no column could hold an IP.
         let submission = try fixtureSubmission()

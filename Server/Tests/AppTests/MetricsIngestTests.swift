@@ -130,6 +130,26 @@ final class MetricsIngestTests: XCTestCase {
         XCTAssertEqual(rows[0].count, 1)
     }
 
+    func testDailyQuotaSharedShapeAppliesToMetrics() async throws {
+        setenv("INGEST_DAILY_ROW_LIMIT", "1", 1)
+        defer { unsetenv("INGEST_DAILY_ROW_LIMIT") }
+
+        try await post(
+            TestFixtures.metricsSubmission(reports: [TestFixtures.metricsReport()]),
+            apiKey: registeredApp.apiKey
+        ) { res in
+            XCTAssertEqual(res.status, .accepted)
+        }
+        try await post(
+            TestFixtures.metricsSubmission(reports: [TestFixtures.metricsReport()]),
+            apiKey: registeredApp.apiKey
+        ) { res in
+            XCTAssertEqual(res.status, .tooManyRequests)
+        }
+        let count = try await MetricsReportModel.query(on: app.db).count()
+        XCTAssertEqual(count, 1)
+    }
+
     func testSchemaVersionProbeBeatsUndecodableBody() async throws {
         // Probe-first: a v1-shaped body that cannot decode as the current
         // MetricsSubmission still answers 422, not a generic 400.

@@ -157,6 +157,10 @@ struct IngestController: RouteCollection {
                         .all()
                     newRows += inserted.count
                 }
+                // Charge only new rows (duplicates stay free) inside the
+                // transaction: over-budget rolls the whole batch back with a
+                // 429 the SDK treats as transient.
+                try await IngestQuota.charge(rows: newRows, appID: app.id, on: sql)
                 try await Self.flipRegressions(
                     sql: sql,
                     appID: app.id,

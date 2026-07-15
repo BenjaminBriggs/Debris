@@ -229,6 +229,16 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let windowEnd: String
         let terminationReason: String
         let terminationCategory: String
+        // Structured exception rows (empty string = not applicable to this
+        // kind): previously these surfaced only via the one-line summary or
+        // the collapsed raw-JSON block.
+        let signal: String
+        let exceptionType: String
+        let exceptionCode: String
+        let objcExceptionName: String
+        let objcExceptionClass: String
+        let hangDuration: String
+        let launchDuration: String
         let platform: String
         let isTestFlightApp: Bool
         let lowPowerModeEnabled: Bool
@@ -283,6 +293,13 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             windowEnd: dayString(model.windowEnd),
             terminationReason: raw.terminationReason ?? "",
             terminationCategory: model.terminationCategory ?? "",
+            signal: model.signal.map { "\(signalName($0)) (\($0))" } ?? "",
+            exceptionType: raw.exceptionType.map(String.init) ?? "",
+            exceptionCode: raw.exceptionCode.map { String(format: "0x%llX", $0) } ?? "",
+            objcExceptionName: raw.objcExceptionName ?? "",
+            objcExceptionClass: raw.objcExceptionClassName ?? "",
+            hangDuration: raw.hangDurationSeconds.map { String(format: "%.1fs", $0) } ?? "",
+            launchDuration: raw.launchDurationSeconds.map { String(format: "%.1fs", $0) } ?? "",
             platform: model.platform ?? "",
             isTestFlightApp: model.isTestFlightApp ?? false,
             lowPowerModeEnabled: model.lowPowerModeEnabled ?? false,

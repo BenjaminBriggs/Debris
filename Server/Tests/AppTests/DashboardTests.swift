@@ -1783,6 +1783,51 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testCrashDetailRendersStructuredExceptionRows() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        // Fixture: signal 11, exceptionType 1, exceptionCode
+        // 0xC000000000000001 (above Int64.max — the hex must round-trip).
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+        let sessionCookie = try await login()
+
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("SIGSEGV (11)"))
+                XCTAssertTrue(html.contains("Exception type"))
+                XCTAssertTrue(html.contains("0xC000000000000001"))
+            }
+        )
+
+        // Hang duration renders for hangs.
+        let hang = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
+            submission.reports[0].diagnostics[0].kind = .hang
+            submission.reports[0].diagnostics[0].signal = nil
+            submission.reports[0].diagnostics[0].exceptionType = nil
+            submission.reports[0].diagnostics[0].exceptionCode = nil
+            submission.reports[0].diagnostics[0].hangDurationSeconds = 3.5
+        }
+        try await app.test(
+            .GET, "/dashboard/crashes/\(hang.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("Hang duration"))
+                XCTAssertTrue(html.contains("3.5s"))
+                XCTAssertFalse(html.contains("SIGSEGV (11)"))
+            }
+        )
+    }
+
     func testCrashDetailRendersAndEscapesBreadcrumbs() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

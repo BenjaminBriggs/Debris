@@ -1,0 +1,253 @@
+import DebrisModels
+import Fluent
+import FluentSQL
+import SQLKit
+import Vapor
+
+/// The crashes list (keyset-paginated, filterable) and the crash detail page.
+struct CrashesController: RouteCollection, DashboardHelpers {
+    func boot(routes: RoutesBuilder) throws {
+        routes.get("crashes", use: crashes)
+        routes.get("crashes", ":id", use: crashDetail)
+    }
+
+    struct CrashListContext: Codable {
+        let crashes: [CrashRow]
+        /// Full query strings (leading "?") for the pagination links; empty
+        /// string means the link is not shown.
+        let newerQuery: String
+        let olderQuery: String
+        let kinds: [String]
+        let versions: [String]
+        let kindBars: String
+        let selectedKind: String
+        let selectedVersion: String
+        let selectedChannel: String
+        let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
+        let email: String
+        let csrfToken: String
+    }
+
+    @Sendable
+    func crashes(_ req: Request) async throws -> View {
+        // Keyset pagination on (received_on, id): `after` pages toward older
+        // rows, `before` back toward newer ones. `after` wins if both appear.
+        let after = CrashCursor(try? req.query.get(String.self, at: "after"))
+        let before = after == nil
+            ? CrashCursor(try? req.query.get(String.self, at: "before")) : nil
+        let kind = (try? req.query.get(String.self, at: "kind")) ?? ""
+        let version = (try? req.query.get(String.self, at: "version")) ?? ""
+        let channelParam = (try? req.query.get(String.self, at: "channel")) ?? ""
+        let channel = ChannelFilter(rawValue: channelParam) ?? .all
+
+        var query = CrashReportModel.query(on: req.db)
+        if kind.isEmpty == false {
+            query = query.filter(\.$kind == kind)
+        }
+        if version.isEmpty == false {
+            query = query.filter(\.$appVersion == version)
+        }
+        switch channel {
+        case .all:
+            break
+        case .testflight:
+            query = query.filter(\.$isTestFlightApp == true)
+        case .production:
+            query = query.group(.or) { group in
+                group.filter(\.$isTestFlightApp == false)
+                group.filter(\.$isTestFlightApp == nil)
+            }
+        }
+        // Row-value comparison against the boundary row's sort key so Postgres
+        // seeks the (received_on, id) index instead of scanning past an
+        // OFFSET. The `before` branch fetches in reverse order (rows nearest
+        // the cursor first) and is flipped back for display below.
+        if let after {
+            query = query
+                .filter(.sql(embed: "(received_on, id) < (\(bind: after.receivedOn), \(bind: after.id))"))
+                .sort(\.$receivedOn, .descending).sort(\.$id, .descending)
+        } else if let before {
+            query = query
+                .filter(.sql(embed: "(received_on, id) > (\(bind: before.receivedOn), \(bind: before.id))"))
+                .sort(\.$receivedOn, .ascending).sort(\.$id, .ascending)
+        } else {
+            query = query.sort(\.$receivedOn, .descending).sort(\.$id, .descending)
+        }
+        let fetched = try await query.range(0..<(DashboardController.pageSize + 1)).all()
+        let hasMore = fetched.count > DashboardController.pageSize
+        var models = Array(fetched.prefix(DashboardController.pageSize))
+        if before != nil { models.reverse() }
+
+        // Whether pages exist beyond each edge of this one. A `before` page
+        // always has an older side: the cursor row itself is on it.
+        let hasOlder = before != nil ? true : hasMore
+        let hasNewer = before != nil ? hasMore : after != nil
+
+        // Values originate from client-submitted appVersion; percent-encode so
+        // they can't inject extra query parameters into the pagination links.
+        var filterQuery = ""
+        if kind.isEmpty == false { filterQuery += "&kind=\(urlEncoded(kind))" }
+        if version.isEmpty == false { filterQuery += "&version=\(urlEncoded(version))" }
+        if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
+
+        func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
+            guard let model, let id = model.id else { return "" }
+            let cursor = CrashCursor(receivedOn: model.receivedOn, id: id)
+            return "?\(direction)=\(cursor.encoded)\(filterQuery)"
+        }
+        let newerQuery = hasNewer ? cursorQuery("before", models.first) : ""
+        let olderQuery = hasOlder ? cursorQuery("after", models.last) : ""
+
+        let versions = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
+        let byKind = try await StatsQueries.countsByKind(on: req.db)
+
+        let context = CrashListContext(
+            crashes: models.map(crashRow),
+            newerQuery: newerQuery,
+            olderQuery: olderQuery,
+            kinds: DiagnosticKind.allCases.map(\.rawValue),
+            versions: versions.map(\.label),
+            kindBars: SVGChart.rows(byKind.map { .init(label: $0.label, count: $0.count) }),
+            selectedKind: kind,
+            selectedVersion: version,
+            selectedChannel: channel.rawValue,
+            activeTab: "crashes",
+            navApps: try await navAppList(on: req.db),
+            selectedAppID: "",
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+        return try await req.view.render("crashes", context)
+    }
+
+    // MARK: - Crash detail
+
+    struct ThreadContext: Codable {
+        let title: String
+        let attributed: Bool
+        let frames: [FrameContext]
+    }
+
+    struct FrameContext: Codable {
+        let indent: Int
+        let text: String
+        let binaryUUID: String
+        let symbol: String
+    }
+
+    struct BreadcrumbContext: Codable {
+        let offset: String
+        let message: String
+    }
+
+    struct ContextPair: Codable {
+        let key: String
+        let value: String
+    }
+
+    struct CrashDetailContext: Codable {
+        let id: String
+        let kind: String
+        let summary: String
+        let signature: String
+        let appVersion: String
+        let buildNumber: String
+        let osVersion: String
+        let deviceModel: String
+        let receivedOn: String
+        let windowStart: String
+        let windowEnd: String
+        let terminationReason: String
+        let terminationCategory: String
+        let platform: String
+        let isTestFlightApp: Bool
+        let lowPowerModeEnabled: Bool
+        let virtualMemoryRegionInfo: String
+        let threads: [ThreadContext]
+        let breadcrumbs: [BreadcrumbContext]
+        /// Developer-set non-fatal context pairs, key-sorted; empty for
+        /// MetricKit kinds.
+        let eventContext: [ContextPair]
+        let rawJSON: String
+        let activeTab: String
+        let email: String
+        let csrfToken: String
+    }
+
+    @Sendable
+    func crashDetail(_ req: Request) async throws -> View {
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let model = try await CrashReportModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+
+        let raw = model.diagnosticRaw
+        let encoder = CrashReportCoding.encoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let rawJSON = String(data: try encoder.encode(raw), encoding: .utf8) ?? "{}"
+
+        // Lazy symbolication: load only the maps for binaries in this crash.
+        let binaryUUIDs = Set(
+            model.callStackTree.threads
+                .flatMap { $0.flattenedFrames.compactMap(\.binaryUUID) }
+        )
+        let symbolicator = try await Symbolicator.load(
+            appID: model.$app.id, binaryUUIDs: binaryUUIDs, on: req.db
+        )
+
+        let context = CrashDetailContext(
+            id: model.id?.uuidString ?? "",
+            kind: model.kind,
+            summary: summary(for: model),
+            signature: model.signature ?? "",
+            appVersion: model.appVersion,
+            buildNumber: model.buildNumber,
+            osVersion: model.osVersion,
+            deviceModel: model.deviceModel,
+            receivedOn: dayString(model.receivedOn),
+            windowStart: dayString(model.windowStart),
+            windowEnd: dayString(model.windowEnd),
+            terminationReason: raw.terminationReason ?? "",
+            terminationCategory: model.terminationCategory ?? "",
+            platform: model.platform ?? "",
+            isTestFlightApp: model.isTestFlightApp ?? false,
+            lowPowerModeEnabled: model.lowPowerModeEnabled ?? false,
+            virtualMemoryRegionInfo: raw.virtualMemoryRegionInfo ?? "",
+            threads: CallStackFormatter.threads(
+                from: model.callStackTree,
+                symbolicate: symbolicator.symbol(binaryUUID:offset:)
+            ).map { thread in
+                ThreadContext(
+                    title: thread.title,
+                    attributed: thread.attributed,
+                    frames: thread.frames.map {
+                        FrameContext(
+                            indent: min($0.depth, 40) * 12,
+                            text: $0.text,
+                            binaryUUID: $0.binaryUUID,
+                            symbol: $0.symbol
+                        )
+                    }
+                )
+            },
+            breadcrumbs: (model.breadcrumbs ?? []).map {
+                BreadcrumbContext(
+                    offset: String(format: "%.1f", $0.sessionOffsetSeconds),
+                    message: $0.message
+                )
+            },
+            eventContext: (raw.nonFatalContext ?? [:])
+                .sorted { $0.key < $1.key }
+                .map { ContextPair(key: $0.key, value: $0.value) },
+            rawJSON: rawJSON,
+            activeTab: "crashes",
+            email: req.dashboardEmail,
+            csrfToken: req.csrfToken()
+        )
+        return try await req.view.render("crash-detail", context)
+    }
+}

@@ -123,10 +123,10 @@ final class SamplingTests: XCTestCase {
     }
 
     func testPlistCarriesSampleRateOnlyWhenBelowOne() {
-        let sampled = DashboardController.configPlist(apiKey: "dbr_x", sampleRate: 0.1)
+        let sampled = AppRegistration.configPlist(apiKey: "dbr_x", sampleRate: 0.1)
         XCTAssertTrue(sampled.contains("<key>sample_rate</key>"))
         XCTAssertTrue(sampled.contains("<real>0.1</real>"))
-        let unsampled = DashboardController.configPlist(apiKey: "dbr_x", sampleRate: 1)
+        let unsampled = AppRegistration.configPlist(apiKey: "dbr_x", sampleRate: 1)
         XCTAssertFalse(unsampled.contains("sample_rate"))
     }
 }

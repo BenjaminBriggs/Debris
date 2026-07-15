@@ -1,0 +1,188 @@
+import DebrisModels
+import Fluent
+import FluentSQL
+import SQLKit
+import Vapor
+
+/// Sign-in, OIDC callback, and logout — the only dashboard routes outside
+/// DashboardAuthMiddleware. Registered under the /dashboard group by
+/// DashboardController.
+struct DashboardAuthController: RouteCollection, DashboardHelpers {
+    func boot(routes: RoutesBuilder) throws {
+        routes.get("login", use: loginPage)
+        routes.get("auth", "callback", use: authCallback)
+        routes.post("logout", use: logout)
+    }
+
+    struct AuthMessageContext: Codable {
+        let heading: String
+        let message: String
+    }
+
+    static func redirectURI() -> String {
+        let base = Environment.get("PUBLIC_BASE_URL") ?? "http://localhost:8080"
+        return base + "/dashboard/auth/callback"
+    }
+
+    /// Starts the OIDC flow: stores state/nonce/PKCE-verifier in the session and
+    /// redirects to the provider's authorization endpoint. Renders a plain error
+    /// page (no session) when auth is not configured.
+    @Sendable
+    func loginPage(_ req: Request) async throws -> Response {
+        guard let config = OIDCConfig.fromEnvironment() else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "Dashboard authentication is not configured."
+            )
+        }
+        let metadata = try await req.application.oidcClient.metadata(req, issuer: config.issuer)
+
+        let state = randomURLSafeToken()
+        let nonce = randomURLSafeToken()
+        let verifier = PKCE.verifier()
+        req.session.data[DashboardAuthMiddleware.stateKey] = state
+        req.session.data[DashboardAuthMiddleware.nonceKey] = nonce
+        req.session.data[DashboardAuthMiddleware.verifierKey] = verifier
+        req.session.data[DashboardAuthMiddleware.expiresKey] =
+            DashboardAuthMiddleware.expiryValue(lifetime: DashboardAuthMiddleware.loginLifetime)
+
+        guard var components = URLComponents(string: metadata.authorizationEndpoint) else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "The identity provider returned an invalid authorization endpoint."
+            )
+        }
+        components.queryItems = [
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "client_id", value: config.clientID),
+            URLQueryItem(name: "redirect_uri", value: Self.redirectURI()),
+            URLQueryItem(name: "scope", value: "openid email"),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "nonce", value: nonce),
+            URLQueryItem(name: "code_challenge", value: PKCE.challenge(for: verifier)),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+        ]
+        guard let url = components.url else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "Could not build the authorization request."
+            )
+        }
+        return req.redirect(to: url.absoluteString)
+    }
+
+    /// Handles the provider redirect: verifies state, exchanges the code, and
+    /// validates the id_token before creating an authenticated session.
+    @Sendable
+    func authCallback(_ req: Request) async throws -> Response {
+        guard let config = OIDCConfig.fromEnvironment() else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "Dashboard authentication is not configured."
+            )
+        }
+        if let providerError = try? req.query.get(String.self, at: "error") {
+            return try await authMessage(
+                req, status: .unauthorized, heading: "Sign-in failed", message: providerError
+            )
+        }
+        guard
+            let code = try? req.query.get(String.self, at: "code"),
+            let state = try? req.query.get(String.self, at: "state")
+        else {
+            return try await authMessage(
+                req, status: .badRequest, heading: "Sign-in failed",
+                message: "Missing authorization code or state."
+            )
+        }
+        guard
+            let expectedState = req.session.data[DashboardAuthMiddleware.stateKey],
+            expectedState.isEmpty == false, state == expectedState,
+            let nonce = req.session.data[DashboardAuthMiddleware.nonceKey],
+            let verifier = req.session.data[DashboardAuthMiddleware.verifierKey],
+            DashboardAuthMiddleware.isExpired(req.session.data) == false
+        else {
+            return try await authMessage(
+                req, status: .forbidden, heading: "Sign-in failed",
+                message: "Invalid or expired sign-in request. Please try again."
+            )
+        }
+
+        let metadata = try await req.application.oidcClient.metadata(req, issuer: config.issuer)
+        let tokenResponse: OIDCTokenResponse
+        do {
+            tokenResponse = try await req.application.oidcClient.exchange(
+                req, tokenEndpoint: metadata.tokenEndpoint, code: code,
+                redirectURI: Self.redirectURI(), verifier: verifier, config: config
+            )
+        } catch {
+            return try await authMessage(
+                req, status: .unauthorized, heading: "Sign-in failed",
+                message: "Could not complete the token exchange."
+            )
+        }
+
+        let email: String
+        do {
+            let claims = try decodeIDTokenClaims(tokenResponse.idToken)
+            email = try validateIDToken(claims, config: config, expectedNonce: nonce)
+        } catch {
+            return try await authMessage(
+                req, status: .unauthorized, heading: "Sign-in failed",
+                message: "The identity token failed validation."
+            )
+        }
+
+        // Authorization comes from the DB access list; an empty list is a
+        // fresh install, where the first authenticated identity claims admin.
+        var role = try await AccessList.role(for: email, on: req.db)
+        if role == nil {
+            role = try await AccessList.bootstrapFirstAdmin(email: email, on: req.db)
+        }
+        guard role != nil else {
+            return try await authMessage(
+                req, status: .forbidden, heading: "Access denied",
+                message: "This account is not permitted to access this dashboard."
+            )
+        }
+
+        // Session fixation: clearing the ID makes the sessions middleware mint a
+        // fresh session (and cookie) for the authenticated session, discarding
+        // the pre-login one that held the transient state/nonce/verifier.
+        req.session.id = nil
+        req.session.data = .init()
+        req.session.data[DashboardAuthMiddleware.sessionKey] = "true"
+        req.session.data[DashboardAuthMiddleware.emailKey] = email
+        req.session.data[DashboardAuthMiddleware.expiresKey] =
+            DashboardAuthMiddleware.expiryValue(lifetime: DashboardAuthMiddleware.sessionLifetime)
+        return req.redirect(to: "/dashboard")
+    }
+
+    @Sendable
+    func logout(_ req: Request) async throws -> Response {
+        // POST-only and CSRF-token-checked, on top of the SameSite=Lax cookie.
+        struct Form: Content {
+            let csrfToken: String?
+        }
+        let form = try? req.content.decode(Form.self)
+        guard req.isValidCSRF(form?.csrfToken) else {
+            throw Abort(.forbidden, reason: "Invalid CSRF token")
+        }
+        req.session.destroy()
+        return req.redirect(to: "/dashboard/login")
+    }
+
+    private func authMessage(
+        _ req: Request, status: HTTPStatus, heading: String, message: String
+    ) async throws -> Response {
+        // Explicitly typed: overload resolution between the async and
+        // EventLoopFuture render() variants differs across toolchains.
+        let rendered: EventLoopFuture<View> = req.view.render(
+            "login", AuthMessageContext(heading: heading, message: message)
+        )
+        let view = try await rendered.get()
+        let response = Response(status: status, body: .init(buffer: view.data))
+        response.headers.contentType = .html
+        return response
+    }
+}

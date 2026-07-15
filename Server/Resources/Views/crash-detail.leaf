@@ -80,7 +80,16 @@
 
 <div class="card">
     <h2>Call stacks</h2>
-    <p class="hint">Symbolicated frames show the resolved symbol next to the raw <span class="mono">binary + offset</span>. Upload symbol maps with <span class="mono">debris-symbols</span> to resolve the rest.</p>
+    <p class="hint">Symbolicated frames show the resolved symbol next to the raw <span class="mono">binary + offset</span>.</p>
+    #if(count(missingSymbols) > 0):
+    <div class="callout">No symbol maps for #(count(missingSymbols)) of this build's binaries (#(buildLabel)) — run <span class="mono">debris-symbols</span> with this build's dSYMs to resolve them:
+        <ul>
+            #for(binary in missingSymbols):
+            <li class="mono">#(binary)</li>
+            #endfor
+        </ul>
+    </div>
+    #endif
     #for(thread in threads):
     <details class="thread #if(thread.attributed):attributed#endif" #if(thread.attributed):open#endif>
         <summary>#(thread.title)#if(thread.attributed): <span class="badge pill-latest">attributed</span>#endif</summary>

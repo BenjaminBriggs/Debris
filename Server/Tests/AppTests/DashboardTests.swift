@@ -1792,6 +1792,54 @@ final class DashboardTests: XCTestCase {
         })
     }
 
+    func testMissingSymbolsAreNamedPerBuild() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+        // Map for one of the crash's binaries only — the others must be
+        // named as missing, not hidden behind a generic hint.
+        try await uploadSymbolMaps(
+            """
+            {"schemaVersion": 1, "appVersion": "1.2.0", "buildNumber": "42", "symbolMaps": [
+                {"binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A", "binaryName": "DemoApp",
+                 "symbols": [[0, "_start"]]}
+            ]}
+            """,
+            apiKey: registered.symbolsKey
+        )
+        let sessionCookie = try await login()
+
+        try await app.test(
+            .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("this build&#39;s binaries (1.2.0 (42))")
+                    || html.contains("this build's binaries (1.2.0 (42))"))
+                // The mapped binary is not listed; unmapped ones are, by UUID.
+                XCTAssertFalse(html.contains("(8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A)"))
+                XCTAssertTrue(html.contains("(1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77)"))
+            }
+        )
+
+        // Versions page: coverage column shows the binary count per build.
+        try await app.test(
+            .GET, "/dashboard/apps/\(registered.id!.uuidString)/versions",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("Symbols"))
+                XCTAssertFalse(html.contains("no maps"))
+            }
+        )
+    }
+
     func testCSVExportsCarryAggregatesOnly() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

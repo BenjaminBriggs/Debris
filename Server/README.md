@@ -235,6 +235,11 @@ stored `created_on` is day-coarse.
 
 ## Privacy properties
 
+The adversarial reading of these properties — what a malicious operator, a
+dashboard viewer, a network observer, or a stolen key actually gets, with
+the test that fails when each promise regresses — is
+[THREAT-MODEL.md](THREAT-MODEL.md).
+
 - No permanent identifiers anywhere in the schema. The only identifier is the
   SDK's **30-day rotating install token** (random, app-scoped, destroyed on
   rotation), which powers distinct-device counts: reports more than a month

@@ -78,6 +78,10 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let versionChart: String
         let osChart: String
         let deviceChart: String
+        /// The most recent occurrence's stack — the group page is the
+        /// destination of most drill-downs, so the stack lives here too.
+        let sampleThreads: [CrashesController.ThreadContext]
+        let sampleID: String
         let crashes: [CrashRow]
         let page: Int
         let hasNext: Bool
@@ -125,6 +129,36 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         )
         let groupState = try await StatsQueries.groupState(on: req.db, signature: signature)
 
+        // Lazy symbolication of the sample's stack, exactly as crash detail
+        // does — the group page is where most drill-downs land.
+        var sampleThreads: [CrashesController.ThreadContext] = []
+        if let sample {
+            let binaryUUIDs = Set(
+                sample.callStackTree.threads
+                    .flatMap { $0.flattenedFrames.compactMap(\.binaryUUID) }
+            )
+            let symbolicator = try await Symbolicator.load(
+                appID: sample.$app.id, binaryUUIDs: binaryUUIDs, on: req.db
+            )
+            sampleThreads = CallStackFormatter.threads(
+                from: sample.callStackTree,
+                symbolicate: symbolicator.symbol(binaryUUID:offset:)
+            ).map { thread in
+                CrashesController.ThreadContext(
+                    title: thread.title,
+                    attributed: thread.attributed,
+                    frames: thread.frames.map {
+                        CrashesController.FrameContext(
+                            indent: min($0.depth, 40) * 12,
+                            text: $0.text,
+                            binaryUUID: $0.binaryUUID,
+                            symbol: $0.symbol
+                        )
+                    }
+                )
+            }
+        }
+
         let context = GroupDetailContext(
             title: sample.map(summary(for:)) ?? signature,
             signature: signature,
@@ -138,6 +172,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             versionChart: SVGChart.rows(flooredBars(byVersion)),
             osChart: SVGChart.rows(flooredBars(byOS)),
             deviceChart: SVGChart.rows(flooredBars(byDevice)),
+            sampleThreads: sampleThreads,
+            sampleID: sample?.id?.uuidString ?? "",
             crashes: members.prefix(DashboardController.pageSize).map(crashRow),
             page: page,
             hasNext: members.count > DashboardController.pageSize,

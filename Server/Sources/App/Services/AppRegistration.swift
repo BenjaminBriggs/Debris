@@ -51,3 +51,46 @@ enum AppRegistration {
         try await app.save(on: db)
     }
 }
+
+extension AppRegistration {
+    /// DebrisConfig.plist contents (Bunting bootstrap pattern): everything the
+    /// client package needs. The sampling fraction is emitted only when the
+    /// app sets one below 1 — client-enforced, so it only affects builds that
+    /// bundle this plist.
+    static func configPlist(apiKey: String, sampleRate: Double = 1) -> String {
+        let endpoint = Vapor.Environment.get("PUBLIC_BASE_URL") ?? "http://localhost:8080"
+        let sampling = sampleRate < 1
+            ? """
+
+                <key>sample_rate</key>
+                <real>\(sampleRate)</real>
+            """
+            : ""
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>endpoint_url</key>
+            <string>\(endpoint)/api/v1/reports</string>
+            <key>api_key</key>
+            <string>\(apiKey)</string>
+            <key>collects</key>
+            <array>
+                <string>crashes</string>
+                <string>hangs</string>
+                <string>memory_exceptions</string>
+                <string>non_fatals</string>
+                <string>metrics</string>
+            </array>\(sampling)
+            <!-- Optional: minimum seconds between upload drains (default
+                 86400 — one drain per day; 0 uploads at every opportunity).
+            <key>upload_interval</key>
+            <integer>86400</integer>
+            -->
+
+        </dict>
+        </plist>
+        """
+    }
+}

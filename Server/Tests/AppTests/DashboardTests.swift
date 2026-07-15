@@ -574,7 +574,7 @@ final class DashboardTests: XCTestCase {
             key = self.shownKey(in: html)
             XCTAssertTrue(key.hasPrefix("dbr_"))
             XCTAssertTrue(html.contains("data:application/x-plist;base64,"))
-            let plist = DashboardController.configPlist(apiKey: key)
+            let plist = AppRegistration.configPlist(apiKey: key)
             XCTAssertTrue(html.contains(Data(plist.utf8).base64EncodedString()))
         })
 
@@ -1102,7 +1102,7 @@ final class DashboardTests: XCTestCase {
     }
 
     func testConfigPlistIncludesMetricsCollect() {
-        let plist = DashboardController.configPlist(apiKey: "dbr_example")
+        let plist = AppRegistration.configPlist(apiKey: "dbr_example")
         XCTAssertTrue(plist.contains("<key>endpoint_url</key>"))
         XCTAssertTrue(plist.contains("/api/v1/reports"))
         XCTAssertTrue(plist.contains("<string>dbr_example</string>"))

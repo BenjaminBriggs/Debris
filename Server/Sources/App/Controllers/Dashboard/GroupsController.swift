@@ -31,12 +31,11 @@ struct GroupsController: RouteCollection, DashboardHelpers {
     @Sendable
     func groups(_ req: Request) async throws -> Response {
         // A single-app screen: the explicit ?app=, or the only registered
-        // app; with several apps and no scope, pick one.
+        // app; with several apps and no scope, back to the Overview (the app
+        // switcher).
         let navApps = try await navAppList(on: req.db)
         guard let appID = resolvedAppScope(req, navApps: navApps) else {
-            return try await appPicker(
-                req, activeTab: "groups", heading: "Crash groups", navApps: navApps
-            ) { "/dashboard/groups?app=\($0.id)" }
+            return req.redirect(to: "/dashboard")
         }
 
         let page = pageNumber(req)
@@ -113,33 +112,51 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             throw Abort(.notFound)
         }
         let page = pageNumber(req)
-        let count = try await CrashReportModel.query(on: req.db)
-            .filter(\.$signature == signature)
-            .count()
+        let navApps = try await navAppList(on: req.db)
+
+        // App-first display scope: the ?app= carried from the groups list,
+        // else the signature's only app (the common case). A shared-signature
+        // deep link with no scope falls back to the global view so old
+        // bookmarks keep working; triage always writes per-app rows either
+        // way.
+        var appID = resolvedAppScope(req, navApps: navApps)
+        if appID == nil {
+            let owners = try await Self.appIDs(for: signature, on: req.db)
+            if owners.count == 1 {
+                appID = owners[0]
+            }
+        }
+        func scoped(_ query: QueryBuilder<CrashReportModel>) -> QueryBuilder<CrashReportModel> {
+            var query = query.filter(\.$signature == signature)
+            if let appID {
+                query = query.filter(\.$app.$id == appID)
+            }
+            return query
+        }
+
+        let count = try await scoped(CrashReportModel.query(on: req.db)).count()
         guard count > 0 else {
             throw Abort(.notFound)
         }
-        let members = try await CrashReportModel.query(on: req.db)
-            .filter(\.$signature == signature)
+        let members = try await scoped(CrashReportModel.query(on: req.db))
             .sort(\.$receivedOn, .descending)
             .sort(\.$id)
             .range(((page - 1) * DashboardController.pageSize)..<(page * DashboardController.pageSize + 1))
             .all()
         // A stable title across pages: the most recent occurrence in the group.
-        let sample = try await CrashReportModel.query(on: req.db)
-            .filter(\.$signature == signature)
+        let sample = try await scoped(CrashReportModel.query(on: req.db))
             .sort(\.$receivedOn, .descending)
             .first()
 
         let byVersion = try await StatsQueries.countsByColumn(
-            on: req.db, column: "app_version", signature: signature
+            on: req.db, column: "app_version", signature: signature, appID: appID
         )
         let byOS = try await StatsQueries.countsByColumn(
-            on: req.db, column: "os_version", signature: signature
+            on: req.db, column: "os_version", signature: signature, appID: appID
         )
         // "Only crashes on iPad" is stored but was never aggregated.
         let byDevice = try await StatsQueries.countsByColumn(
-            on: req.db, column: "device_model", signature: signature
+            on: req.db, column: "device_model", signature: signature, appID: appID
         )
         let groupState = try await StatsQueries.groupState(on: req.db, signature: signature)
 
@@ -174,9 +191,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             hasNext: members.count > DashboardController.pageSize,
             hasPrevious: page > 1,
             activeTab: "groups",
-            navApps: try await navAppList(on: req.db),
-            // A signature can span apps, so the selector stays on "All".
-            selectedAppID: "",
+            navApps: navApps,
+            selectedAppID: appID?.uuidString ?? "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )
@@ -214,18 +230,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard let sql = req.db as? SQLDatabase else {
             throw Abort(.internalServerError)
         }
-        struct AppIDRow: Codable {
-            let appID: UUID
-
-            enum CodingKeys: String, CodingKey {
-                case appID = "app_id"
-            }
-        }
-        let appIDs = try await sql.raw(
-            """
-            SELECT DISTINCT app_id FROM crash_reports WHERE signature = \(bind: signature)
-            """
-        ).all(decoding: AppIDRow.self).map(\.appID)
+        let appIDs = try await Self.appIDs(for: signature, on: req.db)
 
         func trimmedOrNil(_ value: String?) -> String? {
             let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -290,5 +295,25 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             target: String(signature.prefix(12)), on: req.db
         )
         return req.redirect(to: "/dashboard/groups/\(signature)")
+    }
+
+    /// The apps that have reports carrying this signature — the display
+    /// scope fallback for group detail and the write set for triage.
+    static func appIDs(for signature: String, on db: Database) async throws -> [UUID] {
+        guard let sql = db as? SQLDatabase else {
+            throw Abort(.internalServerError)
+        }
+        struct AppIDRow: Codable {
+            let appID: UUID
+
+            enum CodingKeys: String, CodingKey {
+                case appID = "app_id"
+            }
+        }
+        return try await sql.raw(
+            """
+            SELECT DISTINCT app_id FROM crash_reports WHERE signature = \(bind: signature)
+            """
+        ).all(decoding: AppIDRow.self).map(\.appID)
     }
 }

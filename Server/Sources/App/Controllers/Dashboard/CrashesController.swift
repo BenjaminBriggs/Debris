@@ -36,13 +36,11 @@ struct CrashesController: RouteCollection, DashboardHelpers {
     @Sendable
     func crashes(_ req: Request) async throws -> Response {
         // A single-app screen: the explicit ?app=, or the only registered
-        // app; with several apps and no scope, pick one — two apps at
-        // "1.2.0" must never interleave.
+        // app; with several apps and no scope, back to the Overview (the app
+        // switcher) — two apps at "1.2.0" must never interleave.
         let navApps = try await navAppList(on: req.db)
         guard let appID = resolvedAppScope(req, navApps: navApps) else {
-            return try await appPicker(
-                req, activeTab: "crashes", heading: "Crashes", navApps: navApps
-            ) { "/dashboard/crashes?app=\($0.id)" }
+            return req.redirect(to: "/dashboard")
         }
 
         // Keyset pagination on (received_on, id): `after` pages toward older

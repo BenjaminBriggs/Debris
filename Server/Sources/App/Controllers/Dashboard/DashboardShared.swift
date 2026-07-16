@@ -82,23 +82,6 @@ enum ChannelFilter: String {
     case testflight
 }
 
-struct AppPickerLink: Codable {
-    let name: String
-    let url: String
-}
-
-/// Context for the pick-an-app interstitial single-app screens render when
-/// several apps are registered and none is selected.
-struct AppPickerContext: Codable {
-    let heading: String
-    let links: [AppPickerLink]
-    let activeTab: String
-    let navApps: [NavApp]
-    let selectedAppID: String
-    let email: String
-    let csrfToken: String
-}
-
 /// Helpers every dashboard screen controller needs: paging, admin gating,
 /// day-coarse formatting, row builders. Conform and call unqualified.
 protocol DashboardHelpers {}
@@ -279,8 +262,8 @@ extension DashboardHelpers {
 
     /// The app scope for single-app screens (Crashes, Groups, Versions):
     /// the explicit `?app=` when it names a registered app, else the only
-    /// registered app, else nil — the caller renders the app picker instead
-    /// of a blended multi-app view.
+    /// registered app, else nil — the caller redirects to the Overview,
+    /// which is the app switcher.
     func resolvedAppScope(_ req: Request, navApps: [NavApp]) -> UUID? {
         if let id = UUID(uuidString: (try? req.query.get(String.self, at: "app")) ?? ""),
             navApps.contains(where: { $0.id == id.uuidString }) {
@@ -290,30 +273,6 @@ extension DashboardHelpers {
             return UUID(uuidString: navApps[0].id)
         }
         return nil
-    }
-
-    /// The pick-an-app interstitial for single-app screens on a multi-app
-    /// server (or the empty state with no apps at all).
-    func appPicker(
-        _ req: Request, activeTab: String, heading: String,
-        navApps: [NavApp], url: (NavApp) -> String
-    ) async throws -> Response {
-        let context = AppPickerContext(
-            heading: heading,
-            links: navApps.map { AppPickerLink(name: $0.name, url: url($0)) },
-            activeTab: activeTab,
-            navApps: navApps,
-            selectedAppID: "",
-            email: req.dashboardEmail,
-            csrfToken: req.csrfToken()
-        )
-        // Explicitly typed: the async vs EventLoopFuture render() overloads
-        // resolve differently across toolchains.
-        let rendered: EventLoopFuture<View> = req.view.render("pick-app", context)
-        let view = try await rendered.get()
-        let response = Response(status: .ok, body: .init(buffer: view.data))
-        response.headers.contentType = .html
-        return response
     }
 
     // MARK: - k-suppression floor

@@ -232,18 +232,16 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         String(format: "%g", value)
     }
 
-    /// Nav target for the app-agnostic "Versions" link: with exactly one
-    /// registered app go straight to its versions page, otherwise show the
-    /// same pick-an-app interstitial as the other single-app screens.
+    /// App-agnostic /dashboard/versions deep link: with exactly one
+    /// registered app go straight to its versions page, otherwise back to
+    /// the Overview — the app switcher.
     @Sendable
     func versionsRedirect(_ req: Request) async throws -> Response {
         let navApps = try await navAppList(on: req.db)
         if navApps.count == 1 {
             return req.redirect(to: "/dashboard/apps/\(navApps[0].id)/versions")
         }
-        return try await appPicker(
-            req, activeTab: "versions", heading: "Versions", navApps: navApps
-        ) { "/dashboard/apps/\($0.id)/versions" }
+        return req.redirect(to: "/dashboard")
     }
 
     /// Sets or overrides a version's release date (admin-only; the symbols

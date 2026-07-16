@@ -2,7 +2,7 @@
 #export("title"):#(title)#endexport
 #export("mainClass"):narrow#endexport
 #export("body"):
-<div class="crumbs"><a href="/dashboard/groups">Groups</a><span class="sep">/</span>detail</div>
+<div class="crumbs"><a href="/dashboard/groups?app=#(selectedAppID)">Groups</a><span class="sep">/</span>detail</div>
 <div class="page-head">
     <div>
         <div class="name-row">
@@ -115,11 +115,11 @@
     </table>
     <nav class="pagination in-card">
         #if(hasPrevious):
-        <a href="/dashboard/groups/#(signature)?page=#(page - 1)">← Newer</a>
+        <a href="/dashboard/groups/#(signature)?page=#(page - 1)&app=#(selectedAppID)">← Newer</a>
                 #endif
         <span>Page #(page)</span>
         #if(hasNext):
-        <a href="/dashboard/groups/#(signature)?page=#(page + 1)">Older →</a>
+        <a href="/dashboard/groups/#(signature)?page=#(page + 1)&app=#(selectedAppID)">Older →</a>
                 #endif
     </nav>
 </div>

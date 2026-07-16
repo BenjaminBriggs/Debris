@@ -20,10 +20,16 @@
             </a>
 
             <div class="nav-tabs">
-                <a href="/dashboard" #if(activeTab == "overview"):class="active"#endif>Overview</a>
-                <a href="/dashboard/crashes" #if(activeTab == "crashes"):class="active"#endif>Crashes</a>
-                <a href="/dashboard/groups" #if(activeTab == "groups"):class="active"#endif>Groups</a>
-                <a href="/dashboard/versions" #if(activeTab == "versions"):class="active"#endif>Versions</a>
+                <a href="/dashboard" #if(activeTab == "overview" && selectedAppID == ""):class="active"#endif>Overview</a>
+                #if(selectedAppID != ""):
+                #for(app in navApps):
+                #if(app.id == selectedAppID):
+                <a href="/dashboard?app=#(selectedAppID)" class="nav-app-name#if(activeTab == "overview"): active#endif">#(app.name)</a>
+                #endif
+                #endfor
+                <a href="/dashboard/groups?app=#(selectedAppID)" #if(activeTab == "crashes" || activeTab == "groups"):class="active"#endif>Crashes</a>
+                <a href="/dashboard/apps/#(selectedAppID)/versions" #if(activeTab == "versions"):class="active"#endif>Releases</a>
+                #endif
                 <details class="nav-more">
                     <summary #if(activeTab == "digest" || activeTab == "apps" || activeTab == "access" || activeTab == "ops"):class="active"#endif>More</summary>
                     <div class="nav-more-menu">
@@ -36,18 +42,6 @@
             </div>
 
             <div class="nav-right">
-                #if(navApps):
-                <form method="get" #if(activeTab == "crashes"):action="/dashboard/crashes"#elseif(activeTab == "groups"):action="/dashboard/groups"#else:action="/dashboard"#endif class="app-select">
-                    <select name="app" aria-label="Select app">
-                        <option value="">All apps</option>
-                        #for(app in navApps):
-                        <option value="#(app.id)" #if(app.id == selectedAppID):selected#endif>#(app.name)</option>
-                        #endfor
-                    </select>
-                    <button type="submit" class="btn-ghost">Go</button>
-                </form>
-                #endif
-                <div class="divider"></div>
                 <span class="account">#(email)</span>
                 <form method="post" action="/dashboard/logout" class="logout">
                     <input type="hidden" name="csrfToken" value="#(csrfToken)">

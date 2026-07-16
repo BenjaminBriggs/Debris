@@ -11,65 +11,34 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         routes.get(use: overview)
     }
 
-    /// One app's 30-day health line: crash-free rates, session counts, and
-    /// crash/OOM counts split by channel (beta and production never blend),
-    /// plus a daily-trend sparkline. Empty rate strings render as an em dash
-    /// with a quiet caption.
-    struct AppHealthRow: Codable {
+    /// One app card on the switcher grid: the very top-level stats plus a
+    /// latest-release traffic light. Empty strings render as em dashes.
+    struct AppCard: Codable {
         let id: String
         let name: String
-        let prodRate: String
-        let prodSessions: Int
-        let betaRate: String
-        let betaSessions: Int
-        let crashes: Int
-        let ooms: Int
-        let betaCrashes: Int
-        let betaOOMs: Int
+        /// Crash-free users, min(crashed, active)-clamped; "" without a
+        /// token denominator yet.
+        let crashFreeUsers: String
         let openGroups: Int
-        let trendSpark: String
-        let trend: String
-    }
-
-    /// The latest version (by last-seen) of one app, with that version's own
-    /// 30-day figures. Rates are per-version metric sums — attribution is
-    /// approximate, as on the metrics page.
-    struct LatestReleaseRow: Codable {
-        let appID: String
-        let appName: String
-        let version: String
-        let prodRate: String
-        let betaRate: String
-        let crashes: Int
-        let ooms: Int
-        let betaCrashes: Int
-        let betaOOMs: Int
-        let regressed: Int
+        /// "" when the app has no versioned reports yet.
+        let latestVersion: String
+        /// Traffic light class: "good" | "warn" | "danger" | "none" (grey).
+        let health: String
+        /// Short caption next to the light ("99.72% · no regressions").
+        let healthCaption: String
     }
 
     struct OverviewContext: Codable {
-        let appRows: [AppHealthRow]
-        let releaseRows: [LatestReleaseRow]
+        let cards: [AppCard]
         let page: Int
         let hasNext: Bool
         let hasPrevious: Bool
-        let perDayChart: String
-        let topGroups: [GroupRow]
-        // Fleet summary strip. `fleetRate` is production-only (beta never blends
-        // into a headline); em dash when there is no production denominator.
+        // Fleet summary strip: crash-free users leads (production, clamped).
         let appCount: Int
-        let fleetRate: String
         let crashFreeUsers: String
         let totalReports: Int
         let totalOpenGroups: Int
         let totalRegressed: Int
-        // Fleet distributions + trend for the rich overview (matches the design).
-        // OS is split: a major-version donut (the decision-driving view) plus a
-        // separate full-version breakdown.
-        let osDonut: String
-        let osFullBreakdown: String
-        let versionDonut: String
-        let reportsTrend: String
         let activeTab: String
         let navApps: [NavApp]
         let selectedAppID: String
@@ -136,143 +105,98 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             .all()
         let pageApps = apps.prefix(DashboardController.pageSize)
 
-        // One grouped query per stat family across all apps (countsByApp
-        // pattern) — never a query per app row.
+        // One grouped query per stat family across all apps — never a query
+        // per app card.
         let channelSums = try await MetricsQueries.channelSums(on: req.db)
-        let crashCounts = try await StatsQueries.crashOOMCounts(on: req.db)
         let openGroups = try await StatsQueries.openGroupCounts(on: req.db)
         let latestVersions = try await StatsQueries.latestVersions(on: req.db)
         let regressedCounts = try await StatsQueries.regressedCounts(on: req.db)
-        // Fleet-wide, not derived from the paginated app slice or latest
-        // versions only — the hero presents it as a fleet total.
+        // Fleet-wide, not derived from the paginated card slice — the strip
+        // presents these as fleet totals.
         let totalRegressed = try await StatsQueries.regressedGroupTotal(on: req.db)
         let perDay = try await StatsQueries.crashesPerDay(on: req.db)
-        let perAppDays = try await StatsQueries.perAppDailyCounts(on: req.db)
-        let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10)
-        // Fleet-wide distributions for the overview's OS / App version.
-        let osMajor = try await StatsQueries.osVersionCounts(on: req.db, major: true)
-        let osFull = try await StatsQueries.osVersionCounts(on: req.db, major: false, limit: nil)
-        let byAppVersion = try await StatsQueries.countsByColumn(on: req.db, column: "app_version")
+        let userCounts = try await StatsQueries.userCounts(on: req.db)
 
-        struct Channel {
-            var normal = 0
-            var abnormal = 0
-            var sessions: Int { normal + abnormal }
-            var rate: String {
-                MetricsQueries.crashFreeRate(normal: normal, abnormal: abnormal)
-                    .map { String(format: "%.2f%%", $0 * 100) } ?? ""
-            }
-        }
-        struct Aggregate {
-            var production = Channel()
-            var testFlight = Channel()
-            var crashes = 0
-            var ooms = 0
-            var betaCrashes = 0
-            var betaOOMs = 0
-        }
+        // Production sums per (app, version) feed the latest-release traffic
+        // light; beta never blends into a health signal.
         func versionKey(_ appID: UUID, _ version: String) -> String {
             "\(appID.uuidString)\u{0}\(version)"
         }
-
-        var byApp: [UUID: Aggregate] = [:]
-        var byVersion: [String: Aggregate] = [:]
-        for row in channelSums {
-            func add(_ aggregate: inout Aggregate) {
-                if row.isTestFlight {
-                    aggregate.testFlight.normal += row.normal
-                    aggregate.testFlight.abnormal += row.abnormal
-                } else {
-                    aggregate.production.normal += row.normal
-                    aggregate.production.abnormal += row.abnormal
-                }
-            }
-            add(&byApp[row.appID, default: Aggregate()])
-            // A version-less metric report counts toward the app, no version.
-            if let version = row.appVersion {
-                add(&byVersion[versionKey(row.appID, version), default: Aggregate()])
-            }
-        }
-        for row in crashCounts {
-            // Beta counts stay out of the headline columns, so TestFlight
-            // noise never reads as a production regression.
-            func add(_ aggregate: inout Aggregate) {
-                if row.isTestFlight {
-                    aggregate.betaCrashes += row.crashes
-                    aggregate.betaOOMs += row.ooms
-                } else {
-                    aggregate.crashes += row.crashes
-                    aggregate.ooms += row.ooms
-                }
-            }
-            add(&byApp[row.appID, default: Aggregate()])
-            add(&byVersion[versionKey(row.appID, row.appVersion), default: Aggregate()])
+        var productionByVersion: [String: (normal: Int, abnormal: Int)] = [:]
+        for row in channelSums where row.isTestFlight == false {
+            guard let version = row.appVersion else { continue }
+            let key = versionKey(row.appID, version)
+            var entry = productionByVersion[key] ?? (0, 0)
+            entry.normal += row.normal
+            entry.abnormal += row.abnormal
+            productionByVersion[key] = entry
         }
         let regressedByVersion = Dictionary(
             uniqueKeysWithValues: regressedCounts.map {
                 (versionKey($0.appID, $0.appVersion), $0.count)
             }
         )
-        let daysByApp = Dictionary(grouping: perAppDays, by: \.appID)
 
-        let appRows = pageApps.map { model -> AppHealthRow in
-            let aggregate = model.id.flatMap { byApp[$0] } ?? Aggregate()
-            let series = paddedDays(
-                (model.id.flatMap { daysByApp[$0] } ?? [])
-                    .map { StatsQueries.DayCount(day: $0.day, count: $0.count) },
-                days: 30
-            ).map(\.count)
-            return AppHealthRow(
-                id: model.id?.uuidString ?? "",
+        let cards = pageApps.map { model -> AppCard in
+            let id = model.id
+            // Crash-free users with the min(crashed, active) clamp — a
+            // crash-only device never fabricates a negative figure.
+            let crashFreeUsers = id.flatMap { userCounts[$0] }.flatMap { counts -> String? in
+                guard counts.active > 0 else { return nil }
+                let fraction = 1 - Double(min(counts.crashed, counts.active)) / Double(counts.active)
+                return String(format: "%.2f%%", fraction * 100)
+            } ?? ""
+
+            // Traffic light: red on any regressed group or a rate below 98%;
+            // green needs ≥99.5% with no regressions; a release seen without
+            // a production rate yet is amber; no data at all is grey.
+            let latest = id.flatMap { latestVersions[$0] }
+            let health: String
+            let caption: String
+            if let id, let latest {
+                let key = versionKey(id, latest)
+                let regressed = regressedByVersion[key] ?? 0
+                let rate = productionByVersion[key].flatMap {
+                    MetricsQueries.crashFreeRate(normal: $0.normal, abnormal: $0.abnormal)
+                }
+                if regressed > 0 {
+                    health = "danger"
+                    caption = "regressed (\(regressed))"
+                } else if let rate {
+                    let percent = String(format: "%.2f%%", rate * 100)
+                    if rate >= 0.995 {
+                        health = "good"
+                        caption = "\(percent) · no regressions"
+                    } else if rate >= 0.98 {
+                        health = "warn"
+                        caption = percent
+                    } else {
+                        health = "danger"
+                        caption = percent
+                    }
+                } else {
+                    health = "warn"
+                    caption = "no production rate yet"
+                }
+            } else {
+                health = "none"
+                caption = "no data yet"
+            }
+            return AppCard(
+                id: id?.uuidString ?? "",
                 name: model.name,
-                prodRate: aggregate.production.rate,
-                prodSessions: aggregate.production.sessions,
-                betaRate: aggregate.testFlight.rate,
-                betaSessions: aggregate.testFlight.sessions,
-                crashes: aggregate.crashes,
-                ooms: aggregate.ooms,
-                betaCrashes: aggregate.betaCrashes,
-                betaOOMs: aggregate.betaOOMs,
-                openGroups: model.id.flatMap { openGroups[$0] } ?? 0,
-                trendSpark: SVGChart.sparkline(series),
-                trend: Trend.direction(of: series).rawValue
+                crashFreeUsers: crashFreeUsers,
+                openGroups: id.flatMap { openGroups[$0] } ?? 0,
+                latestVersion: latest ?? "",
+                health: health,
+                healthCaption: caption
             )
         }
-        let releaseRows = pageApps.compactMap { model -> LatestReleaseRow? in
-            guard let id = model.id, let version = latestVersions[id] else { return nil }
-            let key = versionKey(id, version)
-            let aggregate = byVersion[key] ?? Aggregate()
-            return LatestReleaseRow(
-                appID: id.uuidString,
-                appName: model.name,
-                version: version,
-                prodRate: aggregate.production.rate,
-                betaRate: aggregate.testFlight.rate,
-                crashes: aggregate.crashes,
-                ooms: aggregate.ooms,
-                betaCrashes: aggregate.betaCrashes,
-                betaOOMs: aggregate.betaOOMs,
-                regressed: regressedByVersion[key] ?? 0
-            )
-        }
-
-        // Fleet totals for the summary strip. The rate blends production only,
-        // across every app's channel sums — beta stays out of the headline.
-        var fleetProdNormal = 0, fleetProdAbnormal = 0
-        for aggregate in byApp.values {
-            fleetProdNormal += aggregate.production.normal
-            fleetProdAbnormal += aggregate.production.abnormal
-        }
-        let fleetRate = MetricsQueries.crashFreeRate(normal: fleetProdNormal, abnormal: fleetProdAbnormal)
-            .map { String(format: "%.2f%%", $0 * 100) } ?? ""
 
         // Fleet crash-free users: distinct production install tokens with no
-        // crash/OOM ÷ active tokens. Em dash until pre-token clients report.
-        // Same min(crashed, active) clamp per app as the single-app path: a
-        // device that crash-reports without ever sending metrics must not
-        // push the fleet figure negative — the rule demands an em dash or a
-        // true rate, never a fabricated number.
-        let userCounts = try await StatsQueries.userCounts(on: req.db)
+        // crash/OOM ÷ active tokens, min(crashed, active)-clamped per app
+        // like the single-app path. Em dash until token-carrying clients
+        // report — never a fabricated number.
         var fleetActive = 0, fleetCrashed = 0
         for counts in userCounts.values {
             fleetActive += counts.active
@@ -283,23 +207,15 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             : ""
 
         let context = OverviewContext(
-            appRows: appRows,
-            releaseRows: releaseRows,
+            cards: cards,
             page: page,
             hasNext: apps.count > DashboardController.pageSize,
             hasPrevious: page > 1,
-            perDayChart: SVGChart.area(paddedDays(perDay, days: 30).map(\.count), id: "fleet"),
-            topGroups: try await groupRows(groupSummaries, on: req.db),
             appCount: navApps.count,
-            fleetRate: fleetRate,
             crashFreeUsers: crashFreeUsers,
             totalReports: perDay.reduce(0) { $0 + $1.count },
             totalOpenGroups: openGroups.values.reduce(0, +),
             totalRegressed: totalRegressed,
-            osDonut: SVGChart.donut(osMajor.map { .init(label: $0.label, count: $0.count) }),
-            osFullBreakdown: SVGChart.rows(osFull.map { .init(label: $0.label, count: $0.count) }),
-            versionDonut: SVGChart.donut(byAppVersion.map { .init(label: $0.label, count: $0.count) }),
-            reportsTrend: Trend.direction(of: paddedDays(perDay, days: 30).map(\.count)).rawValue,
             activeTab: "overview",
             navApps: navApps,
             selectedAppID: "",

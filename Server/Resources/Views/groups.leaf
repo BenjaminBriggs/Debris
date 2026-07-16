@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>Crash groups</h1>
-        <div class="sub">Same signature = same failure</div>
+        <div class="sub">Same signature = same failure · <a href="/dashboard/crashes?app=#(selectedAppID)">All crashes →</a></div>
     </div>
     <form method="get" action="/dashboard/groups" class="filters">
         #if(selectedAppID != ""):
@@ -39,7 +39,7 @@
             #else:
             #for(group in groups):
             <tr>
-                <td class="primary"><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
+                <td class="primary"><a href="/dashboard/groups/#(group.signature)?app=#(selectedAppID)">#(group.title)</a></td>
                 <td><span class="badge kind-#(group.kind)">#(group.kind)</span></td>
                 <td><span class="badge badge-#(group.state)">#(group.state)</span></td>
                 <td>#if(group.assignee != ""):#(group.assignee)#else:<span class="muted">&mdash;</span>#endif</td>

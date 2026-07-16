@@ -2,7 +2,7 @@
 #export("title"):#(summary)#endexport
 #export("mainClass"):narrow#endexport
 #export("body"):
-<div class="crumbs"><a href="/dashboard/crashes">Crashes</a><span class="sep">/</span>detail</div>
+<div class="crumbs"><a href="/dashboard/crashes?app=#(selectedAppID)">Crashes</a><span class="sep">/</span>detail</div>
 <div class="page-head">
     <div class="name-row">
         <h1>#(summary)</h1>
@@ -53,7 +53,7 @@
         <div class="kv-row"><span class="k">VM region</span><span class="v mono">#(virtualMemoryRegionInfo)</span></div>
         #endif
         #if(signature != ""):
-        <div class="kv-row"><span class="k">Group</span><span class="v"><a href="/dashboard/groups/#(signature)" class="mono">#(signature)</a></span></div>
+        <div class="kv-row"><span class="k">Group</span><span class="v"><a href="/dashboard/groups/#(signature)?app=#(selectedAppID)" class="mono">#(signature)</a></span></div>
         #endif
     </div>
 

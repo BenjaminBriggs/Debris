@@ -25,7 +25,7 @@
         <tbody>
             #for(climber in app.climbers):
             <tr>
-                <td class="primary"><a href="/dashboard/groups/#(climber.signature)">#(climber.title)</a></td>
+                <td class="primary"><a href="/dashboard/groups/#(climber.signature)?app=#(app.appID)">#(climber.title)</a></td>
                 <td class="num">#(climber.thisWeek)</td>
                 <td class="num">#(climber.priorWeek)</td>
             </tr>

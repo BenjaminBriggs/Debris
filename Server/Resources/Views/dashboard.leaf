@@ -4,141 +4,57 @@
 <div class="page-head">
     <div>
         <h1>Overview</h1>
-        <div class="sub">#(appCount) apps · last 30 days</div>
+        <div class="sub">#(appCount) apps · production · last 30 days</div>
     </div>
     <div class="aside">Dates are day-coarse by design</div>
 </div>
 
-<div class="hero-grid">
-    <div class="card hero-cf">
-        <div class="eyebrow">Crash-free sessions</div>
-        <div class="big">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
-        <div class="caption">production · weighted · last 30 days</div>
-        <div class="hero-stats">
-            <div><div class="eyebrow">Crash-free users</div><div class="n good">#if(crashFreeUsers != ""):#(crashFreeUsers)#else:&mdash;#endif</div></div>
-            <div><div class="eyebrow">Total reports</div><div class="n">#(totalReports)</div></div>
-            <div><div class="eyebrow">Open groups</div><div class="n">#(totalOpenGroups)</div></div>
-            <div><div class="eyebrow">Regressed</div><div class="n #if(totalRegressed > 0):danger#endif">#(totalRegressed)</div></div>
+<div class="card hero-cf">
+    <div class="eyebrow">Crash-free users</div>
+    <div class="big">#if(crashFreeUsers != ""):#(crashFreeUsers)#else:&mdash;#endif</div>
+    <div class="caption">distinct devices with no crash or OOM · production · last 30 days</div>
+    <div class="hero-stats">
+        <div><div class="eyebrow">Total reports</div><div class="n">#(totalReports)</div></div>
+        <div><div class="eyebrow">Open groups</div><div class="n">#(totalOpenGroups)</div></div>
+        <div><div class="eyebrow">Regressed</div><div class="n #if(totalRegressed > 0):danger#endif">#(totalRegressed)</div></div>
+    </div>
+</div>
+
+#if(count(cards) == 0):
+<div class="card"><p class="empty">No apps registered yet &mdash; an admin can register one under More ▾ Apps.</p></div>
+#else:
+<div class="overview-grid">
+    #for(card in cards):
+    <a class="card overview-card" href="/dashboard?app=#(card.id)">
+        <div class="name-row">
+            <span class="name">#(card.name)</span>
+            <span class="light #(card.health)" title="latest release health"></span>
         </div>
-    </div>
-
-    <div class="card">
-        <div class="card-head"><h2>Latest release stability</h2><span class="card-note">newest version per app</span></div>
-        #if(count(releaseRows) == 0):
-        <p class="empty">No versions seen yet &mdash; version rows appear with the first crash or metric report.</p>
-        #else:
-        <table>
-            <thead>
-                <tr><th>App</th><th>Version</th><th class="num">Crash-free</th><th class="num">Crashes</th><th class="num">OOMs</th><th>Regressed</th></tr>
-            </thead>
-            <tbody>
-                #for(release in releaseRows):
-                <tr>
-                    <td class="primary">#(release.appName)</td>
-                    <td><a href="/dashboard/apps/#(release.appID)/versions" class="mono">#(release.version)</a>#if(release.prodRate == "" && release.betaRate != ""): <span class="badge chan-tf">TestFlight</span>#endif</td>
-                    <td class="num">#if(release.prodRate != ""):#(release.prodRate)#elseif(release.betaRate != ""):#(release.betaRate)#else:&mdash;#endif</td>
-                    <td class="num">#(release.crashes)#if(release.betaCrashes > 0): <span class="muted">+#(release.betaCrashes)</span>#endif</td>
-                    <td class="num">#(release.ooms)#if(release.betaOOMs > 0): <span class="muted">+#(release.betaOOMs)</span>#endif</td>
-                    <td>#if(release.regressed > 0):<span class="badge badge-regressed">regressed (#(release.regressed))</span>#else:<span class="muted">&mdash;</span>#endif</td>
-                </tr>
-                #endfor
-            </tbody>
-        </table>
-        <p class="footnote">Latest version by last-seen date. The rate is production crash-free sessions, or TestFlight (badged) when a version has no production data yet — beta never blends into a production figure. Crash/OOM counts are production; a muted +n is TestFlight. A missing rate is an em dash, never 0%/100%.</p>
-        #endif
-    </div>
+        <div class="overview-card-stats">
+            <div><div class="eyebrow">Crash-free users</div><div class="n">#if(card.crashFreeUsers != ""):#(card.crashFreeUsers)#else:<span class="muted">&mdash;</span>#endif</div></div>
+            <div><div class="eyebrow">Open groups</div><div class="n">#(card.openGroups)</div></div>
+            <div><div class="eyebrow">Latest release</div><div class="n mono">#if(card.latestVersion != ""):#(card.latestVersion)#else:<span class="muted">&mdash;</span>#endif</div></div>
+        </div>
+        <div class="caption">#(card.healthCaption)</div>
+    </a>
+    #endfor
 </div>
-
-<div class="card">
-    <div class="card-head"><h2>Reports per day</h2><span class="card-note">all apps · last 30 days · <a href="/dashboard/reports-per-day.csv">CSV</a></span></div>
-    #unsafeHTML(perDayChart)
-    <div class="trend-headline"><span class="big-trend #(reportsTrend)">#(reportsTrend)</span><span class="muted">#(totalReports) reports over the window</span></div>
-</div>
-
-<div class="grid-2">
-    <div class="card">
-        <div class="card-head"><h2>OS version</h2><span class="card-note">by major version</span></div>
-        #unsafeHTML(osDonut)
-    </div>
-    <div class="card">
-        <h2>App version</h2>
-        #unsafeHTML(versionDonut)
-    </div>
-</div>
-
-<div class="card">
-    <div class="card-head"><h2>OS versions — full breakdown</h2><span class="card-note">every reported version</span></div>
-    #unsafeHTML(osFullBreakdown)
-</div>
-
-<div class="card flush">
-    <div class="card-head"><h2>App health</h2><span class="card-note">one row per app · Production &amp; TestFlight split · last 30 days</span></div>
-    #if(count(appRows) == 0):
-    <p class="empty pad">No apps registered yet &mdash; register one on the <a href="/dashboard/apps">Apps</a> page, bundle its DebrisConfig.plist, and crash once on a device.</p>
-    #else:
-    <table>
-        <thead>
-            <tr>
-                <th>App</th>
-                <th>Crash-free (prod)</th><th>Sessions (prod)</th>
-                <th>Crash-free (TestFlight)</th><th>Sessions (TestFlight)</th>
-                <th>Crashes</th><th>OOMs</th><th>Open groups</th><th>Trend</th>
-            </tr>
-        </thead>
-        <tbody>
-            #for(app in appRows):
-            <tr>
-                <td class="primary"><a href="/dashboard?app=#(app.id)">#(app.name)</a></td>
-                <td>#if(app.prodRate != ""):#(app.prodRate)#else:&mdash;#endif</td>
-                <td>#(app.prodSessions)</td>
-                <td>#if(app.betaRate != ""):#(app.betaRate)#else:&mdash;#endif</td>
-                <td>#(app.betaSessions)</td>
-                <td>#(app.crashes)#if(app.betaCrashes > 0): <span class="muted">+#(app.betaCrashes)</span>#endif</td>
-                <td>#(app.ooms)#if(app.betaOOMs > 0): <span class="muted">+#(app.betaOOMs)</span>#endif</td>
-                <td>#(app.openGroups)</td>
-                <td class="trend-cell">#if(app.trendSpark != ""):#unsafeHTML(app.trendSpark)<span class="trend-label #(app.trend)">#(app.trend)</span>#else:<span class="muted">&mdash;</span>#endif</td>
-            </tr>
-            #endfor
-        </tbody>
-    </table>
-    <p class="footnote">&mdash; means no session metrics in the window yet; a missing rate is an em dash, never 0%/100%. Reports without a channel flag count as Production. Crash and OOM counts are production; a muted +n is TestFlight. Open groups includes regressed. Trend compares the last 7 days with the 7 before.</p>
-    <nav class="pagination in-card">
-        #if(hasPrevious):
-        <a href="/dashboard?page=#(page - 1)">← Prev</a>
-        #endif
-        <span>Page #(page)</span>
-        #if(hasNext):
-        <a href="/dashboard?page=#(page + 1)">Next →</a>
-        #endif
-    </nav>
+#if(hasPrevious || hasNext):
+<nav class="pagination">
+    #if(hasPrevious):
+    <a href="/dashboard?page=#(page - 1)">← Prev</a>
     #endif
-</div>
-
-<div class="card">
-    <div class="card-head"><h2>Top crash groups</h2><a href="/dashboard/groups" class="card-note">View all groups →</a></div>
-    #if(count(topGroups) == 0):
-    <p class="empty">No crash groups yet.</p>
-    #else:
-    <table>
-        <thead>
-            <tr><th>Group</th><th>Kind</th><th>Trend</th><th class="num">Count</th><th class="num">Users</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
-        </thead>
-        <tbody>
-            #for(group in topGroups):
-            <tr>
-                <td class="primary"><a href="/dashboard/groups/#(group.signature)">#(group.title)</a></td>
-                <td><span class="badge kind-#(group.kind)">#(group.kind)</span></td>
-                <td class="trend-cell">#if(group.trendSpark != ""):#unsafeHTML(group.trendSpark)<span class="trend-label #(group.trend)">#(group.trend)</span>#else:<span class="muted">&mdash;</span>#endif</td>
-                <td class="num">#(group.count)</td>
-                <td class="num">#if(group.users != ""):#(group.users)#else:<span class="muted">&mdash;</span>#endif</td>
-                <td class="num">#(group.versions)</td>
-                <td class="num">#(group.firstSeen)</td>
-                <td class="num">#(group.lastSeen)</td>
-            </tr>
-            #endfor
-        </tbody>
-    </table>
+    <span>Page #(page)</span>
+    #if(hasNext):
+    <a href="/dashboard?page=#(page + 1)">Next →</a>
     #endif
-</div>
+</nav>
+#endif
+<p class="footnote">Select an app to open its overview. The light is the
+latest release's health: green ≥ 99.5% production crash-free sessions with no
+regressed groups, amber below that or before the release has a production
+rate, red under 98% or on any regression. A missing rate is an em dash, never
+0%/100%; under sampling, counts are estimates scaled by 1/rate.</p>
+#endif
 #endexport
 #endextend

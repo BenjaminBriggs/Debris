@@ -301,13 +301,13 @@ enum StatsQueries {
     ) async throws -> [LabelCount] {
         guard let sql = db as? SQLDatabase else { return [] }
         let columnRef = SQLColumn(column)
-        let scope: SQLQueryString
+        // Scopes compose: group detail asks for one signature within one app.
+        var scope: SQLQueryString = ""
         if let signature {
             scope = "AND signature = \(bind: signature)"
-        } else if let appID {
-            scope = "AND app_id = \(bind: appID)"
-        } else {
-            scope = ""
+        }
+        if let appID {
+            scope = "\(scope) AND app_id = \(bind: appID)"
         }
         let query: SQLQueryString = """
             SELECT \(columnRef)::text AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count

@@ -965,24 +965,21 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(res.body.string.contains("SIGSEGV"))
         })
 
-        // A second app appears: unscoped Crashes and Groups become the
-        // pick-an-app interstitial — never a blended multi-app list.
+        // A second app appears: unscoped Crashes/Groups/Versions bounce to
+        // the Overview, which is the app switcher — never a blended list.
         let beta = AppModel(name: "Beta", bundleID: "com.example.beta")
         try await beta.create(on: app.db)
-        for path in ["/dashboard/crashes", "/dashboard/groups"] {
+        for path in ["/dashboard/crashes", "/dashboard/groups", "/dashboard/versions"] {
             try await app.test(.GET, path, beforeRequest: { req in
                 req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
             }, afterResponse: { res async in
-                XCTAssertEqual(res.status, .ok)
-                let html = res.body.string
-                XCTAssertTrue(html.contains("one app at a time"))
-                XCTAssertTrue(html.contains("?app=\(alpha.id!.uuidString)"))
-                XCTAssertTrue(html.contains("?app=\(beta.id!.uuidString)"))
-                XCTAssertFalse(html.contains("SIGSEGV"))
+                XCTAssertEqual(res.status, .seeOther)
+                XCTAssertEqual(res.headers.first(name: .location), "/dashboard")
             })
         }
 
-        // Secondary screens live in the More submenu, not the tab row.
+        // Secondary screens live in the More submenu, not the tab row; the
+        // fleet nav carries no app-context items.
         try await app.test(.GET, "/dashboard", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
@@ -991,6 +988,8 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(html.contains("nav-more-menu"))
             XCTAssertTrue(html.contains("/dashboard/digest"))
             XCTAssertTrue(html.contains("/dashboard/ops"))
+            XCTAssertFalse(html.contains("nav-app-name"))
+            XCTAssertFalse(html.contains(">Releases</a>"))
         })
     }
 
@@ -1038,8 +1037,12 @@ final class DashboardTests: XCTestCase {
                 let html = res.body.string
                 XCTAssertTrue(html.contains("SIGABRT"))
                 XCTAssertFalse(html.contains("SIGSEGV"))
-                // The nav selector remembers the scope on list tabs.
-                XCTAssertTrue(html.contains("value=\"\(beta.id!.uuidString)\" selected"))
+                // The nav is in app context: the app's name plus the
+                // Crashes/Releases items, all carrying the scope.
+                XCTAssertTrue(html.contains("nav-app-name"))
+                XCTAssertTrue(html.contains(">Beta</a>"))
+                XCTAssertTrue(html.contains("/dashboard/groups?app=\(beta.id!.uuidString)"))
+                XCTAssertTrue(html.contains("/dashboard/apps/\(beta.id!.uuidString)/versions"))
             }
         )
     }
@@ -1079,12 +1082,13 @@ final class DashboardTests: XCTestCase {
         )
     }
 
-    func testNavAppSelectorRidesOnDetailPages() async throws {
+    func testDetailPagesKeepTheAppContextNav() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)
         let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
         let sessionCookie = try await login()
 
+        // Crash detail knows its app: the nav renders the app-context items.
         try await app.test(
             .GET, "/dashboard/crashes/\(stored.id!.uuidString)",
             beforeRequest: { req in
@@ -1093,11 +1097,12 @@ final class DashboardTests: XCTestCase {
             afterResponse: { res async in
                 XCTAssertEqual(res.status, .ok)
                 let html = res.body.string
-                XCTAssertTrue(html.contains("app-select"))
-                // Preselected to the crash's own app.
-                XCTAssertTrue(html.contains("value=\"\(registered.id!.uuidString)\" selected"))
+                XCTAssertTrue(html.contains("nav-app-name"))
+                XCTAssertTrue(html.contains(">Demo</a>"))
+                XCTAssertTrue(html.contains(">Releases</a>"))
             }
         )
+        // Group detail resolves the signature's only app when unscoped.
         try await app.test(
             .GET, "/dashboard/groups/\(stored.signature!)",
             beforeRequest: { req in
@@ -1105,7 +1110,9 @@ final class DashboardTests: XCTestCase {
             },
             afterResponse: { res async in
                 XCTAssertEqual(res.status, .ok)
-                XCTAssertTrue(res.body.string.contains("app-select"))
+                let html = res.body.string
+                XCTAssertTrue(html.contains("nav-app-name"))
+                XCTAssertTrue(html.contains(">Demo</a>"))
             }
         )
     }
@@ -1391,24 +1398,35 @@ final class DashboardTests: XCTestCase {
         return row.components(separatedBy: "</tr>")[0]
     }
 
-    func testOverviewPerAppRowsSplitChannelsAndRates() async throws {
+    /// The overview app-switcher card for the named app; "" when absent.
+    func overviewCard(named name: String, in html: String) -> String {
+        for chunk in html.components(separatedBy: "class=\"card overview-card\"").dropFirst() {
+            let card = chunk.components(separatedBy: "</a>")[0]
+            if card.contains("<span class=\"name\">\(name)</span>") {
+                return card
+            }
+        }
+        return ""
+    }
+
+    func testOverviewCardsAreChannelHonestAndEmDashWithoutData() async throws {
         let alpha = AppModel(name: "Alpha", bundleID: "com.example.alpha")
         try await alpha.create(on: app.db)
         let bravo = AppModel(name: "Bravo", bundleID: "com.example.bravo")
         try await bravo.create(on: app.db)
 
-        // Alpha production sessions: 96 normal / 4 abnormal → 96.00%.
+        // Alpha production sessions on 1.2.0: 96/4 → 96.00% (red: < 98%).
         try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
             appBundleID: "com.example.alpha",
             metrics: TestFixtures.metricsPayload(fgNormal: 96, fgMemoryLimit: 2, fgAbnormal: 4)
         ))
-        // Alpha TestFlight sessions: 50/50 → 50.00%. Blended, the channels
-        // would read 73.00% — asserted absent below.
+        // Alpha TestFlight sessions: 50/50. Blended, the light would read
+        // 73.00% — beta must never move the health signal.
         try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
             appBundleID: "com.example.alpha", isTestFlight: true,
             metrics: TestFixtures.metricsPayload(fgNormal: 50, fgMemoryLimit: 0, fgAbnormal: 50)
         ))
-        // One crash and one OOM for Alpha (the 30-day count columns).
+        // One crash and one OOM for Alpha: two open groups on the card.
         try await seedFixtureCrash(apiKey: alpha.apiKey) { submission in
             submission.reports[0].appBundleID = "com.example.alpha"
         }
@@ -1426,42 +1444,98 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            let alphaRow = self.tableRow(containing: "Alpha</a>", in: html)
-            XCTAssertTrue(alphaRow.contains("96.00%"))
-            XCTAssertTrue(alphaRow.contains("50.00%"))
-            // Beta and production never blend into one figure.
+
+            let alphaCard = self.overviewCard(named: "Alpha", in: html)
+            XCTAssertFalse(alphaCard.isEmpty)
+            XCTAssertTrue(alphaCard.contains("href=\"/dashboard?app=\(alpha.id!.uuidString)\""))
+            // Latest release 1.2.0 at its own production rate: red light.
+            XCTAssertTrue(alphaCard.contains(">1.2.0<"))
+            XCTAssertTrue(alphaCard.contains("light danger"))
+            XCTAssertTrue(alphaCard.contains("96.00%"))
+            XCTAssertFalse(alphaCard.contains("50.00%"))
             XCTAssertFalse(html.contains("73.00%"))
-            // Session counts per channel: 100 in each.
-            XCTAssertTrue(alphaRow.contains("<td>100</td>"))
-            // The fixture crash and OOM are TestFlight: production headline
-            // stays 0 with a muted +1, never a blended 1.
-            XCTAssertTrue(alphaRow.contains("<td>0 <span class=\"muted\">+1</span></td>"))
-            // Bravo has no data at all: em dashes, no rate, zero counts.
-            let bravoRow = self.tableRow(containing: "Bravo</a>", in: html)
-            XCTAssertTrue(bravoRow.contains("&mdash;"))
-            XCTAssertFalse(bravoRow.contains("%"))
-            XCTAssertTrue(bravoRow.contains("<td>0</td>"))
-            // Latest release: Alpha's 1.2.0. The merged Crash-free column shows
-            // the production rate when present; the beta rate is not shown as a
-            // separate figure (no TestFlight badge either, since prod exists).
-            let releaseRow = self.tableRow(containing: "\">1.2.0</a>", in: html)
-            XCTAssertTrue(releaseRow.contains("Alpha"))
-            XCTAssertTrue(releaseRow.contains("96.00%"))
-            XCTAssertFalse(releaseRow.contains("50.00%"))
-            XCTAssertFalse(releaseRow.contains("TestFlight"))
-            XCTAssertTrue(releaseRow.contains(
-                "/dashboard/apps/\(alpha.id!.uuidString)/versions"
-            ))
-            // Per-channel counts render: the fixture crash and OOM are
-            // TestFlight, so production shows 0 with a muted +1 in both
-            // the Crashes and OOMs columns.
-            XCTAssertEqual(
-                releaseRow.components(
-                    separatedBy: "<td class=\"num\">0 <span class=\"muted\">+1</span></td>"
-                ).count - 1,
-                2
-            )
+            // Two open groups; no install tokens yet → users em dash.
+            XCTAssertTrue(alphaCard.contains(">2</div>"))
+            XCTAssertTrue(alphaCard.contains("&mdash;"))
+
+            // Bravo has no data at all: grey light, em dashes, no rate.
+            let bravoCard = self.overviewCard(named: "Bravo", in: html)
+            XCTAssertFalse(bravoCard.isEmpty)
+            XCTAssertTrue(bravoCard.contains("light none"))
+            XCTAssertTrue(bravoCard.contains("no data yet"))
+            XCTAssertFalse(bravoCard.contains("%"))
         })
+    }
+
+    func testOverviewCardGoesGreenAtThreshold() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        // Exactly 99.5% production crash-free on the latest release, no
+        // regressed groups: the boundary is green.
+        try await seedMetrics(apiKey: registered.apiKey, report: TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(fgNormal: 995, fgMemoryLimit: 0, fgAbnormal: 5)
+        ))
+        let sessionCookie = try await login()
+
+        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            let card = self.overviewCard(named: "Demo", in: res.body.string)
+            XCTAssertTrue(card.contains("light good"))
+            XCTAssertTrue(card.contains("99.50% · no regressions"))
+        })
+    }
+
+    func testGroupDetailScopesToTheAppInContext() async throws {
+        // Two apps share a signature (identical fixture stacks): the detail
+        // page shows the app in context, not a cross-app blend.
+        let alpha = AppModel(name: "Alpha", bundleID: "com.example.demo")
+        try await alpha.create(on: app.db)
+        let beta = AppModel(name: "Beta", bundleID: "com.example.beta")
+        try await beta.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: alpha.apiKey)
+        try await seedFixtureCrash(apiKey: alpha.apiKey)
+        try await seedFixtureCrash(apiKey: beta.apiKey) { submission in
+            submission.reports[0].appBundleID = "com.example.beta"
+        }
+        let signature = stored.signature!
+        let sessionCookie = try await login()
+
+        try await app.test(
+            .GET, "/dashboard/groups/\(signature)?app=\(alpha.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = res.body.string
+                XCTAssertTrue(html.contains("2 occurrences"))
+                XCTAssertTrue(html.contains(">Alpha</a>"))
+            }
+        )
+        try await app.test(
+            .GET, "/dashboard/groups/\(signature)?app=\(beta.id!.uuidString)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains("1 occurrences"))
+            }
+        )
+        // Unscoped deep link to a signature spanning apps: the global
+        // fallback keeps old bookmarks working.
+        try await app.test(
+            .GET, "/dashboard/groups/\(signature)",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertTrue(res.body.string.contains("3 occurrences"))
+            }
+        )
     }
 
     func testOverviewSplitsCrashCountsByChannelAndShowsTrend() async throws {
@@ -1477,23 +1551,19 @@ final class DashboardTests: XCTestCase {
         }
 
         let sessionCookie = try await login()
+        // Crash-only apps have a latest release but no production sessions:
+        // the card is amber, never a fabricated rate from TestFlight noise.
         try await app.test(.GET, "/dashboard", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
-            let html = res.body.string
-            let alphaRow = self.tableRow(containing: "Alpha</a>", in: html)
-            // Production count headline, TestFlight as a muted +n — never
-            // blended into one figure (3 would be the blend).
-            XCTAssertTrue(alphaRow.contains("<td>2 <span class=\"muted\">+1</span></td>"))
-            XCTAssertFalse(alphaRow.contains("<td>3</td>"))
-            // All the activity is in the last 7 days: climbing, with a
-            // sparkline. The top-groups table carries the same label.
-            XCTAssertTrue(alphaRow.contains("climbing"))
-            XCTAssertTrue(alphaRow.contains("class=\"chart sparkline\""))
+            let card = self.overviewCard(named: "Alpha", in: res.body.string)
+            XCTAssertFalse(card.isEmpty)
+            XCTAssertTrue(card.contains("light warn"))
+            XCTAssertTrue(card.contains("no production rate yet"))
         })
 
-        // The single-app view splits the same way (tile caption).
+        // The single-app view splits channels (tile caption) and trends.
         try await app.test(.GET, "/dashboard?app=\(alpha.id!.uuidString)", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
@@ -1570,8 +1640,8 @@ final class DashboardTests: XCTestCase {
             // conic-gradient) and their titles render.
             XCTAssertTrue(html.contains("donut-wrap"))
             XCTAssertTrue(html.contains("By kind"))
-            // The nav selector marks the chosen app.
-            XCTAssertTrue(html.contains("\(alpha.id!.uuidString)\" selected"))
+            // The nav is in app context, with the app name active.
+            XCTAssertTrue(html.contains("nav-app-name active"))
         })
     }
 
@@ -1608,16 +1678,15 @@ final class DashboardTests: XCTestCase {
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
-            let html = res.body.string
-            let releaseRow = self.tableRow(containing: "\">2.0.0</a>", in: html)
-            XCTAssertFalse(releaseRow.isEmpty)
-            // The latest release carries its own rate, not the older
-            // version's and not the blended app-wide one.
-            XCTAssertTrue(releaseRow.contains("99.00%"))
-            XCTAssertFalse(releaseRow.contains("96.00%"))
-            XCTAssertTrue(releaseRow.contains("regressed (1)"))
-            // Only the latest version appears in the release table.
-            XCTAssertTrue(self.tableRow(containing: "\">1.2.0</a>", in: html).isEmpty)
+            let card = self.overviewCard(named: "Demo", in: res.body.string)
+            XCTAssertFalse(card.isEmpty)
+            // The card shows the latest version only, and a regression in it
+            // turns the light red no matter how good the rate is (99.00%).
+            XCTAssertTrue(card.contains(">2.0.0<"))
+            XCTAssertFalse(card.contains(">1.2.0<"))
+            XCTAssertTrue(card.contains("light danger"))
+            XCTAssertTrue(card.contains("regressed (1)"))
+            XCTAssertFalse(card.contains("96.00%"))
         })
     }
 
@@ -1646,17 +1715,15 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            // 2.0.0 is the latest release (no crashes there), yet the hero
-            // counts the old version's regression.
-            XCTAssertFalse(self.tableRow(containing: "\">2.0.0</a>", in: html).isEmpty)
+            // 2.0.0 is the latest release (no crashes there), yet the fleet
+            // strip counts the old version's regression.
+            XCTAssertTrue(self.overviewCard(named: "Demo", in: html).contains(">2.0.0<"))
             XCTAssertTrue(html.contains("<div class=\"n danger\">1</div>"))
         })
     }
 
-    func testOverviewAppHealthPaginates() async throws {
-        // 51 apps: page 1 caps the table at 50 rows and links to page 2. The
-        // nav selector lists every app on both pages, so row assertions go
-        // through tableRow.
+    func testOverviewAppCardsPaginate() async throws {
+        // 51 apps: page 1 caps the card grid at 50 and links to page 2.
         for index in 1...51 {
             let name = String(format: "App %02d", index)
             try await AppModel(name: name, bundleID: "com.example.app\(index)")
@@ -1669,8 +1736,8 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            XCTAssertFalse(self.tableRow(containing: ">App 01</a>", in: html).isEmpty)
-            XCTAssertTrue(self.tableRow(containing: ">App 51</a>", in: html).isEmpty)
+            XCTAssertFalse(self.overviewCard(named: "App 01", in: html).isEmpty)
+            XCTAssertTrue(self.overviewCard(named: "App 51", in: html).isEmpty)
             XCTAssertTrue(html.contains("href=\"/dashboard?page=2\""))
         })
         try await app.test(.GET, "/dashboard?page=2", beforeRequest: { req in
@@ -1678,8 +1745,8 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            XCTAssertFalse(self.tableRow(containing: ">App 51</a>", in: html).isEmpty)
-            XCTAssertTrue(self.tableRow(containing: ">App 02</a>", in: html).isEmpty)
+            XCTAssertFalse(self.overviewCard(named: "App 51", in: html).isEmpty)
+            XCTAssertTrue(self.overviewCard(named: "App 02", in: html).isEmpty)
             XCTAssertTrue(html.contains("href=\"/dashboard?page=1\""))
         })
     }
@@ -1726,9 +1793,9 @@ final class DashboardTests: XCTestCase {
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
-            let html = res.body.string
-            XCTAssertFalse(self.tableRow(containing: "\">10.0</a>", in: html).isEmpty)
-            XCTAssertTrue(self.tableRow(containing: "\">9.9</a>", in: html).isEmpty)
+            let card = self.overviewCard(named: "Demo", in: res.body.string)
+            XCTAssertTrue(card.contains(">10.0<"))
+            XCTAssertFalse(card.contains(">9.9<"))
         })
     }
 
@@ -1770,8 +1837,6 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
             XCTAssertTrue(html.contains("No apps registered yet"))
-            XCTAssertTrue(html.contains("No versions seen yet"))
-            XCTAssertTrue(html.contains("No crash groups yet."))
             // A missing rate is a dash, never 0% or 100%.
             XCTAssertFalse(html.contains("0.00%"))
             XCTAssertFalse(html.contains("100.00%"))

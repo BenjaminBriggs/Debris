@@ -177,15 +177,42 @@ nav .nav-right {
     gap: 16px;
 }
 
-.app-select { display: flex; align-items: center; }
-.app-select select {
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-ctl);
-    padding: 7px 12px;
-    font: 13px var(--font-body);
-    color: var(--text-secondary);
-    background: var(--input-bg);
+/* The app name sits in the tab row when an app is selected. */
+.nav-tabs a.nav-app-name { font-weight: 600; color: var(--text-secondary); }
+.nav-tabs a.nav-app-name.active { color: var(--text-primary); }
+
+/* Overview app-switcher cards. */
+.overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px;
+    margin-top: 20px;
 }
+a.overview-card { display: block; color: inherit; }
+a.overview-card:hover { border-color: var(--border-strong); }
+.overview-card .name-row { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.overview-card .name { font-family: var(--font-disp); font-size: 17px; font-weight: 600; }
+.overview-card-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin: 14px 0 10px;
+}
+.overview-card-stats .n { font-family: var(--font-disp); font-size: 18px; font-weight: 600; margin-top: 3px; }
+.overview-card .caption { font-size: 12.5px; color: var(--text-faint); }
+
+/* Latest-release traffic light. */
+.light {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.light.good { background: var(--good); }
+.light.warn { background: var(--warn); }
+.light.danger { background: var(--danger); }
+.light.none { background: var(--text-faint); }
 
 nav .divider { width: 1px; height: 22px; background: var(--border); }
 nav .account { font-size: 13px; color: var(--text-muted); }

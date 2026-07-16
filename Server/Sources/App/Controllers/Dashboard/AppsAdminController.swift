@@ -281,6 +281,8 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         let symbolsKey: String
         let plistBase64: String
         let activeTab: String
+        let navApps: [NavApp]
+        let selectedAppID: String
         let email: String
         let csrfToken: String
     }
@@ -300,6 +302,8 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
                 ? ""
                 : Data(AppRegistration.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate).utf8).base64EncodedString(),
             activeTab: "apps",
+            navApps: try await navAppList(on: req.db),
+            selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
         )

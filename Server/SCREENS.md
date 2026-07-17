@@ -1,0 +1,208 @@
+# Dashboard screens
+
+Living documentation of the shipped dashboard — what each screen shows and
+how the navigation fits together. It describes what *is*, verified by the
+tests in `Tests/AppTests`; when a screen changes, this file changes in the
+same commit.
+
+Every screen is server-rendered Leaf, zero JavaScript, no external assets,
+inline SVG for charts. All screens except sign-in require an OIDC session;
+all state-changing actions are CSRF-protected POST forms. Client-submitted
+strings (versions, breadcrumb messages, termination reasons, non-fatal
+messages/context) are always HTML-escaped. Admin-only surfaces (access list,
+Ops, app registration, key rotation, symbol upload, sampling, release dates)
+hide their controls from members and 403 the POSTs.
+
+Global display rules:
+
+- A missing rate renders an em dash with a quiet caption — never 0%/100%.
+- Under install-cohort sampling, counts are estimates scaled by 1/rate
+  (rates and ratios need no correction).
+- Distinct-user counts and signature-scoped breakdown buckets below the
+  k-suppression floor render `<5`, never exact (privacy).
+- All dates are day-coarse; breadcrumb times are offsets from session start.
+
+## Navigation
+
+The nav is **app-first**: there is no app selector control — the all-apps
+Overview *is* the app switcher, and the tab row changes with context.
+
+```
+no app selected:   Overview(active)                          More ▾ | email · Logout
+app selected:      Overview · [App Name] · Crashes · Releases · More ▾ | email · Logout
+```
+
+- **Overview** always links to `/dashboard`, the all-apps view.
+- **[App Name]** appears once an app is in context (`?app=<id>` rides the
+  URLs; there is no session-stored selection) and links to that app's
+  overview. It renders bold, active on the single-app overview.
+- **Crashes** links to the app's **groups list** (`/dashboard/groups?app=`)
+  — groups are the unit of triage; the raw crash list is one click further
+  ("All crashes →" on the groups page). Active on the groups list/detail
+  and crashes list/detail.
+- **Releases** links to the app's versions page
+  (`/dashboard/apps/<id>/versions`). Active there and on the metrics page.
+- **More ▾** is a zero-JS `details`/`summary` submenu holding the secondary
+  screens: Digest, Apps, Access, Ops. Its summary highlights when one of
+  them is open.
+
+Scope rules: Crashes, Groups, and Releases are **single-app screens**. With
+exactly one registered app they auto-scope to it; on a multi-app server an
+unscoped URL 303s to the Overview to pick an app. Detail pages carry the app
+context (`?app=`) through every link — lists, pagination, breadcrumb trails,
+the crash page's group link — so the nav never loses the app.
+
+## Sign-in / auth error — `/dashboard/login`, `/dashboard/auth/callback`
+
+Redirects to the configured OIDC issuer (dex in dev); no local form. The
+page renders only in failure states: provider error, access denied (email
+not on the DB access list), unverified email, or missing OIDC configuration
+(503). On a fresh install with an empty access list, the first signed-in
+identity claims admin.
+
+## Overview (all apps) — `/dashboard`
+
+The landing page and the app switcher.
+
+Shows: a **fleet strip** — crash-free users leading (distinct production
+install tokens with no crash/OOM ÷ active tokens, `min(crashed, active)`-
+clamped per app), total reports (30 days), open groups, regressed count —
+then a **card grid**, one card per app (paginated at 50):
+
+- app name and a **latest-release traffic light**: green = ≥ 99.5%
+  production crash-free sessions on the latest release with no regressed
+  groups in it; amber = 98–99.5%, or the release has no production rate
+  yet; red = < 98% or any regressed group; grey = no data at all. A short
+  caption states the reason ("99.72% · no regressions", "regressed (2)").
+- crash-free users, open group count, latest release version.
+
+The whole card links to the app's overview. Beta never blends into any
+figure on this page.
+
+## Overview (single app) — `/dashboard?app=<id>`
+
+The app's home; where selecting a card lands.
+
+Shows: **hero** — production crash-free session rate with crash-free users,
+TestFlight rate, and total diagnostics; a **latest release card** (version,
+regressed badge, device-share adoption, "shipped Nd ago" from the release
+marker, link to version health); four **stat tiles** (crashes, OOM
+terminations, open groups, production sessions — production counts with a
+`+n TestFlight` caption, never blended); **diagnostics-per-day** chart with
+trend; **by-kind / OS-major / app-version donuts** plus an uncapped
+full-OS-version breakdown; and **top crash groups** for this app (trend
+sparkline, k-floored users column, links carrying the app scope).
+
+## Crashes (groups list) — `/dashboard/groups?app=<id>`
+
+The nav's "Crashes" destination: the app's crash groups, one row per
+signature.
+
+Shows: state filter (open+regressed default / all / open / regressed /
+resolved / ignored), **free-text search** (`?q=` over termination reasons,
+exception names, non-fatal messages/keys, and stack binary names — a group
+matches when any member report matches; signatures are deliberately not
+searchable), an "All crashes →" link, and a **CSV export** honoring the
+current filters. Rows: title (sample summary), kind and state badges,
+**assignee**, 30-day trend sparkline with direction label, estimated count,
+distinct users (k-floored, em dash for pre-token clients), versions,
+first/last seen. Paginated at 50.
+
+## All crashes — `/dashboard/crashes?app=<id>`
+
+Individual diagnostics, newest first, keyset-paginated on
+`(received_on, id)`.
+
+Shows: filters for kind, version, device model, and channel (production
+deliberately includes reports with no channel flag), the same free-text
+search, a by-kind chart, and rows of summary / kind badge / version / OS /
+device / received date. Filter and search state rides the pagination links.
+
+## Crash detail — `/dashboard/crashes/<id>`
+
+Shows: **Details card** — app version/build (TestFlight badge), platform +
+OS, device, received date, day-coarse window, termination reason and
+category, and the structured exception rows where applicable: signal (name
++ number), exception type, exception code (hex; > 2^63 codes survive), ObjC
+exception name/class, hang and launch durations, Low Power Mode, VM region,
+and a link to the crash's group (app-scoped). **Context card** for
+developer-set non-fatal pairs. **Breadcrumbs** with humanized pacing
+("1h 2m 3s", the delta since the previous crumb, sub-10s keeps a decimal)
+and the last crumb before termination badged. **Call stacks** — lazily
+symbolicated (cached per crash; any symbol upload invalidates), resolved
+symbols beside raw `binary + offset`, plus a callout naming exactly which of
+this build's binaries lack symbol maps. Collapsed **raw diagnostic JSON**.
+
+## Group detail — `/dashboard/groups/<signature>?app=<id>`
+
+Scoped to the app in context: counts, charts, sample, and occurrences all
+filter to it. Unscoped deep links resolve the signature's only app; a
+signature genuinely spanning apps falls back to the cross-app view so old
+bookmarks keep working.
+
+Shows: title with state badge, occurrence count; **triage card** — read-only
+assignee / issue link (validated https, plain anchor) / notes when set, and
+the Resolve form (fixed-in version, assignee, issue URL, notes) plus Ignore
+and Reopen. Resolving without a version means resolved for good; the ingest
+regression flip preserves the workflow fields. **By app version / OS /
+device charts**, k-floored. **Sample call stack** of the most recent
+occurrence (symbolicated, linked to its full detail). **Recent occurrences**
+table, paginated, app scope carried.
+
+## Releases (versions) — `/dashboard/apps/<id>/versions`
+
+The nav's "Releases" destination. Per `(version, build)` rows, newest
+last-seen first, paginated: crashes (OOMs count as crashes), hangs, distinct
+groups, groups that first appeared in that version, adoption (device share
+of distinct production tokens), release date (stamped by the first
+`debris-symbols` upload or set manually — admin form), and **symbols
+coverage** (uploaded binary count, or a "no maps" badge). Crash counts link
+into the app-scoped crashes list; CSV export; link to Metrics.
+
+## Metrics — `/dashboard/apps/<id>/metrics`
+
+Daily MetricKit performance families with an optional version filter.
+Shows: production crash-free session rate, OOM count, histograms (hang
+time, resume time, time to first draw, optimized first draw, extended
+launch), and foreground/background termination charts with count rows.
+
+## Digest — `/dashboard/digest` (More ▾)
+
+"What changed since last Monday": per app, the last 7 days vs the prior 7 —
+report counts, production crash-free rate per window, groups first seen this
+week (from the group's first report ever, not version attribution),
+currently regressed groups, and the top 5 climbers (week-over-week delta,
+gated on a climbing trend), linked into the app-scoped group pages.
+
+## Apps — `/dashboard/apps` (More ▾)
+
+App management. Shows per app: report count, registration date, links to
+Versions/Metrics/Overview, **wire-schema rejection warnings** (fielded
+builds whose submissions the server 422s), uploaded symbol maps, and the
+admin controls: sampling percent, **Rotate key** (ingest `dbr_…`),
+**Rotate symbols key** (CI-side `dbrs_…`), and a **symbols upload** form
+accepting `debris-symbols --output` JSON. Registration form (admin) at the
+top. Keys and the generated `DebrisConfig.plist` are shown **once** on a
+dedicated page — storage holds digests only.
+
+## Access — `/dashboard/access` (More ▾, admin)
+
+The DB-backed access list: full addresses or `@domain` entries, each admin
+or member. Changes apply immediately; the last admin entry cannot be
+removed.
+
+## Ops — `/dashboard/ops` (More ▾, admin)
+
+Operational state that otherwise lives only in logs: the last retention
+purge's outcome (day-coarse date, per-purge counts, failure text when it
+failed — a nightly-failing purge is a retention-promise incident), the
+configured retention window and ingest quota, and the **admin activity**
+audit table (actor, action, target, day-coarse date; latest 200).
+
+## CSV exports
+
+`/dashboard/groups.csv` (honors state/app/search filters),
+`/dashboard/reports-per-day.csv`, `/dashboard/apps/<id>/versions.csv` —
+session-gated, day-coarse aggregates only: no install tokens, no row-level
+payloads, no sample pointers. Formula-triggering characters are neutralized
+for spreadsheets.

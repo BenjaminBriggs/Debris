@@ -40,6 +40,13 @@
 
     --accent: #2f6d70;
     --accent-hover: #245457;
+
+    /* Nav (design spec): bar bg/border, ink, teal, and email map to
+       --surface-nav/--border/--text-primary/--accent/--text-muted — the
+       spec values are identical in both themes. Only these three are new. */
+    --nav-muted: #5e686f;
+    --pill-bg: #edf3f2;
+    --pill-border: #d3dedc;
     --good: #3d8f6b;
     --danger: #e0632e;
     --warn: #d2ad3e;
@@ -85,15 +92,19 @@ header {
     border-bottom: 1px solid var(--border);
 }
 
-nav {
+/* Bar (design spec §4): 15px vertical padding — the Overview underline's
+   -17px margin below is derived from it as -(padding-bottom + border). */
+nav.nav {
     max-width: 1240px;
     margin: 0 auto;
-    padding: 0 28px;
+    padding: 15px 28px;
     display: flex;
     align-items: center;
-    gap: 30px;
-    min-height: 58px;
+    justify-content: space-between;
 }
+
+.nav-left { display: flex; align-items: center; gap: 30px; }
+.nav-group { display: flex; align-items: center; gap: 22px; }
 
 nav .brand {
     display: flex;
@@ -110,76 +121,95 @@ nav .brand svg { display: block; height: 26px; width: auto; }
 .wm-teal2 { fill: var(--series-2); }
 .wm-orange { fill: var(--danger); }
 
-.nav-tabs { display: flex; gap: 24px; align-items: stretch; }
-
-.nav-tabs a {
-    display: flex;
-    align-items: center;
-    font-size: 14px;
-    color: var(--text-muted);
-    border-bottom: 2px solid transparent;
-    margin: 18px 0;
-    padding-bottom: 0;
-    line-height: 1;
+/* Overview: the one global tab. Its active treatment is the underline,
+   pulled down onto the bar's own bottom border. */
+.nav-link { font-size: 14px; color: var(--nav-muted); text-decoration: none; }
+.nav-link:hover { color: var(--text-primary); }
+.nav-link.is-active {
+    font-weight: 600;
+    color: var(--text-primary);
+    border-bottom: 2px solid var(--accent);
+    padding-bottom: 16px;
+    margin-bottom: -17px;
 }
 
-.nav-tabs a:hover { color: var(--text-primary); }
+/* The app pill: everything inside it is "this app". Active items inside
+   use teal + weight — never the underline (spec §7.1). */
+.nav-pill {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: var(--pill-bg);
+    border: 1px solid var(--pill-border);
+    border-radius: 10px;
+    padding: 7px 15px;
+}
+.nav-app {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+    text-decoration: none;
+}
+.nav-app.is-active { color: var(--accent); }
+/* The dot marks app context and is always teal, even when the name is ink. */
+.nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.nav-pill-div { width: 1px; height: 16px; background: var(--pill-border); }
+.nav-tab { font-size: 14px; color: var(--nav-muted); text-decoration: none; }
+.nav-tab:hover { color: var(--text-primary); }
+.nav-tab.is-active { font-weight: 600; color: var(--accent); }
 
-/* Secondary screens live behind a zero-JS details/summary submenu. */
-.nav-more { position: relative; display: flex; align-items: center; }
-.nav-more summary {
+.nav-right { display: flex; align-items: center; gap: 16px; }
+.nav-email { font-size: 13px; color: var(--text-muted); }
+.nav-logout-form { display: flex; }
+/* A button, not an anchor: logout stays a CSRF-checked POST. Styled as
+   the spec's link. */
+.nav-logout {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    font: 13px var(--font-body);
+    color: var(--accent);
+}
+.nav-logout:hover { color: var(--accent-hover); }
+
+/* Zero-JS More menu: native details/summary, glyph is the literal ▾. */
+.nav-more { position: relative; }
+.nav-more > summary {
     list-style: none;
     cursor: pointer;
-    font-size: 14px;
-    color: var(--text-muted);
-    line-height: 1;
+    font-size: 13px;
+    color: var(--nav-muted);
 }
-.nav-more summary::-webkit-details-marker { display: none; }
-.nav-more summary::after { content: " ▾"; font-size: 11px; }
-.nav-more summary:hover, .nav-more summary.active { color: var(--text-primary); }
-.nav-more summary.active { font-weight: 600; }
-.nav-more-menu {
+.nav-more > summary::-webkit-details-marker { display: none; }
+.nav-more > summary:hover { color: var(--text-primary); }
+.nav-more[open] > summary,
+.nav-more.is-active > summary { font-weight: 600; color: var(--text-primary); }
+.nav-menu {
     position: absolute;
-    top: calc(100% - 8px);
-    left: -12px;
+    top: calc(100% + 10px);
+    right: 0;
     z-index: 10;
+    min-width: 160px;
+    background: var(--surface-nav);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px;
     display: flex;
     flex-direction: column;
-    min-width: 120px;
-    padding: 6px 0;
-    background: var(--surface-card);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
+    box-shadow: 0 12px 40px rgba(25, 33, 43, 0.14);
 }
-.nav-more-menu a {
-    margin: 0;
-    padding: 8px 14px;
-    border-bottom: none;
-}
-.nav-more-menu a.active { border-bottom: none; margin: 0; padding: 8px 14px; }
-.nav-more-menu a:hover { background: var(--surface-inset); }
-
-.nav-tabs a.active {
+.nav-menu a {
+    font-size: 13px;
     color: var(--text-primary);
-    font-weight: 600;
-    border-bottom-color: var(--accent);
-    margin-bottom: -1px;
-    padding-bottom: 19px;
-    margin-top: 0;
-    padding-top: 19px;
+    text-decoration: none;
+    padding: 8px 10px;
+    border-radius: 7px;
 }
-
-nav .nav-right {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 16px;
-}
-
-/* The app name sits in the tab row when an app is selected. */
-.nav-tabs a.nav-app-name { font-weight: 600; color: var(--text-secondary); }
-.nav-tabs a.nav-app-name.active { color: var(--text-primary); }
+.nav-menu a:hover { background: var(--pill-bg); }
 
 /* Overview app-switcher cards. */
 .overview-grid {
@@ -213,18 +243,6 @@ a.overview-card:hover { border-color: var(--border-strong); }
 .light.warn { background: var(--warn); }
 .light.danger { background: var(--danger); }
 .light.none { background: var(--text-faint); }
-
-nav .divider { width: 1px; height: 22px; background: var(--border); }
-nav .account { font-size: 13px; color: var(--text-muted); }
-nav .logout button {
-    background: none;
-    border: none;
-    color: var(--accent);
-    font: 13px var(--font-body);
-    padding: 0;
-    cursor: pointer;
-}
-nav .logout button:hover { color: var(--accent-hover); }
 
 /* ---- Page frame ------------------------------------------------------ */
 
@@ -861,6 +879,10 @@ body.login-page {
 
         --accent: #5cb6b9;
         --accent-hover: #7ccbce;
+
+        --nav-muted: #97a2ac;
+        --pill-bg: #18211f;
+        --pill-border: #2a3532;
         --good: #57c295;
         --danger: #f47a4a;
         --warn: #e2c15c;

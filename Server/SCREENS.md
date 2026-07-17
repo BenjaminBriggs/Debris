@@ -28,23 +28,33 @@ The nav is **app-first**: there is no app selector control — the all-apps
 Overview *is* the app switcher, and the tab row changes with context.
 
 ```
-no app selected:   Overview(active)                          More ▾ | email · Logout
-app selected:      Overview · [App Name] · Crashes · Releases · More ▾ | email · Logout
+no app in context:   [logo]  Overview                                    More ▾   email · Logout
+app in context:      [logo]  Overview  ┃ ● App Name │ Crashes  Releases ┃ More ▾   email · Logout
+                                        └───────── app pill ───────────┘
 ```
 
-- **Overview** always links to `/dashboard`, the all-apps view.
-- **[App Name]** appears once an app is in context (`?app=<id>` rides the
-  URLs; there is no session-stored selection) and links to that app's
-  overview. It renders bold, active on the single-app overview.
+- **Overview** always links to `/dashboard`, the all-apps view. Its active
+  treatment is a bottom underline sitting on the bar's own border — the
+  only underline in the nav.
+- **The app pill** appears once an app is in context (`?app=<id>` rides the
+  URLs; there is no session-stored selection): a bordered rounded group
+  holding the **app name** (bold, with a leading teal dot that always marks
+  app context), a hairline divider, then **Crashes** and **Releases**.
+  Items inside the pill mark active with teal text + weight, never an
+  underline — everything inside the pill is "this app", Overview outside
+  it is "all apps".
+- **App name** links to the app's overview; teal when that screen is open.
 - **Crashes** links to the app's **groups list** (`/dashboard/groups?app=`)
   — groups are the unit of triage; the raw crash list is one click further
   ("All crashes →" on the groups page). Active on the groups list/detail
   and crashes list/detail.
 - **Releases** links to the app's versions page
   (`/dashboard/apps/<id>/versions`). Active there and on the metrics page.
-- **More ▾** is a zero-JS `details`/`summary` submenu holding the secondary
-  screens: Digest, Apps, Access, Ops. Its summary highlights when one of
-  them is open.
+- **More ▾** sits in the right cluster before the email: a zero-JS
+  `details`/`summary` menu holding the secondary screens — Digest, Apps,
+  Access, Ops. Its summary goes bold-ink while one of them is open.
+- **email · Logout** far right. Logout stays a CSRF-checked POST, styled
+  as a link.
 
 Scope rules: Crashes, Groups, and Releases are **single-app screens**. With
 exactly one registered app they auto-scope to it; on a multi-app server an

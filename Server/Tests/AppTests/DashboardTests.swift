@@ -985,10 +985,10 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            XCTAssertTrue(html.contains("nav-more-menu"))
+            XCTAssertTrue(html.contains("nav-menu"))
             XCTAssertTrue(html.contains("/dashboard/digest"))
             XCTAssertTrue(html.contains("/dashboard/ops"))
-            XCTAssertFalse(html.contains("nav-app-name"))
+            XCTAssertFalse(html.contains("nav-pill"))
             XCTAssertFalse(html.contains(">Releases</a>"))
         })
     }
@@ -1039,7 +1039,7 @@ final class DashboardTests: XCTestCase {
                 XCTAssertFalse(html.contains("SIGSEGV"))
                 // The nav is in app context: the app's name plus the
                 // Crashes/Releases items, all carrying the scope.
-                XCTAssertTrue(html.contains("nav-app-name"))
+                XCTAssertTrue(html.contains("nav-pill"))
                 XCTAssertTrue(html.contains(">Beta</a>"))
                 XCTAssertTrue(html.contains("/dashboard/groups?app=\(beta.id!.uuidString)"))
                 XCTAssertTrue(html.contains("/dashboard/apps/\(beta.id!.uuidString)/versions"))
@@ -1097,7 +1097,7 @@ final class DashboardTests: XCTestCase {
             afterResponse: { res async in
                 XCTAssertEqual(res.status, .ok)
                 let html = res.body.string
-                XCTAssertTrue(html.contains("nav-app-name"))
+                XCTAssertTrue(html.contains("nav-pill"))
                 XCTAssertTrue(html.contains(">Demo</a>"))
                 XCTAssertTrue(html.contains(">Releases</a>"))
             }
@@ -1111,7 +1111,7 @@ final class DashboardTests: XCTestCase {
             afterResponse: { res async in
                 XCTAssertEqual(res.status, .ok)
                 let html = res.body.string
-                XCTAssertTrue(html.contains("nav-app-name"))
+                XCTAssertTrue(html.contains("nav-pill"))
                 XCTAssertTrue(html.contains(">Demo</a>"))
             }
         )
@@ -1641,7 +1641,7 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(html.contains("donut-wrap"))
             XCTAssertTrue(html.contains("By kind"))
             // The nav is in app context, with the app name active.
-            XCTAssertTrue(html.contains("nav-app-name active"))
+            XCTAssertTrue(html.contains("nav-app is-active"))
         })
     }
 

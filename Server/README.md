@@ -7,7 +7,10 @@ The SDK's DocC catalog documents the whole system: [How Debris
 Works](https://github.com/BenjaminBriggs/Debris/blob/main/Sources/Debris/Debris.docc/HowDebrisWorks.md) walks the
 pipeline from device to dashboard, and the [Data
 Inventory](https://github.com/BenjaminBriggs/Debris/blob/main/Sources/Debris/Debris.docc/DataInventory.md) lists every
-field clients send, why, and what is never collected.
+field clients send, why, and what is never collected. This repo's
+[SCREENS.md](SCREENS.md) documents every dashboard screen and the
+app-first navigation model; [THREAT-MODEL.md](THREAT-MODEL.md) is the
+adversarial analysis with claim-to-test cross-references.
 
 ## Development
 

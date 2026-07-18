@@ -244,12 +244,14 @@ final class GroupTriageTests: XCTestCase {
             XCTAssertTrue(html.contains("fixed in checkout rewrite"))
         })
 
-        // List: the assignee column (state filter to include resolved).
+        // List: the assignee column (state filter to include resolved), and
+        // the settled row recedes (row-dim) so open work reads first.
         try await app.test(.GET, "/dashboard/groups?state=resolved", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: cookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             XCTAssertTrue(res.body.string.contains("sam@debris.dev"))
+            XCTAssertTrue(res.body.string.contains("<tr class=\"row-dim\">"))
         })
 
         // The regression flip only touches state/updated_on: workflow

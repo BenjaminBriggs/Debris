@@ -9,33 +9,80 @@
     <div class="aside">Dates are day-coarse by design</div>
 </div>
 
-<div class="card hero-cf">
-    <div class="eyebrow">Crash-free users</div>
-    <div class="big">#if(crashFreeUsers != ""):#(crashFreeUsers)#else:&mdash;#endif</div>
-    <div class="caption">distinct devices with no crash or OOM · production · last 30 days</div>
-    <div class="hero-stats">
-        <div><div class="eyebrow">Total reports</div><div class="n">#(totalReports)</div></div>
-        <div><div class="eyebrow">Open groups</div><div class="n">#(totalOpenGroups)</div></div>
-        <div><div class="eyebrow">Regressed</div><div class="n #if(totalRegressed > 0):danger#endif">#(totalRegressed)</div></div>
+<div class="grid-4 fleet-strip">
+    <div class="stat-tile">
+        <div class="eyebrow">Fleet crash-free</div>
+        <div class="value #(fleetRateClass)">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
+        <div class="caption">production sessions · weighted</div>
+    </div>
+    <div class="stat-tile">
+        <div class="eyebrow">Diagnostics</div>
+        <div class="value">#(totalReports)</div>
+        <div class="caption">across #(appCount) apps · 30 days</div>
+    </div>
+    <div class="stat-tile">
+        <div class="eyebrow">Open groups</div>
+        <div class="value">#(totalOpenGroups)</div>
+        <div class="caption">open + regressed</div>
+    </div>
+    <div class="stat-tile">
+        <div class="eyebrow">Regressed</div>
+        <div class="value #if(totalRegressed > 0):danger#endif">#(totalRegressed)</div>
+        <div class="caption">reappeared in newer builds</div>
     </div>
 </div>
 
 #if(count(cards) == 0):
 <div class="card"><p class="empty">No apps registered yet &mdash; an admin can register one under More ▾ Apps.</p></div>
 #else:
-<div class="overview-grid">
+<div class="section-head">
+    <h2>App health</h2>
+    <span class="card-note">one card per registered app · sorted by name</span>
+</div>
+<div class="card-stack">
     #for(card in cards):
-    <a class="card overview-card" href="/dashboard?app=#(card.id)">
-        <div class="name-row">
-            <span class="name">#(card.name)</span>
-            <span class="light #(card.health)" title="latest release health"></span>
+    <a class="card app-card" href="/dashboard?app=#(card.id)">
+        <div>
+            <div class="name-row">
+                <span class="name">#(card.name)</span>
+                #if(card.latestVersion != ""):<span class="badge mono #(card.pillClass)">#(card.latestVersion) latest</span>#endif
+                #if(card.regressed > 0):<span class="badge badge-regressed">regressed #(card.regressed)</span>#endif
+            </div>
+            <div class="bundle">#(card.bundleID)</div>
+            <div class="meta">#(card.meta)</div>
         </div>
-        <div class="overview-card-stats">
-            <div><div class="eyebrow">Crash-free users</div><div class="n">#if(card.crashFreeUsers != ""):#(card.crashFreeUsers)#else:<span class="muted">&mdash;</span>#endif</div></div>
-            <div><div class="eyebrow">Open groups</div><div class="n">#(card.openGroups)</div></div>
-            <div><div class="eyebrow">Latest release</div><div class="n mono">#if(card.latestVersion != ""):#(card.latestVersion)#else:<span class="muted">&mdash;</span>#endif</div></div>
+        #if(card.degraded):
+        <div class="span-rest">No session metrics in the window yet &mdash; the
+        crash-free rate shows a dash until there&rsquo;s a denominator. First
+        reports appear after a device crashes once with
+        <span class="mono">DebrisConfig.plist</span> bundled.</div>
+        #else:
+        <div>
+            <div class="microlabel">Crash-free sessions</div>
+            <div class="rate-row">
+                <span class="cf #(card.rateClass)">#if(card.prodRate != ""):#(card.prodRate)#else:&mdash;#endif</span>
+                <span class="chan">prod</span>
+            </div>
+            <div class="cf-sub">
+                <span>TestFlight #if(card.betaRate != ""):<b>#(card.betaRate)</b>#else:&mdash;#endif</span>
+                #if(card.sessions != ""):<span>#(card.sessions)</span>#endif
+            </div>
         </div>
-        <div class="caption">#(card.healthCaption)</div>
+        <div>
+            <div class="microlabel">Reports · 30d</div>
+            #if(card.spark != ""):
+            <div class="health-spark">#unsafeHTML(card.spark)</div>
+            <div class="spark-caption"><span class="trend-word #(card.trend)">#(card.trend)</span> · #(card.reports30)</div>
+            #else:
+            <div class="spark-caption muted">&mdash;</div>
+            #endif
+        </div>
+        <div class="counts">
+            <div><div class="microlabel">Crashes</div><div class="n #(card.crashesClass)">#(card.crashes)</div></div>
+            <div><div class="microlabel">OOMs</div><div class="n">#(card.ooms)</div></div>
+            <div><div class="microlabel">Groups</div><div class="n">#(card.openGroups)</div></div>
+        </div>
+        #endif
     </a>
     #endfor
 </div>
@@ -50,11 +97,20 @@
     #endif
 </nav>
 #endif
-<p class="footnote">Select an app to open its overview. The light is the
-latest release's health: green ≥ 99.5% production crash-free sessions with no
-regressed groups, amber below that or before the release has a production
-rate, red under 98% or on any regression. A missing rate is an em dash, never
-0%/100%; under sampling, counts are estimates scaled by 1/rate.</p>
+
+<div class="card fleet-chart">
+    <div class="card-head"><h2>Diagnostics per day</h2><span class="card-note">all apps · last 30 days</span></div>
+    #unsafeHTML(fleetChart)
+    <div class="trend-headline">
+        <span class="big-trend #(fleetTrend)">#(fleetTrend)</span>
+        <span class="trend-caption">#(fleetTrendCaption)</span>
+    </div>
+</div>
+
+<p class="footnote">Select a card to open the app&rsquo;s overview. Crash-free
+sessions come from Apple&rsquo;s daily metric aggregates, production only —
+TestFlight never blends in. A missing rate is an em dash, never 0%/100%;
+under sampling, counts are estimates scaled by 1/rate.</p>
 #endif
 #endexport
 #endextend

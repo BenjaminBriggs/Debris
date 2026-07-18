@@ -32,17 +32,18 @@
 </div>
 
 <div class="grid-2">
-    <div class="card"><h2>Hang time</h2>#unsafeHTML(hangChart)</div>
-    <div class="card"><h2>Application resume time</h2>#unsafeHTML(resumeChart)</div>
+    <div class="card"><h2>Hang time</h2>#unsafeHTML(hangChart)<p class="footnote">seconds the main thread was unresponsive</p></div>
+    <div class="card"><h2>Application resume time</h2>#unsafeHTML(resumeChart)<p class="footnote">seconds · background to foreground</p></div>
 </div>
 <div class="grid-2">
-    <div class="card"><h2>Time to first draw</h2>#unsafeHTML(firstDrawChart)</div>
-    <div class="card"><h2>Optimized time to first draw</h2>#unsafeHTML(optimizedFirstDrawChart)</div>
+    <div class="card"><h2>Time to first draw</h2>#unsafeHTML(firstDrawChart)<p class="footnote">seconds · cold launch to first frame</p></div>
+    <div class="card"><h2>Optimized time to first draw</h2>#unsafeHTML(optimizedFirstDrawChart)<p class="footnote">seconds · prewarmed launch to first frame</p></div>
 </div>
 
 <div class="card">
     <h2>Extended launch</h2>
     #unsafeHTML(extendedLaunchChart)
+    <p class="footnote">seconds · launches that kept loading past first draw</p>
 </div>
 
 <div class="card">

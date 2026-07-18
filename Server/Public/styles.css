@@ -211,38 +211,24 @@ nav .brand svg { display: block; height: 26px; width: auto; }
 }
 .nav-menu a:hover { background: var(--pill-bg); }
 
-/* Overview app-switcher cards. */
-.overview-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 20px;
-    margin-top: 20px;
-}
-a.overview-card { display: block; color: inherit; }
-a.overview-card:hover { border-color: var(--border-strong); }
-.overview-card .name-row { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
-.overview-card .name { font-family: var(--font-disp); font-size: 17px; font-weight: 600; }
-.overview-card-stats {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 12px;
-    margin: 14px 0 10px;
-}
-.overview-card-stats .n { font-family: var(--font-disp); font-size: 18px; font-weight: 600; margin-top: 3px; }
-.overview-card .caption { font-size: 12.5px; color: var(--text-faint); }
+/* Title + badge clusters (page heads, card identities). */
+.name-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 
-/* Latest-release traffic light. */
-.light {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    flex-shrink: 0;
+/* A section heading that sits between cards rather than inside one. */
+.section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
 }
-.light.good { background: var(--good); }
-.light.warn { background: var(--warn); }
-.light.danger { background: var(--danger); }
-.light.none { background: var(--text-faint); }
+.section-head h2 { margin: 0; }
+
+/* Full-width stacked cards (the fleet's app-health list). */
+.card-stack { display: flex; flex-direction: column; gap: 14px; margin-bottom: 24px; }
+.card-stack .card { margin-bottom: 0; }
+
+.fleet-strip { margin-bottom: 24px; }
 
 /* ---- Page frame ------------------------------------------------------ */
 
@@ -317,6 +303,8 @@ h2, .card-title {
 
 .card-head h2, .card-head .card-title { margin: 0; }
 .card-note { font-size: 12.5px; color: var(--text-faint); font-weight: 400; }
+a.card-note { color: var(--accent); }
+a.card-note:hover { color: var(--accent-hover); }
 
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
@@ -360,6 +348,7 @@ h2, .card-title {
 
 /* Reports-per-day trend headline (Climbing / Steady / Falling). */
 .trend-headline { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; }
+.trend-caption { font-size: 13px; color: var(--nav-muted); }
 .big-trend {
     font-family: var(--font-disp);
     font-size: 22px;
@@ -429,6 +418,10 @@ tbody tr:first-child td { border-top: none; }
 td .primary, td.primary { color: var(--text-primary); font-weight: 600; font-size: 13.5px; }
 td.num, th.num { text-align: right; font-family: var(--font-mono); font-size: 12.5px; }
 td.danger { color: var(--danger); font-weight: 600; }
+/* Settled groups (resolved/ignored) recede so open work reads first. */
+tr.row-dim td { opacity: 0.72; }
+/* Channel badge pairs (versions page). */
+td.chan-cell .badge + .badge { margin-left: 5px; }
 
 /* Detail key/value grid (crash detail). */
 table.detail th {
@@ -695,6 +688,25 @@ progress.bar-meter::-webkit-progress-bar { background: var(--surface-inset); bor
 progress.bar-meter::-webkit-progress-value { background: var(--accent); border-radius: 5px; }
 progress.bar-meter::-moz-progress-bar { background: var(--accent); border-radius: 5px; }
 
+/* Categorical bar tints: the by-kind breakdown colors each bar like its kind
+   badge; "s5" matches the series ramp (beta versions on the releases chart). */
+progress.bar-meter.kind-crash::-webkit-progress-value,
+progress.bar-meter.kind-memoryException::-webkit-progress-value { background: var(--danger); }
+progress.bar-meter.kind-crash::-moz-progress-bar,
+progress.bar-meter.kind-memoryException::-moz-progress-bar { background: var(--danger); }
+progress.bar-meter.kind-hang::-webkit-progress-value { background: var(--warn); }
+progress.bar-meter.kind-hang::-moz-progress-bar { background: var(--warn); }
+progress.bar-meter.kind-cpuException::-webkit-progress-value { background: var(--accent); }
+progress.bar-meter.kind-cpuException::-moz-progress-bar { background: var(--accent); }
+progress.bar-meter.kind-diskWriteException::-webkit-progress-value { background: var(--series-4); }
+progress.bar-meter.kind-diskWriteException::-moz-progress-bar { background: var(--series-4); }
+progress.bar-meter.kind-appLaunch::-webkit-progress-value,
+progress.bar-meter.s5::-webkit-progress-value { background: var(--series-5); }
+progress.bar-meter.kind-appLaunch::-moz-progress-bar,
+progress.bar-meter.s5::-moz-progress-bar { background: var(--series-5); }
+progress.bar-meter.kind-nonFatal::-webkit-progress-value { background: var(--good); }
+progress.bar-meter.kind-nonFatal::-moz-progress-bar { background: var(--good); }
+
 .chart .mark { fill: var(--accent); }
 .chart .mark.good { fill: var(--good); }
 .chart .mark.danger { fill: var(--danger); }
@@ -706,6 +718,13 @@ progress.bar-meter::-moz-progress-bar { background: var(--accent); border-radius
 .chart .area { fill: var(--danger); opacity: 0.08; }
 .chart .trend { fill: none; stroke: var(--danger); stroke-width: 3; stroke-linecap: round; }
 .chart .spark { fill: none; stroke: var(--text-muted); stroke-width: 2; stroke-linecap: round; }
+/* Trend tones: climbing crashes are bad (orange), falling good (green); the
+   arrowhead marker takes the same tone. */
+.chart .spark.climbing { stroke: var(--danger); }
+.chart .spark.falling { stroke: var(--good); }
+.chart .spark-head { fill: var(--text-muted); }
+.chart .spark-head.climbing { fill: var(--danger); }
+.chart .spark-head.falling { fill: var(--good); }
 
 /* Row sparklines + climbing/steady/falling labels. More crashes is bad. */
 .trend-cell { white-space: nowrap; }
@@ -736,25 +755,50 @@ progress.bar-meter::-moz-progress-bar { background: var(--accent); border-radius
 .donut-legend .name { flex: 1; color: var(--text-primary); }
 .donut-legend .pct { color: var(--text-muted); font-family: var(--font-mono); }
 
-/* ---- Per-app cards (fleet overview) ---------------------------------- */
+/* ---- App-health cards (fleet overview) ------------------------------- */
+/* Four columns: identity · crash-free sessions · reports sparkline · count
+   tiles. A degraded app (no sessions, no reports) collapses the last three
+   into the .span-rest explainer. The whole card is the link. */
 
-.app-card {
+a.card.app-card {
     display: grid;
-    grid-template-columns: 1.6fr 1.2fr 1fr;
+    grid-template-columns: 1.5fr 1.15fr 1fr 0.95fr;
     gap: 28px;
     align-items: center;
     padding: 20px 24px;
-    margin-bottom: 14px;
+    color: inherit;
 }
-@media (max-width: 900px) { .app-card { grid-template-columns: 1fr; gap: 16px; } }
-.app-card .name-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+a.card.app-card:hover { border-color: var(--border-strong); }
+@media (max-width: 900px) { a.card.app-card { grid-template-columns: 1fr; gap: 16px; } }
 .app-card .name { font-size: 17px; font-weight: 600; color: var(--text-primary); }
 .app-card .bundle { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-faint); margin-top: 5px; }
 .app-card .meta { font-size: 11.5px; color: var(--text-faint); margin-top: 6px; }
-.app-card .cf { font-family: var(--font-disp); font-size: 30px; font-weight: 600; line-height: 1; color: var(--good); }
+
+.microlabel {
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    margin-bottom: 6px;
+}
+
+.app-card .rate-row { display: flex; align-items: baseline; gap: 8px; }
+.app-card .cf { font-family: var(--font-disp); font-size: 30px; font-weight: 600; line-height: 1; color: var(--text-primary); }
+.app-card .cf.good { color: var(--good); }
 .app-card .cf.warn { color: var(--warn); }
-.app-card .cf .unit { font-size: 15px; }
+.app-card .cf.danger { color: var(--danger); }
+.app-card .chan { font-size: 11px; color: var(--text-faint); }
+.app-card .cf-sub { display: flex; gap: 16px; margin-top: 8px; font-size: 11.5px; color: var(--nav-muted); }
+.app-card .cf-sub b { font-family: var(--font-disp); font-weight: 600; }
+
+.health-spark .sparkline { width: 100%; height: auto; display: block; }
+.spark-caption { font-size: 11.5px; color: var(--nav-muted); margin-top: 6px; }
+.trend-word { font-family: var(--font-disp); font-weight: 600; text-transform: capitalize; }
+.trend-word.climbing { color: var(--danger); }
+.trend-word.falling { color: var(--good); }
+
 .app-card .counts { display: flex; gap: 20px; }
+.app-card .counts .microlabel { margin-bottom: 0; }
 .app-card .counts .n { font-family: var(--font-disp); font-size: 20px; font-weight: 600; margin-top: 3px; }
 .app-card .counts .n.danger { color: var(--danger); }
 .app-card .span-rest { grid-column: 2 / -1; font-size: 12.5px; color: var(--text-faint); line-height: 1.5; }
@@ -786,6 +830,8 @@ progress.bar-meter::-moz-progress-bar { background: var(--accent); border-radius
 }
 .app-head .name-row .name { font-size: 16px; }
 .app-body { padding: 14px 22px; }
+/* Slight recess for an app with nothing uploaded yet. */
+.app-body.inset { background: var(--surface-inset); }
 .app-body table.symbol-maps { margin-top: 8px; }
 form.rotate-key { margin: 0; }
 

@@ -87,12 +87,16 @@
 <div class="card">
     <div class="card-head"><h2>Diagnostics per day</h2><span class="card-note">last 30 days</span></div>
     #unsafeHTML(perDayChart)
+    <div class="trend-headline">
+        <span class="big-trend #(perDayTrend)">#(perDayTrend)</span>
+        <span class="trend-caption">#(perDayCaption)</span>
+    </div>
 </div>
 
 <div class="grid-3">
     <div class="card">
         <h2>By kind</h2>
-        #unsafeHTML(kindDonut)
+        #unsafeHTML(kindBars)
     </div>
     <div class="card">
         <div class="card-head"><h2>OS version</h2><span class="card-note">by major</span></div>
@@ -110,7 +114,7 @@
 </div>
 
 <div class="card">
-    <div class="card-head"><h2>Top crash groups</h2><span class="card-note">this app</span></div>
+    <div class="card-head"><h2>Top crash groups</h2><a class="card-note" href="/dashboard/groups?app=#(selectedAppID)">View all groups →</a></div>
     #if(count(topGroups) == 0):
     <p class="empty">No crash groups for this app yet.</p>
     #else:

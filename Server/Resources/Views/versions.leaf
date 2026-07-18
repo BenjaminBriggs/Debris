@@ -19,7 +19,7 @@
     <table>
         <thead>
             <tr>
-                <th>Version</th><th>Build</th>
+                <th>Version</th><th>Build</th><th>Channel</th>
                 <th class="num">Adoption</th><th class="num">Released</th>
                 <th class="num">Symbols</th>
                 <th class="num">Crashes</th><th class="num">Hangs</th>
@@ -29,12 +29,13 @@
         </thead>
         <tbody>
             #if(count(versions) == 0):
-            <tr><td colspan="11"><p class="empty">No reports yet.</p></td></tr>
+            <tr><td colspan="12"><p class="empty">No reports yet.</p></td></tr>
             #else:
             #for(v in versions):
             <tr>
-                <td class="primary"><a href="#(v.crashesLink)" class="mono">#(v.appVersion)</a></td>
+                <td class="primary"><a href="#(v.crashesLink)" class="mono">#(v.appVersion)</a>#if(v.isBeta): <span class="badge pill-beta">beta</span>#elseif(v.isLatest): <span class="badge pill-latest">latest</span>#endif</td>
                 <td>#(v.buildNumber)</td>
+                <td class="chan-cell">#if(v.hasProduction):<span class="badge chan-prod">Prod</span>#endif#if(v.hasTestFlight):<span class="badge chan-tf">TestFlight</span>#endif</td>
                 <td class="num">#if(v.adoption != ""):#(v.adoption)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#if(v.released != ""):#(v.released)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#if(v.symbolBinaries > 0):#(v.symbolBinaries)#else:<span class="badge">no maps</span>#endif</td>
@@ -77,10 +78,12 @@
     overrides it.</p>
 </div>
 #endif
-<p class="footnote">Adoption is each version&rsquo;s share of distinct production
-devices over the last 30 days (via the rotating install token, day-delayed),
-shown as &mdash; until token-carrying clients report. Crash-free rate lives on the
-<a href="/dashboard/apps/#(appID)/metrics">Metrics</a> page — it comes from
-Apple's daily termination aggregates, not a launch ping.</p>
+<p class="footnote">Channel comes from the SDK flag on each report — a version
+shows <b>TestFlight</b> while it&rsquo;s beta-only and gains <b>Prod</b> once App
+Store builds report in. Adoption is each version&rsquo;s share of distinct
+production devices over the last 30 days (via the rotating install token,
+day-delayed), shown as &mdash; until token-carrying clients report. Crash-free
+rate lives on the <a href="/dashboard/apps/#(appID)/metrics">Metrics</a> page —
+it comes from Apple's daily termination aggregates, not a launch ping.</p>
 #endexport
 #endextend

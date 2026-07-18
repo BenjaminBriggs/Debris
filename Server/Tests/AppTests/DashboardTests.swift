@@ -1398,9 +1398,9 @@ final class DashboardTests: XCTestCase {
         return row.components(separatedBy: "</tr>")[0]
     }
 
-    /// The overview app-switcher card for the named app; "" when absent.
+    /// The overview app-health card for the named app; "" when absent.
     func overviewCard(named name: String, in html: String) -> String {
-        for chunk in html.components(separatedBy: "class=\"card overview-card\"").dropFirst() {
+        for chunk in html.components(separatedBy: "class=\"card app-card\"").dropFirst() {
             let card = chunk.components(separatedBy: "</a>")[0]
             if card.contains("<span class=\"name\">\(name)</span>") {
                 return card
@@ -1448,21 +1448,21 @@ final class DashboardTests: XCTestCase {
             let alphaCard = self.overviewCard(named: "Alpha", in: html)
             XCTAssertFalse(alphaCard.isEmpty)
             XCTAssertTrue(alphaCard.contains("href=\"/dashboard?app=\(alpha.id!.uuidString)\""))
-            // Latest release 1.2.0 at its own production rate: red light.
-            XCTAssertTrue(alphaCard.contains(">1.2.0<"))
-            XCTAssertTrue(alphaCard.contains("light danger"))
+            // Latest release pill, and the production rate in red ink.
+            XCTAssertTrue(alphaCard.contains("1.2.0 latest"))
+            XCTAssertTrue(alphaCard.contains("cf danger"))
             XCTAssertTrue(alphaCard.contains("96.00%"))
-            XCTAssertFalse(alphaCard.contains("50.00%"))
+            // TestFlight shows as its own labeled figure — never blended
+            // into the headline production rate.
+            XCTAssertTrue(alphaCard.contains("TestFlight <b>50.00%</b>"))
             XCTAssertFalse(html.contains("73.00%"))
-            // Two open groups; no install tokens yet → users em dash.
+            // Two open groups in the Groups tile.
             XCTAssertTrue(alphaCard.contains(">2</div>"))
-            XCTAssertTrue(alphaCard.contains("&mdash;"))
 
-            // Bravo has no data at all: grey light, em dashes, no rate.
+            // Bravo has no data at all: the degraded explainer, no rate.
             let bravoCard = self.overviewCard(named: "Bravo", in: html)
             XCTAssertFalse(bravoCard.isEmpty)
-            XCTAssertTrue(bravoCard.contains("light none"))
-            XCTAssertTrue(bravoCard.contains("no data yet"))
+            XCTAssertTrue(bravoCard.contains("No session metrics in the window yet"))
             XCTAssertFalse(bravoCard.contains("%"))
         })
     }
@@ -1482,8 +1482,8 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let card = self.overviewCard(named: "Demo", in: res.body.string)
-            XCTAssertTrue(card.contains("light good"))
-            XCTAssertTrue(card.contains("99.50% · no regressions"))
+            XCTAssertTrue(card.contains("cf good"))
+            XCTAssertTrue(card.contains("99.50%"))
         })
     }
 
@@ -1551,16 +1551,19 @@ final class DashboardTests: XCTestCase {
         }
 
         let sessionCookie = try await login()
-        // Crash-only apps have a latest release but no production sessions:
-        // the card is amber, never a fabricated rate from TestFlight noise.
+        // Crash-only apps have reports but no production sessions: the rate
+        // is an em dash, never a fabricated figure from TestFlight noise —
+        // and the reports trend still renders (climbing, three today).
         try await app.test(.GET, "/dashboard", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let card = self.overviewCard(named: "Alpha", in: res.body.string)
             XCTAssertFalse(card.isEmpty)
-            XCTAssertTrue(card.contains("light warn"))
-            XCTAssertTrue(card.contains("no production rate yet"))
+            XCTAssertFalse(card.contains("No session metrics in the window yet"))
+            XCTAssertTrue(card.contains("&mdash;"))
+            XCTAssertFalse(card.contains("cf good"))
+            XCTAssertTrue(card.contains("trend-word climbing"))
         })
 
         // The single-app view splits channels (tile caption) and trends.
@@ -1680,12 +1683,15 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let card = self.overviewCard(named: "Demo", in: res.body.string)
             XCTAssertFalse(card.isEmpty)
-            // The card shows the latest version only, and a regression in it
-            // turns the light red no matter how good the rate is (99.00%).
-            XCTAssertTrue(card.contains(">2.0.0<"))
-            XCTAssertFalse(card.contains(">1.2.0<"))
-            XCTAssertTrue(card.contains("light danger"))
-            XCTAssertTrue(card.contains("regressed (1)"))
+            // The card pins the latest version only, and a regression in it
+            // raises the red badge no matter how good the rate is.
+            XCTAssertTrue(card.contains("2.0.0 latest"))
+            XCTAssertFalse(card.contains("1.2.0 latest"))
+            XCTAssertTrue(card.contains("badge-regressed"))
+            XCTAssertTrue(card.contains("regressed 1"))
+            // The headline rate is the app-wide production blend (97.50%
+            // here), never the TestFlight-tainted figure.
+            XCTAssertTrue(card.contains("97.50%"))
             XCTAssertFalse(card.contains("96.00%"))
         })
     }
@@ -1717,8 +1723,8 @@ final class DashboardTests: XCTestCase {
             let html = res.body.string
             // 2.0.0 is the latest release (no crashes there), yet the fleet
             // strip counts the old version's regression.
-            XCTAssertTrue(self.overviewCard(named: "Demo", in: html).contains(">2.0.0<"))
-            XCTAssertTrue(html.contains("<div class=\"n danger\">1</div>"))
+            XCTAssertTrue(self.overviewCard(named: "Demo", in: html).contains("2.0.0 latest"))
+            XCTAssertTrue(html.contains("<div class=\"value danger\">1</div>"))
         })
     }
 
@@ -1794,8 +1800,8 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let card = self.overviewCard(named: "Demo", in: res.body.string)
-            XCTAssertTrue(card.contains(">10.0<"))
-            XCTAssertFalse(card.contains(">9.9<"))
+            XCTAssertTrue(card.contains("10.0 latest"))
+            XCTAssertFalse(card.contains("9.9 latest"))
         })
     }
 
@@ -1900,7 +1906,7 @@ final class DashboardTests: XCTestCase {
         })
     }
 
-    func testFleetCrashFreeUsersNeverFabricatedByCrashOnlyDevices() async throws {
+    func testCrashFreeUsersNeverFabricatedByCrashOnlyDevices() async throws {
         let alpha = AppModel(name: "Alpha", bundleID: "com.example.demo")
         try await alpha.create(on: app.db)
         let beta = AppModel(name: "Beta", bundleID: "com.example.beta")
@@ -1912,8 +1918,9 @@ final class DashboardTests: XCTestCase {
             metrics: TestFixtures.metricsPayload(fgNormal: 90, fgMemoryLimit: 0, fgAbnormal: 10)
         ))
         // Beta: a device that crash-reports without ever sending metrics —
-        // crashed=1 with active=0 for its app. Unclamped this drags the
-        // fleet crash-free users to 0% (or negative with more devices).
+        // crashed=1 with active=0 for its app. Unclamped this reads as 0%
+        // (or negative with more devices); with no denominator it must be
+        // an em dash instead.
         try await seedFixtureCrash(apiKey: beta.apiKey) { submission in
             submission.reports[0].appBundleID = "com.example.beta"
             submission.reports[0].installToken = UUID()
@@ -1921,13 +1928,20 @@ final class DashboardTests: XCTestCase {
         }
         let sessionCookie = try await login()
 
-        try await app.test(.GET, "/dashboard", beforeRequest: { req in
+        try await app.test(.GET, "/dashboard?app=\(alpha.id!.uuidString)", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            // Alpha's one active device is crash-free: 100.00% users.
+            XCTAssertTrue(res.body.string.contains(">100.00%"))
+        })
+        try await app.test(.GET, "/dashboard?app=\(beta.id!.uuidString)", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            // The one active device is crash-free: 100.00%, not 0.00%.
-            XCTAssertTrue(html.contains(">100.00%"))
+            // Beta has a crasher but no active-device denominator: em dash,
+            // never 0.00% or a negative figure.
             XCTAssertFalse(html.contains(">0.00%"))
             XCTAssertFalse(html.contains(">-"))
         })

@@ -645,6 +645,11 @@ enum StatsQueries {
         let crashes: Int
         let hangs: Int
         let groups: Int
+        /// Channel presence from the SDK flag on each report: a version shows
+        /// TestFlight while it's beta-only and gains Prod once App Store
+        /// builds report in (NULL channel counts as production).
+        let hasProduction: Bool
+        let hasTestFlight: Bool
         let firstSeen: Date
         let lastSeen: Date
 
@@ -652,6 +657,8 @@ enum StatsQueries {
             case appVersion = "app_version"
             case buildNumber = "build_number"
             case crashes, hangs, groups
+            case hasProduction = "has_production"
+            case hasTestFlight = "has_testflight"
             case firstSeen = "first_seen"
             case lastSeen = "last_seen"
         }
@@ -671,6 +678,8 @@ enum StatsQueries {
                    COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind IN (\(bind: DiagnosticKind.crash.rawValue), \(bind: DiagnosticKind.memoryException.rawValue)))), 0)::int AS crashes,
                    COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.hang.rawValue))), 0)::int AS hangs,
                    count(DISTINCT signature)::int AS groups,
+                   bool_or(COALESCE(is_testflight_app, false) = false) AS has_production,
+                   bool_or(COALESCE(is_testflight_app, false)) AS has_testflight,
                    min(received_on) AS first_seen,
                    max(received_on) AS last_seen
             FROM crash_reports

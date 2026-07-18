@@ -137,6 +137,7 @@ extension DashboardHelpers {
                     .map { StatsQueries.DayCount(day: $0.day, count: $0.count) },
                 days: 30
             ).map(\.count)
+            let trend = Trend.direction(of: series)
             return GroupRow(
                 signature: summary.signature,
                 shortSignature: String(summary.signature.prefix(12)),
@@ -147,12 +148,36 @@ extension DashboardHelpers {
                 lastSeen: dayString(summary.lastSeen),
                 title: sample.map(self.summary(for:)) ?? summary.signature,
                 state: summary.state,
-                trendSpark: SVGChart.sparkline(series),
-                trend: Trend.direction(of: series).rawValue,
+                trendSpark: SVGChart.sparkline(
+                    series, id: "g-\(summary.signature.prefix(12))", tone: trend.rawValue
+                ),
+                trend: trend.rawValue,
                 users: userCountDisplay(usersBySignature[summary.signature] ?? 0),
                 assignee: summary.assignee ?? ""
             )
         }
+    }
+
+    /// Thousands-separated display count ("3,421") — Leaf prints raw ints, so
+    /// anything user-facing that can grow past four digits formats here.
+    func groupedCount(_ value: Int) -> String {
+        SVGChart.grouped(value)
+    }
+
+    /// Compact count for tight spots like a donut's center ("5.9k", "12k").
+    func compactCount(_ value: Int) -> String {
+        if value >= 10_000 { return "\(value / 1000)k" }
+        if value >= 1000 { return String(format: "%.1fk", Double(value) / 1000) }
+        return "\(value)"
+    }
+
+    /// Crash-free rate display class: the same thresholds as the release
+    /// traffic light — green ≥ 99.5%, amber ≥ 98%, red below.
+    func rateClass(_ rate: Double?) -> String {
+        guard let rate else { return "" }
+        if rate >= 0.995 { return "good" }
+        if rate >= 0.98 { return "warn" }
+        return "danger"
     }
 
     /// "62%" device share for a version, or empty when there's no token

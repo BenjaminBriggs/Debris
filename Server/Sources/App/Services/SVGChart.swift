@@ -11,6 +11,9 @@ enum SVGChart {
         /// Overrides the rendered count text (e.g. a k-suppression floor's
         /// "<5") while `count` still drives the geometry.
         var displayCount: String? = nil
+        /// Per-bar tint class ("kind-crash", "s5", …) — the design colors
+        /// categorical bars by what they are, not uniformly.
+        var barClass: String? = nil
     }
 
     /// Vertical bar chart (metrics histograms, reports-by-version). Labels are
@@ -37,9 +40,10 @@ enum SVGChart {
             let barHeight = max(plotHeight * Double(bar.count) / Double(maxCount), bar.count > 0 ? 2 : 0)
             let y = plotBottom - barHeight
             let radius = min(4, barWidth / 2, barHeight)
+            let barMark = bar.barClass.map { "mark \($0)" } ?? mark
             if bar.count > 0 {
                 marks += """
-                <path class="\(mark)" d="M\(f(x)),\(f(plotBottom)) V\(f(y + radius)) \
+                <path class="\(barMark)" d="M\(f(x)),\(f(plotBottom)) V\(f(y + radius)) \
                 Q\(f(x)),\(f(y)) \(f(x + radius)),\(f(y)) H\(f(x + barWidth - radius)) \
                 Q\(f(x + barWidth)),\(f(y)) \(f(x + barWidth)),\(f(y + radius)) V\(f(plotBottom)) Z">\
                 <title>\(escape(bar.label)): \(bar.count)</title></path>
@@ -83,11 +87,12 @@ enum SVGChart {
         let maxCount = max(bars.map(\.count).max() ?? 1, 1)
         var rows = ""
         for bar in bars {
+            let meterClass = bar.barClass.map { "bar-meter \($0)" } ?? "bar-meter"
             rows += """
             <div class="bar-row">\
             <div class="bar-head"><span class="bar-name">\(escape(bar.label))</span>\
             <span class="bar-count mono">\(escape(bar.displayCount ?? grouped(bar.count)))</span></div>\
-            <progress class="bar-meter" value="\(bar.count)" max="\(maxCount)"></progress>\
+            <progress class="\(meterClass)" value="\(bar.count)" max="\(maxCount)"></progress>\
             </div>
             """
         }
@@ -145,11 +150,20 @@ enum SVGChart {
     /// labels; the adjacent text label (climbing/steady/falling) carries the
     /// meaning, per the "never encode only in geometry" rule. Empty when the
     /// series has no signal (the template shows an em dash instead).
-    static func sparkline(_ series: [Int], width: Double = 96, height: Double = 24) -> String {
+    ///
+    /// `tone` tints the line by direction (climbing/steady/falling — the design
+    /// colors trends by what they mean); `id` disambiguates the arrowhead
+    /// marker when several sparklines share a page, and the arrow is only drawn
+    /// when one is supplied.
+    static func sparkline(
+        _ series: [Int], width: Double = 96, height: Double = 24,
+        id: String = "", tone: String = ""
+    ) -> String {
         guard series.count > 1, series.contains(where: { $0 > 0 }) else { return "" }
         let maxValue = max(series.max() ?? 1, 1)
         let pad = 2.0
-        let plotW = width - pad * 2
+        // Leave headroom for the arrowhead on the right when one is drawn.
+        let plotW = width - pad * 2 - (id.isEmpty ? 0 : 8)
         let plotH = height - pad * 2
         let stepX = plotW / Double(series.count - 1)
 
@@ -159,10 +173,22 @@ enum SVGChart {
             let y = pad + plotH * (1 - Double(series[index]) / Double(maxValue))
             line += index == 0 ? "M\(f(x)),\(f(y)) " : "L\(f(x)),\(f(y)) "
         }
+        let sparkClass = tone.isEmpty ? "spark" : "spark \(tone)"
+        var defs = ""
+        var markerRef = ""
+        if id.isEmpty == false {
+            let markerID = "spk-\(escapeAttr(id))"
+            defs = """
+            <defs><marker id="\(markerID)" viewBox="0 0 12 12" markerWidth="11" markerHeight="11" \
+            refX="8.5" refY="6" orient="auto" markerUnits="userSpaceOnUse">\
+            <path d="M1,1 L11,6 L1,11 L4,6 Z" class="spark-head \(tone)"/></marker></defs>
+            """
+            markerRef = #" marker-end="url(#\#(markerID))""#
+        }
         return """
         <svg viewBox="0 0 \(f(width)) \(f(height))" width="\(f(width))" height="\(f(height))" \
         role="img" aria-label="Daily trend, peak \(maxValue)" class="chart sparkline">\
-        <path class="spark" d="\(line)"/></svg>
+        \(defs)<path class="\(sparkClass)" d="\(line)"\(markerRef)/></svg>
         """
     }
 
@@ -241,8 +267,9 @@ enum SVGChart {
         String(format: "%.1f", value)
     }
 
-    /// Thousands-separated integer, e.g. 3421 → "3,421".
-    private static func grouped(_ value: Int) -> String {
+    /// Thousands-separated integer, e.g. 3421 → "3,421". Internal because the
+    /// dashboard controllers format display counts with the same rule.
+    static func grouped(_ value: Int) -> String {
         let sign = value < 0 ? "-" : ""
         let digits = Array(String(abs(value)))
         var out = ""

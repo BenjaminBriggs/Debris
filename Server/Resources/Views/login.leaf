@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sign in — Debris</title>
-    <link rel="stylesheet" href="/styles.css?v=redesign2">
+    <link rel="stylesheet" href="/styles.css?v=design-1">
 </head>
 <body class="login-page">
     <div class="login-box">

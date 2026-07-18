@@ -34,6 +34,13 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         /// Uploaded symbol-map binaries for this (version, build); 0 renders
         /// as a "no maps" warning — the WHICH-build answer to em-dash frames.
         let symbolBinaries: Int
+        /// Channel badges from the SDK flag on each report.
+        let hasProduction: Bool
+        let hasTestFlight: Bool
+        /// True on the app's latest release — the teal "latest" pill.
+        let isLatest: Bool
+        /// TestFlight-only version — the purple "beta" pill.
+        let isBeta: Bool
         // Crash-free rate lives on the metrics page (termination aggregates).
     }
 
@@ -79,6 +86,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
                 .filter { $0.appID == id }
                 .map { ("\($0.appVersion)\u{0}\($0.buildNumber)", $0.binaries) }
         )
+        let latestVersion = try await StatsQueries.latestVersions(on: req.db)[id] ?? ""
         let pageSummaries = summaries.prefix(DashboardController.pageSize)
         let rows = pageSummaries.map { summary in
             VersionRow(
@@ -94,7 +102,11 @@ struct VersionsController: RouteCollection, DashboardHelpers {
                 crashesLink: "/dashboard/crashes?version=\(urlEncoded(summary.appVersion))&app=\(id.uuidString)",
                 adoption: adoptionShare(adoption, version: summary.appVersion),
                 released: releaseDates[summary.appVersion].map(dayString) ?? "",
-                symbolBinaries: symbolsByBuild["\(summary.appVersion)\u{0}\(summary.buildNumber)"] ?? 0
+                symbolBinaries: symbolsByBuild["\(summary.appVersion)\u{0}\(summary.buildNumber)"] ?? 0,
+                hasProduction: summary.hasProduction,
+                hasTestFlight: summary.hasTestFlight,
+                isLatest: summary.appVersion == latestVersion,
+                isBeta: summary.hasTestFlight && summary.hasProduction == false
             )
         }
         let context = VersionListContext(
@@ -102,7 +114,13 @@ struct VersionsController: RouteCollection, DashboardHelpers {
             appID: id.uuidString,
             versions: rows,
             versionChart: SVGChart.rows(pageSummaries.prefix(12).map {
-                .init(label: "\($0.appVersion) (\($0.buildNumber))", count: $0.crashes + $0.hangs)
+                // Beta-only versions take the purple series tint, matching
+                // their pill; the rest keep the accent bar.
+                .init(
+                    label: "\($0.appVersion) (\($0.buildNumber))",
+                    count: $0.crashes + $0.hangs,
+                    barClass: $0.hasTestFlight && $0.hasProduction == false ? "s5" : nil
+                )
             }),
             page: page,
             hasNext: summaries.count > DashboardController.pageSize,

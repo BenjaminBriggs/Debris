@@ -74,20 +74,30 @@ identity claims admin.
 
 The landing page and the app switcher.
 
-Shows: a **fleet strip** — crash-free users leading (distinct production
-install tokens with no crash/OOM ÷ active tokens, `min(crashed, active)`-
-clamped per app), total reports (30 days), open groups, regressed count —
-then a **card grid**, one card per app (paginated at 50):
+Shows: a **fleet strip** of four stat tiles — fleet crash-free sessions
+(production session sums weighted across every app, tinted by the traffic
+thresholds), diagnostics (30 days), open groups, regressed count — then
+**app-health cards**, one full-width card per app (paginated at 50), each a
+four-column grid:
 
-- app name and a **latest-release traffic light**: green = ≥ 99.5%
-  production crash-free sessions on the latest release with no regressed
-  groups in it; amber = 98–99.5%, or the release has no production rate
-  yet; red = < 98% or any regressed group; grey = no data at all. A short
-  caption states the reason ("99.72% · no regressions", "regressed (2)").
-- crash-free users, open group count, latest release version.
+- **identity** — name, a `version latest` pill (teal; grey before the app
+  has signal), a red `regressed n` badge when the latest release brought a
+  group back, bundle id, and "N diagnostics · shipped 3d ago" (release
+  marker; falls back to the registration date).
+- **crash-free sessions** — the app-wide production rate at display size,
+  tinted green ≥ 99.5% / amber ≥ 98% / red below, with the TestFlight rate
+  and production session count as separate labeled figures — beta never
+  blends into the headline.
+- **reports · 30d** — a sparkline with an arrowhead, tinted by direction
+  (climbing orange / falling green), captioned "climbing · 2,190".
+- **tiles** — production crashes (red ink while regressed), OOMs, open
+  groups.
 
-The whole card links to the app's overview. Beta never blends into any
-figure on this page.
+An app with neither sessions nor reports collapses the last three columns
+into a "no session metrics yet" explainer. The whole card links to the
+app's overview. Below the cards: a fleet **diagnostics-per-day** chart with
+a Climbing/Steady/Falling headline and a "5,921 reports · up ~6% on the
+previous 30 days" comparison against the prior 30-day window.
 
 ## Overview (single app) — `/dashboard?app=<id>`
 
@@ -99,9 +109,11 @@ regressed badge, device-share adoption, "shipped Nd ago" from the release
 marker, link to version health); four **stat tiles** (crashes, OOM
 terminations, open groups, production sessions — production counts with a
 `+n TestFlight` caption, never blended); **diagnostics-per-day** chart with
-trend; **by-kind / OS-major / app-version donuts** plus an uncapped
-full-OS-version breakdown; and **top crash groups** for this app (trend
-sparkline, k-floored users column, links carrying the app scope).
+the same trend headline as the fleet page; **by-kind bars** (each bar
+tinted like its kind badge), **OS-major / app-version donuts** with the
+total in the hole, plus an uncapped full-OS-version breakdown; and **top
+crash groups** for this app (direction-tinted trend sparkline, k-floored
+users column, a "View all groups →" link, links carrying the app scope).
 
 ## Crashes (groups list) — `/dashboard/groups?app=<id>`
 
@@ -116,7 +128,8 @@ searchable), an "All crashes →" link, and a **CSV export** honoring the
 current filters. Rows: title (sample summary), kind and state badges,
 **assignee**, 30-day trend sparkline with direction label, estimated count,
 distinct users (k-floored, em dash for pre-token clients), versions,
-first/last seen. Paginated at 50.
+first/last seen. Resolved and ignored rows render dimmed so open work reads
+first. Paginated at 50.
 
 ## All crashes — `/dashboard/crashes?app=<id>`
 
@@ -162,19 +175,25 @@ table, paginated, app scope carried.
 ## Releases (versions) — `/dashboard/apps/<id>/versions`
 
 The nav's "Releases" destination. Per `(version, build)` rows, newest
-last-seen first, paginated: crashes (OOMs count as crashes), hangs, distinct
-groups, groups that first appeared in that version, adoption (device share
-of distinct production tokens), release date (stamped by the first
-`debris-symbols` upload or set manually — admin form), and **symbols
-coverage** (uploaded binary count, or a "no maps" badge). Crash counts link
-into the app-scoped crashes list; CSV export; link to Metrics.
+last-seen first, paginated: a **channel** column from the SDK flag on each
+report (a version shows only TestFlight while it's beta-only and gains Prod
+once App Store builds report in), crashes (OOMs count as crashes), hangs,
+distinct groups, groups that first appeared in that version, adoption
+(device share of distinct production tokens), release date (stamped by the
+first `debris-symbols` upload or set manually — admin form), and **symbols
+coverage** (uploaded binary count, or a "no maps" badge). The latest
+release carries a teal `latest` pill; a TestFlight-only version carries a
+purple `beta` pill instead, and its bar on the reports-by-version chart
+takes the same purple. Crash counts link into the app-scoped crashes list;
+CSV export; link to Metrics.
 
 ## Metrics — `/dashboard/apps/<id>/metrics`
 
 Daily MetricKit performance families with an optional version filter.
 Shows: production crash-free session rate, OOM count, histograms (hang
 time, resume time, time to first draw, optimized first draw, extended
-launch), and foreground/background termination charts with count rows.
+launch — each captioned with its unit), and foreground/background
+termination charts with count rows.
 
 ## Digest — `/dashboard/digest` (More ▾)
 

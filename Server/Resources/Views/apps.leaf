@@ -68,7 +68,7 @@
         </div>
         #endif
     </div>
-    <div class="app-body">
+    <div class="app-body#if(count(app.symbolMaps) == 0): inset#endif">
         #for(rejection in app.schemaRejections):
         <p class="error">#(rejection.count) submission(s) rejected — unsupported wire schema v#(rejection.schemaVersion), last seen #(rejection.lastSeen). Fielded builds are running an incompatible SDK version and their reports are being discarded.</p>
         #endfor

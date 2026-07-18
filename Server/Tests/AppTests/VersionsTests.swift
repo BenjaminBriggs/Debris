@@ -297,19 +297,23 @@ final class VersionsTests: XCTestCase {
             afterResponse: { res async in
                 XCTAssertEqual(res.status, .ok)
                 let html = self.compact(res.body.string)
-                // Build, adoption/released placeholders (no tokens or markers
+                // Build, channel (no TestFlight flag seeded → Prod),
+                // adoption/released placeholders (no tokens or markers
                 // seeded), symbols coverage ("no maps" — nothing uploaded),
                 // crashes, hangs, groups, new groups, first/last seen.
+                let channel = "<td class=\"chan-cell\"><span class=\"badge chan-prod\">Prod</span></td>"
                 let placeholders = "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
                     + "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
                     + "<td class=\"num\"><span class=\"badge\">no maps</span></td>"
+                // 1.1.0 is the app's latest release: it carries the pill.
                 XCTAssertTrue(html.contains(
-                    ">1.1.0</a></td><td>2</td>" + placeholders
+                    ">1.1.0</a> <span class=\"badge pill-latest\">latest</span></td>"
+                        + "<td>2</td>" + channel + placeholders
                         + "<td>2</td><td>1</td><td>2</td><td>1</td>"
                         + "<td>2026-07-05</td><td>2026-07-05</td>"
                 ))
                 XCTAssertTrue(html.contains(
-                    ">1.0.0</a></td><td>1</td>" + placeholders
+                    ">1.0.0</a></td><td>1</td>" + channel + placeholders
                         + "<td>2</td><td>0</td><td>1</td><td>1</td>"
                         + "<td>2026-07-01</td><td>2026-07-01</td>"
                 ))
@@ -318,6 +322,51 @@ final class VersionsTests: XCTestCase {
                     res.headers.first(name: .contentSecurityPolicy),
                     "default-src 'self'; img-src 'self' data:; style-src 'self'"
                 )
+            }
+        )
+    }
+
+    func testVersionsChannelBadgesAndBetaPill() async throws {
+        // 2.0.0 has only TestFlight reports: the beta pill plus a lone
+        // TestFlight channel badge.
+        let beta = try await makeReport(
+            app: registeredApp, version: "2.0.0", build: "9",
+            signature: "T", receivedOn: day("2026-07-10")
+        )
+        beta.isTestFlightApp = true
+        try await beta.save(on: app.db)
+        // 1.9.0 reports from both channels: Prod and TestFlight badges, no
+        // beta pill.
+        try await makeReport(
+            app: registeredApp, version: "1.9.0", build: "8",
+            signature: "P", receivedOn: day("2026-07-09")
+        )
+        let mixed = try await makeReport(
+            app: registeredApp, version: "1.9.0", build: "8",
+            signature: "P", receivedOn: day("2026-07-09")
+        )
+        mixed.isTestFlightApp = true
+        try await mixed.save(on: app.db)
+
+        let cookie = try await login()
+        try await app.test(
+            .GET, "/dashboard/apps/\(registeredApp.id!.uuidString)/versions",
+            beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: cookie)
+            },
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .ok)
+                let html = self.compact(res.body.string)
+                XCTAssertTrue(html.contains(
+                    ">2.0.0</a> <span class=\"badge pill-beta\">beta</span></td>"
+                        + "<td>9</td>"
+                        + "<td class=\"chan-cell\"><span class=\"badge chan-tf\">TestFlight</span></td>"
+                ))
+                XCTAssertTrue(html.contains(
+                    ">1.9.0</a></td><td>8</td>"
+                        + "<td class=\"chan-cell\"><span class=\"badge chan-prod\">Prod</span>"
+                        + "<span class=\"badge chan-tf\">TestFlight</span></td>"
+                ))
             }
         )
     }

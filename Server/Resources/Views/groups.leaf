@@ -38,7 +38,7 @@
             <tr><td colspan="10"><p class="empty">No crash groups match.</p></td></tr>
             #else:
             #for(group in groups):
-            <tr>
+            <tr#if(group.state == "resolved" || group.state == "ignored"): class="row-dim"#endif>
                 <td class="primary"><a href="/dashboard/groups/#(group.signature)?app=#(selectedAppID)">#(group.title)</a></td>
                 <td><span class="badge kind-#(group.kind)">#(group.kind)</span></td>
                 <td><span class="badge badge-#(group.state)">#(group.state)</span></td>

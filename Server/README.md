@@ -338,6 +338,19 @@ the access list via `DASHBOARD_ALLOWED_EMAILS` before the first migration),
 and optionally `LOG_LEVEL`, `INGEST_DAILY_ROW_LIMIT`, and `RETENTION_MONTHS`
 (months of crash and metric reports to keep, 1 month = 30 days; default 6,
 clamped to 1–24 — scheduled purges always run).
+
+Database connection:
+
+- Put `?sslmode=require` on `DATABASE_URL` for any database not on the
+  same host — the driver's default (`prefer`) silently falls back to
+  plaintext. For a managed Postgres signed by a private CA (RDS, Cloud
+  SQL), point `DATABASE_CA_FILE` at the CA bundle (PEM); that forces
+  verified TLS regardless of `sslmode`.
+- `DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP` (default 4; one event loop per
+  CPU) sizes the pool. Keep replicas × CPUs × this under Postgres'
+  `max_connections`.
+- Every connection runs with `TimeZone=UTC`: day buckets come from
+  `CURRENT_DATE`, so they must not follow the server's default zone.
 The Docker entrypoint applies migrations, then starts the server. For image
 builds outside this checkout, pin `DebrisModels` to a tagged git URL instead of
 the path dependency and drop the parent-directory build context.

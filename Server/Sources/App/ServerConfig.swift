@@ -1,3 +1,5 @@
+import FluentPostgresDriver
+import NIOSSL
 import Vapor
 
 /// Which command this process was launched to run. Vapor boots every
@@ -103,5 +105,54 @@ enum ProductionConfig {
     static func validate(_ environment: [String: String] = ProcessInfo.processInfo.environment) throws {
         let problems = problems(in: environment)
         guard problems.isEmpty else { throw Invalid(problems: problems) }
+    }
+}
+
+/// Postgres connection settings beyond the URL.
+enum DatabaseSettings {
+    /// fluent-postgres defaults to one connection per event loop, which makes
+    /// the pool exactly as wide as the CPU count: on a 2-vCPU host one slow
+    /// dashboard scan or retention batch left ingest waiting out the pool
+    /// timeout. Overridable with `DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP`
+    /// (mind Postgres' `max_connections` across replicas).
+    static let defaultMaxConnectionsPerEventLoop = 4
+
+    static func maxConnectionsPerEventLoop(_ raw: String?) -> Int {
+        guard let raw, let value = Int(raw.trimmingCharacters(in: .whitespaces)), value >= 1 else {
+            return defaultMaxConnectionsPerEventLoop
+        }
+        return value
+    }
+
+    /// The parsed `DATABASE_URL` (TLS from its `sslmode`/`tlsmode`), plus:
+    ///
+    /// - `TimeZone=UTC` on every connection. Day buckets are DATEs derived
+    ///   from `CURRENT_DATE` and `::date` casts, which use the session time
+    ///   zone — correct only if that zone is UTC, whatever the server default.
+    /// - `DATABASE_CA_FILE`: a PEM bundle to trust for the database's
+    ///   certificate (managed Postgres with a private CA). Setting it
+    ///   requires TLS with full verification, overriding `sslmode`.
+    static func postgresConfiguration(url: String, caFile: String?) throws -> SQLPostgresConfiguration {
+        var configuration = try SQLPostgresConfiguration(url: url)
+        configuration.coreConfiguration.options.additionalStartupParameters.append(("TimeZone", "UTC"))
+        if let caFile = caFile?.trimmingCharacters(in: .whitespaces), caFile.isEmpty == false {
+            var tls = TLSConfiguration.makeClientConfiguration()
+            tls.trustRoots = .file(caFile)
+            configuration.coreConfiguration.tls = .require(try NIOSSLContext(configuration: tls))
+        }
+        return configuration
+    }
+}
+
+extension Application {
+    private struct PostgresConfigurationKey: StorageKey {
+        typealias Value = SQLPostgresConfiguration
+    }
+
+    /// The configuration the pool was built from — `migrate-locked` opens its
+    /// lock connection outside the pool with it.
+    var postgresConfiguration: SQLPostgresConfiguration? {
+        get { storage[PostgresConfigurationKey.self] }
+        set { storage[PostgresConfigurationKey.self] = newValue }
     }
 }

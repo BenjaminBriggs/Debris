@@ -36,6 +36,10 @@ enum ReporterStart {
 }
 
 struct ContentView: View {
+    /// Mirrors the persisted toggle; the button label must follow it.
+    @State private var collectionEnabled = DebrisReporter.shared.isCollectionEnabled
+    @State private var optOutNotSaved = false
+
     var body: some View {
         List {
             Section("Reporter") {
@@ -86,12 +90,15 @@ struct ContentView: View {
             }
 
             Section("Privacy") {
-                Button(
-                    DebrisReporter.shared.isCollectionEnabled
-                        ? "Disable collection (opt out)" : "Enable collection"
-                ) {
-                    DebrisReporter.shared.setCollectionEnabled(
-                        DebrisReporter.shared.isCollectionEnabled == false)
+                Button(collectionEnabled ? "Disable collection (opt out)" : "Enable collection") {
+                    optOutNotSaved = DebrisReporter.shared
+                        .setCollectionEnabled(collectionEnabled == false) == false
+                    collectionEnabled = DebrisReporter.shared.isCollectionEnabled
+                }
+                if optOutNotSaved {
+                    Text("The choice couldn't be saved; it applies until the app quits.")
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
                 Button("Purge local Debris data", role: .destructive) {
                     DebrisReporter.shared.purgeLocalData()

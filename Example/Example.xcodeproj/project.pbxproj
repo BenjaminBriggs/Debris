@@ -103,7 +103,7 @@
 			mainGroup = 000000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				B55C796030005DAA00873E33 /* XCLocalSwiftPackageReference "../../Debris" */,
+				B55C796030005DAA00873E33 /* XCLocalSwiftPackageReference ".." */,
 			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = 000000000000000000000020 /* Products */;
@@ -360,9 +360,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		B55C796030005DAA00873E33 /* XCLocalSwiftPackageReference "../../Debris" */ = {
+		B55C796030005DAA00873E33 /* XCLocalSwiftPackageReference ".." */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../../Debris;
+			relativePath = ..;
 		};
 /* End XCLocalSwiftPackageReference section */
 

@@ -67,8 +67,8 @@ flagged with `includesMultipleAppVersions` when approximate). Families, all
 from Apple's daily aggregates:
 
 - Collected by default (`metrics`): `hangTime`, `hitchTime`,
-  `scrollHitchTime`, `applicationResumeTime`, `timeToFirstDraw`,
-  `optimizedTimeToFirstDraw`, `extendedLaunch` histograms/rates, and
+  `applicationResumeTime`, `timeToFirstDraw`, `optimizedTimeToFirstDraw`,
+  `extendedLaunch` histograms/rates, and
   `foregroundTermination`/`backgroundTermination` counts — the crash-free
   denominator, from Apple's own tallies rather than any launch ping.
 - Opt-in (`resource_metrics`): `cpuTimeSeconds`, `cpuInstructionsCount`,

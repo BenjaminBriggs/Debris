@@ -88,14 +88,6 @@ enum MetricsMapper {
                         totalAnimationTimeSeconds: seconds(metric.totalAnimationTime)
                     )
                 }
-            case .scrollHitchTime(let metric):
-                if collects.contains(.performance) {
-                    payload.scrollHitchTime = ScrollHitchPayload(
-                        hitchRatio: metric.ratio.value,
-                        totalHitchTimeSeconds: seconds(metric.totalHitchTime),
-                        totalScrollTimeSeconds: seconds(metric.totalScrollTime)
-                    )
-                }
             case .applicationResumeTime(let metric):
                 if collects.contains(.performance) {
                     payload.applicationResumeTime = histogram(metric.histogram)

@@ -63,9 +63,8 @@ extension AppleFixture {
         #expect(metrics.hitchTime?.hitchRatio == 3.5)
         #expect(metrics.hitchTime?.totalHitchTimeSeconds == 0.7)  // 700 ms
         #expect(metrics.hitchTime?.totalAnimationTimeSeconds == 200)
-        #expect(metrics.scrollHitchTime?.hitchRatio == 1.25)
-        #expect(metrics.scrollHitchTime?.totalHitchTimeSeconds == 0.25)
-        #expect(metrics.scrollHitchTime?.totalScrollTimeSeconds == 200)
+        // MetricKit 27 has no scroll-hitch family; the wire field stays nil.
+        #expect(metrics.scrollHitchTime == nil)
         #expect(metrics.applicationResumeTime?.buckets == [
             HistogramPayload.Bucket(lower: 0, upper: 0.5, count: 9)
         ])

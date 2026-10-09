@@ -44,6 +44,16 @@ enum MetricsQueries {
         return Double(sessions - crashes) / Double(sessions)
     }
 
+    /// The rate as displayed, "99.95%": truncated, never rounded, so
+    /// "100.00%" means there were no crashes at all (rounding showed one
+    /// crash in 30,000 sessions as 100.00%). Integer math, so thresholds like
+    /// 99.50% land exactly. Nil without a denominator.
+    static func crashFreePercent(sessions: Int, crashes: Int) -> String? {
+        guard sessions > 0 else { return nil }
+        let basisPoints = max(sessions - crashes, 0) * 10_000 / sessions
+        return String(format: "%d.%02d%%", basisPoints / 100, basisPoints % 100)
+    }
+
     /// The jsonb paths behind `ForegroundTerminationCounts.crashes` and
     /// `.sessions`, so SQL-side sums (`channelSums`) agree with the Swift
     /// definition field for field.

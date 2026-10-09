@@ -199,10 +199,12 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             let prodRateValue = prod.flatMap {
                 MetricsQueries.crashFreeRate(sessions: $0.sessions, crashes: $0.crashes)
             }
-            let prodRate = prodRateValue.map { String(format: "%.2f%%", $0 * 100) } ?? ""
-            let betaRateValue = id.flatMap { betaSessions[$0] }.flatMap {
-                MetricsQueries.crashFreeRate(sessions: $0.sessions, crashes: $0.crashes)
-            }
+            let prodRate = prod.flatMap {
+                MetricsQueries.crashFreePercent(sessions: $0.sessions, crashes: $0.crashes)
+            } ?? ""
+            let betaRate = id.flatMap { betaSessions[$0] }.flatMap {
+                MetricsQueries.crashFreePercent(sessions: $0.sessions, crashes: $0.crashes)
+            } ?? ""
             let sessionCount = prod?.sessions ?? 0
 
             let series = paddedDays(
@@ -236,7 +238,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
                 degraded: prodRate.isEmpty && reports30 == 0,
                 prodRate: prodRate,
                 rateClass: rateClass(prodRateValue),
-                betaRate: betaRateValue.map { String(format: "%.2f%%", $0 * 100) } ?? "",
+                betaRate: betaRate,
                 sessions: sessionCount > 0 ? "\(groupedCount(sessionCount)) sessions" : "",
                 spark: SVGChart.sparkline(
                     series, width: 156, height: 40,
@@ -271,7 +273,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             hasNext: apps.count > DashboardController.pageSize,
             hasPrevious: page > 1,
             appCount: navApps.count,
-            fleetRate: fleetRateValue.map { String(format: "%.2f%%", $0 * 100) } ?? "",
+            fleetRate: MetricsQueries.crashFreePercent(
+                sessions: fleetSessions, crashes: fleetCrashes) ?? "",
             fleetRateClass: rateClass(fleetRateValue),
             totalReports: groupedCount(recentSeries.reduce(0, +)),
             totalOpenGroups: openGroups.values.reduce(0, +),
@@ -328,8 +331,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10, appID: appID)
 
         func rate(sessions: Int, crashes: Int) -> String {
-            MetricsQueries.crashFreeRate(sessions: sessions, crashes: crashes)
-                .map { String(format: "%.2f%%", $0 * 100) } ?? ""
+            MetricsQueries.crashFreePercent(sessions: sessions, crashes: crashes) ?? ""
         }
         // Session-metric sums (termination counts), distinct from the
         // crash-report counts below.
@@ -347,10 +349,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         // Crash-free users from distinct install tokens; em dash without an
         // active-device denominator (pre-token or metrics-less clients).
         let userCounts = try await StatsQueries.userCounts(on: req.db)[appID]
-        let usersRate = userCounts.flatMap { counts -> String? in
-            guard counts.active > 0 else { return nil }
-            let fraction = 1 - Double(counts.crashed) / Double(counts.active)
-            return String(format: "%.2f%%", fraction * 100)
+        let usersRate = userCounts.flatMap {
+            MetricsQueries.crashFreePercent(sessions: $0.active, crashes: $0.crashed)
         } ?? ""
 
         let latestVersion = latestVersions[appID] ?? ""

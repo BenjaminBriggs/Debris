@@ -1297,8 +1297,9 @@ final class DashboardTests: XCTestCase {
                 XCTAssertFalse(html.contains("<script"))
                 XCTAssertTrue(html.contains("Hang time"))
                 XCTAssertTrue(html.contains("0.25–0.5 s"))
-                // Fixture: fg normal 96, OOM 2, abnormal 4 → 98 / 102 sessions.
-                XCTAssertTrue(html.contains("96.08%"))
+                // Fixture: fg normal 96, OOM 2, abnormal 4 → 98 / 102 sessions
+                // = 96.078…%, truncated for display.
+                XCTAssertTrue(html.contains("96.07%"))
                 XCTAssertTrue(html.contains("Crash-free sessions"))
                 // OOM callout: fg 2 + bg 3.
                 XCTAssertTrue(html.contains("OOM terminations"))
@@ -1451,7 +1452,7 @@ final class DashboardTests: XCTestCase {
             // Latest release pill, and the production rate in red ink.
             XCTAssertTrue(alphaCard.contains("1.2.0 latest"))
             XCTAssertTrue(alphaCard.contains("cf danger"))
-            XCTAssertTrue(alphaCard.contains("96.08%"))
+            XCTAssertTrue(alphaCard.contains("96.07%"))  // 98/102, truncated
             // TestFlight shows as its own labeled figure — never blended
             // into the headline production rate.
             XCTAssertTrue(alphaCard.contains("TestFlight <b>50.00%</b>"))
@@ -1597,12 +1598,13 @@ final class DashboardTests: XCTestCase {
         }
 
         let sessionCookie = try await login()
-        // Crash-free users: 1 - 1/3, production tokens only.
+        // Crash-free users: 1 - 1/3 = 66.66…%, truncated; production
+        // tokens only.
         try await app.test(.GET, "/dashboard?app=\(registered.id!.uuidString)", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
-            XCTAssertTrue(res.body.string.contains("66.67%"))
+            XCTAssertTrue(res.body.string.contains("66.66%"))
         })
         // The groups list counts one distinct device, not two crashes.
         try await app.test(.GET, "/dashboard/groups", beforeRequest: { req in
@@ -1639,7 +1641,7 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(html.contains("Single-app overview"))
             XCTAssertTrue(html.contains("Alpha"))
             // Hero crash-free (production) at display size.
-            XCTAssertTrue(html.contains("96.08%"))
+            XCTAssertTrue(html.contains("96.07%"))  // 98/102, truncated
             // Distribution donuts are emitted (CSP-safe inline SVG, not
             // conic-gradient) and their titles render.
             XCTAssertTrue(html.contains("donut-wrap"))

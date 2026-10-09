@@ -24,7 +24,7 @@
     #if(state == "regressed"):
     <div class="callout">This group was resolved#if(resolvedInVersion != ""): in <b>#(resolvedInVersion)</b>#endif, then reappeared — automatically flipped to regressed.</div>
     #endif
-    #if(assignee != "" || issueURL != "" || notes != ""):
+    #if(assignee != "" || issueURL != ""):
     <div class="kv-rows">
         #if(assignee != ""):
         <div class="kv-row"><span class="k">Assignee</span><span class="v">#(assignee)</span></div>
@@ -32,49 +32,46 @@
         #if(issueURL != ""):
         <div class="kv-row"><span class="k">Issue</span><span class="v"><a href="#(issueURL)" rel="noopener noreferrer">#(issueURL)</a></span></div>
         #endif
-        #if(notes != ""):
-        <div class="kv-row"><span class="k">Notes</span><span class="v">#(notes)</span></div>
-        #endif
     </div>
     #endif
-    <div class="triage-actions">
-        <form method="post" action="/dashboard/groups/#(signature)/state">
-            <input type="hidden" name="csrfToken" value="#(csrfToken)">
-            <input type="hidden" name="app" value="#(selectedAppID)">
-            <input type="hidden" name="action" value="resolve">
-            <label>Fixed in version
-                <input type="text" name="version" value="#(latestVersion)">
-            </label>
-            <label>Assignee
-                <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix">
-            </label>
-            <label>Issue URL
-                <input type="url" name="issueURL" value="#(issueURL)" placeholder="https://…">
-            </label>
-            <label>Notes
-                <textarea name="notes" rows="2">#(notes)</textarea>
-            </label>
-            <button type="submit" class="btn-primary">Resolve</button>
-        </form>
-        <form method="post" action="/dashboard/groups/#(signature)/state">
-            <input type="hidden" name="csrfToken" value="#(csrfToken)">
-            <input type="hidden" name="app" value="#(selectedAppID)">
-            <input type="hidden" name="action" value="ignore">
-            <button type="submit" class="btn-secondary">Ignore</button>
-        </form>
-        #if(state != "open"):
-        <form method="post" action="/dashboard/groups/#(signature)/state">
-            <input type="hidden" name="csrfToken" value="#(csrfToken)">
-            <input type="hidden" name="app" value="#(selectedAppID)">
-            <input type="hidden" name="action" value="reopen">
-            <button type="submit" class="btn-ghost">Reopen</button>
-        </form>
-        #endif
+    <form method="post" action="/dashboard/groups/#(signature)/state" id="triage-resolve" class="triage-form">
+        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+        <input type="hidden" name="app" value="#(selectedAppID)">
+        <input type="hidden" name="action" value="resolve">
+        <label>Fixed in version
+            <input type="text" name="version" value="#(latestVersion)">
+        </label>
+        <label>Assignee
+            <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix">
+        </label>
+        <label>Issue URL
+            <input type="url" name="issueURL" value="#(issueURL)" placeholder="https://…">
+        </label>
+        <label class="span-all">Notes
+            <textarea name="notes" rows="2">#(notes)</textarea>
+        </label>
+    </form>
+    <form method="post" action="/dashboard/groups/#(signature)/state" id="triage-ignore">
+        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+        <input type="hidden" name="app" value="#(selectedAppID)">
+        <input type="hidden" name="action" value="ignore">
+    </form>
+    #if(state != "open"):
+    <form method="post" action="/dashboard/groups/#(signature)/state" id="triage-reopen">
+        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+        <input type="hidden" name="app" value="#(selectedAppID)">
+        <input type="hidden" name="action" value="reopen">
+    </form>
+    #endif
+    <div class="triage-buttons">
+        <button type="submit" form="triage-resolve" class="btn-primary">Resolve</button>
+        <button type="submit" form="triage-ignore" class="btn-secondary">Ignore</button>
+        #if(state != "open"):<button type="submit" form="triage-reopen" class="btn-ghost">Reopen</button>#endif
     </div>
 </div>
 #endif
 
-<div class="grid-2">
+<div class="grid-3">
     <div class="card">
         <h2>By app version</h2>
         #unsafeHTML(versionChart)
@@ -94,10 +91,10 @@
     <div class="card-head"><h2>Sample call stack</h2><span class="card-note">most recent occurrence#if(sampleID != ""): · <a href="/dashboard/crashes/#(sampleID)">full detail</a>#endif</span></div>
     #for(thread in sampleThreads):
     <details class="thread #if(thread.attributed):attributed#endif" #if(thread.attributed):open#endif>
-        <summary>#(thread.title)#if(thread.attributed): <span class="badge pill-latest">attributed</span>#endif</summary>
+        <summary>#(thread.title)</summary>
         <ol class="stack">
             #for(frame in thread.frames):
-            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#else:<span class="none">—</span>#endif</li>
+            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#endif</li>
             #endfor
         </ol>
     </details>
@@ -123,6 +120,7 @@
             #endfor
         </tbody>
     </table>
+    #if(newerQuery != "" || olderQuery != ""):
     <nav class="pagination in-card">
         #if(newerQuery != ""):
         <a href="/dashboard/groups/#(signature)#(newerQuery)">← Newer</a>
@@ -131,6 +129,7 @@
         <a href="/dashboard/groups/#(signature)#(olderQuery)">Older →</a>
         #endif
     </nav>
+    #endif
 </div>
 #endexport
 #endextend

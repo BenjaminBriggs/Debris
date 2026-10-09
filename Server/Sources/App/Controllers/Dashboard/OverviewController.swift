@@ -299,8 +299,10 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let word = Trend.direction(of: padded60, window: 30).rawValue
         var caption = "\(groupedCount(recent)) reports"
         if prior > 0 {
-            let delta = Int(((Double(recent) / Double(prior)) - 1) * 100)
-            if delta > 0 { caption += " · up ~\(delta)% on the previous 30 days" }
+            let ratio = Double(recent) / Double(prior)
+            let delta = Int((ratio - 1) * 100)
+            if ratio >= 3 { caption += " · ~\(Int(ratio.rounded()))× the previous 30 days" }
+            else if delta > 0 { caption += " · up ~\(delta)% on the previous 30 days" }
             else if delta < 0 { caption += " · down ~\(-delta)% on the previous 30 days" }
             else { caption += " · level with the previous 30 days" }
         } else {

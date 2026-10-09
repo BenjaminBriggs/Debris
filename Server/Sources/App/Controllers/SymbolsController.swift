@@ -157,7 +157,7 @@ struct SymbolsController: RouteCollection {
         }
 
         let validatedMaps = maps
-        let createdOn = Calendar(identifier: .gregorian).startOfDay(for: Date())
+        let createdOn = UTCDay.today()
 
         // One transactional multi-row upsert (ingest idiom). Re-uploading a
         // binary UUID replaces its row; `RETURNING (xmax = 0) AS inserted`

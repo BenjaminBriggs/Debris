@@ -48,9 +48,9 @@ enum DemoData {
         }
 
         var rng = SystemRandomNumberGenerator()
-        let today = Calendar(identifier: .gregorian).startOfDay(for: Date())
+        let today = UTCDay.today()
         func day(_ agoDays: Int) -> Date {
-            Calendar(identifier: .gregorian).date(byAdding: .day, value: -agoDays, to: today) ?? today
+            UTCDay.adding(days: -agoDays, to: today)
         }
 
         for spec in appSpecs {

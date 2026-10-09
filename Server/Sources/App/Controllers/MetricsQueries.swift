@@ -222,8 +222,7 @@ enum MetricsQueries {
     static func mergedHistograms(
         on db: Database, appID: UUID, days: Int = 30, version: String? = nil
     ) async throws -> MergedHistograms {
-        let calendar = Calendar(identifier: .gregorian)
-        let cutoff = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: Date()))!
+        let cutoff = UTCDay.adding(days: -days, to: UTCDay.today())
         var query = MetricsReportModel.query(on: db)
             .filter(\.$app.$id == appID)
             .filter(\.$receivedOn > cutoff)

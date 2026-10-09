@@ -20,6 +20,14 @@ enum TestFixtures {
 
     static let emptyTree = CallStackTree(callStackPerThread: true, threads: [], binaryInfo: [:])
 
+    /// UTC midnight `daysAgo` days back. Plain epoch arithmetic (UTC has no
+    /// DST), deliberately independent of the server's `UTCDay` helper so the
+    /// suite can catch that helper drifting — and correct under any `TZ`.
+    static func utcDay(daysAgo: Int = 0, now: Date = Date()) -> Date {
+        let today = (now.timeIntervalSince1970 / 86_400).rounded(.down) * 86_400
+        return Date(timeIntervalSince1970: today - Double(daysAgo) * 86_400)
+    }
+
     // MARK: - Metrics (roadmap #2)
 
     /// A maximal metrics payload: every collected family present, so ingest

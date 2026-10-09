@@ -28,7 +28,7 @@ enum RetentionState {
         guard let sql = database as? SQLDatabase else { return }
         let failure: any SQLExpression = snapshot.failure.map { SQLBind($0) } ?? SQLLiteral.null
         // Day-coarse on write, like every other stored timestamp.
-        let day = Calendar(identifier: .gregorian).startOfDay(for: snapshot.lastRunOn)
+        let day = UTCDay.start(of: snapshot.lastRunOn)
         try await sql.raw(
             """
             INSERT INTO retention_state

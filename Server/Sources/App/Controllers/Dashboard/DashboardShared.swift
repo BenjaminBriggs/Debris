@@ -268,14 +268,13 @@ extension DashboardHelpers {
 
     /// Zero-pads day buckets so the 30-day chart shows gaps as gaps.
     func paddedDays(_ counts: [StatsQueries.DayCount], days: Int) -> [SVGChart.Bar] {
-        let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: Date())
+        let today = UTCDay.today()
         let countsByDay = Dictionary(
-            counts.map { (calendar.startOfDay(for: $0.day), $0.count) },
+            counts.map { (UTCDay.start(of: $0.day), $0.count) },
             uniquingKeysWith: +
         )
-        return (0..<days).reversed().compactMap { offset in
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
+        return (0..<days).reversed().map { offset in
+            let day = UTCDay.adding(days: -offset, to: today)
             return SVGChart.Bar(
                 label: day.formatted(Date.ISO8601FormatStyle(dateSeparator: .dash).month().day()),
                 count: countsByDay[day] ?? 0

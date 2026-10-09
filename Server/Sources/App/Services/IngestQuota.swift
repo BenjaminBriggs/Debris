@@ -50,13 +50,10 @@ enum IngestQuota {
         }
     }
 
-    /// Seconds until the local next-day boundary — when CURRENT_DATE rolls
+    /// Seconds until the next UTC day boundary — when CURRENT_DATE rolls
     /// over and the budget resets. Coarse is fine; the SDK backs off anyway.
     static func secondsUntilNextDay(now: Date = Date()) -> Int {
-        let calendar = Calendar(identifier: .gregorian)
-        let start = calendar.startOfDay(for: now)
-        let next = calendar.date(byAdding: .day, value: 1, to: start)
-            ?? now.addingTimeInterval(86_400)
+        let next = UTCDay.adding(days: 1, to: UTCDay.today(now: now))
         return max(Int(next.timeIntervalSince(now).rounded(.up)), 1)
     }
 }

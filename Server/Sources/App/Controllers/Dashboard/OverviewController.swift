@@ -216,8 +216,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             // "shipped Nd ago" needs a release marker for the latest version;
             // otherwise the card falls back to the registration date.
             let shipped = id.flatMap { releaseDates[versionKey($0, latest)] }.map { date -> String in
-                let days = Calendar(identifier: .gregorian)
-                    .dateComponents([.day], from: date, to: today).day ?? 0
+                let days = UTCDay.days(from: date, to: today)
                 return days <= 0 ? "shipped today" : "shipped \(days)d ago"
             }
             let totalReports = id.flatMap { reportsByApp[$0] } ?? 0
@@ -361,8 +360,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let adoption = try await StatsQueries.versionAdoption(on: req.db, appID: appID)
         let latestShipped = try await ReleaseMarkers.dates(appID: appID, on: req.db)[latestVersion]
             .map { releasedOn -> String in
-                let days = Calendar(identifier: .gregorian)
-                    .dateComponents([.day], from: releasedOn, to: Date()).day ?? 0
+                let days = UTCDay.days(from: releasedOn, to: Date())
                 return days <= 0 ? "shipped today" : "shipped \(days)d ago"
             } ?? ""
 

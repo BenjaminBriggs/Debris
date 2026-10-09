@@ -137,7 +137,7 @@ final class CrashReportModel: Model, @unchecked Sendable {
         self.signature = CrashSignature.compute(for: diagnostic)
         self.windowStart = report.windowStart
         self.windowEnd = report.windowEnd
-        self.receivedOn = Calendar(identifier: .gregorian).startOfDay(for: Date())
+        self.receivedOn = UTCDay.today()
         self.callStackTree = diagnostic.callStackTree
         self.diagnosticRaw = diagnostic
         self.breadcrumbs = diagnostic.breadcrumbs

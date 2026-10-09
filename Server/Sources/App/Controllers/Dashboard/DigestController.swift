@@ -40,7 +40,11 @@ struct DigestController: RouteCollection, DashboardHelpers {
 
     struct DigestContext: Codable {
         let apps: [AppDigest]
+        /// First day of the prior window (today − 13).
         let windowStart: String
+        /// Last day of the prior window (today − 7).
+        let priorEnd: String
+        /// First day of this week (today − 6).
         let windowMiddle: String
         let today: String
         let activeTab: String
@@ -53,10 +57,14 @@ struct DigestController: RouteCollection, DashboardHelpers {
     @Sendable
     func digest(_ req: Request) async throws -> View {
         let models = try await AppModel.query(on: req.db).sort(\.$name).all()
-        let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: Date())
-        let weekStart = calendar.date(byAdding: .day, value: -7, to: today)!
-        let priorStart = calendar.date(byAdding: .day, value: -14, to: today)!
+        // Two 7-day windows ending today: this week is today−6…today, the
+        // prior week today−13…today−7 — exactly the days `received_on >
+        // CURRENT_DATE − 7` and `− 14` cover, so report counts, new groups,
+        // climbers and the channel-sum rates all compare the same weeks.
+        let today = UTCDay.today()
+        let weekStart = UTCDay.adding(days: -6, to: today)
+        let priorStart = UTCDay.adding(days: -13, to: today)
+        let priorEnd = UTCDay.adding(days: -7, to: today)
 
         // Additive channel sums: prior week = trailing 14 − trailing 7.
         let sums7 = Self.productionSums(try await MetricsQueries.channelSums(on: req.db, days: 7))
@@ -96,6 +104,7 @@ struct DigestController: RouteCollection, DashboardHelpers {
         let context = DigestContext(
             apps: digests,
             windowStart: priorStart.formatted(day),
+            priorEnd: priorEnd.formatted(day),
             windowMiddle: weekStart.formatted(day),
             today: today.formatted(day),
             activeTab: "digest",

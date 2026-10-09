@@ -35,6 +35,9 @@ final class DiagnosticReportConsumer: Sendable {
                 guard optOut.isOptedOut == false else { continue }
                 guard var report = DiagnosticMapper.report(
                     from: diagnosticReport, collects: configuration.collects) else { continue }
+                if let isTestFlightApp = report.isTestFlightApp {
+                    await statusStore.recordTestFlightFlag(isTestFlightApp)
+                }
                 // Sampling: out-of-cohort installs (roll ≥ sample_rate) queue
                 // nothing at all. Stamped at queue time, so a report delivered
                 // after a rotation keeps the epoch it belongs to.

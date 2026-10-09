@@ -161,6 +161,21 @@ final class ReporterURLProtocolStub: URLProtocol {
         #expect(reports[1].installToken != reports[0].installToken)
     }
 
+    /// Non-fatals carry the TestFlight flag MetricKit last reported, so
+    /// beta non-fatals don't count as production; nil before any delivery.
+    @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
+    @Test func nonFatalsCarryTheLastMetricKitTestFlightFlag() async throws {
+        let (reporter, base) = makeReporter()
+        defer { try? FileManager.default.removeItem(at: base) }
+        await reporter.startTask(configuration: configuration())?.value
+
+        await reporter.captureTask("before any delivery")?.value
+        await StatusStore(directory: base.appending(component: "status")).recordTestFlightFlag(true)
+        await reporter.captureTask("after a TestFlight delivery")?.value
+
+        #expect(try uploadedReports().map(\.isTestFlightApp) == [nil, true])
+    }
+
     @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
     @Test func saveFailureIsSurfacedNotSwallowed() async throws {
         let (reporter, base) = makeReporter()

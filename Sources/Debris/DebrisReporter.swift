@@ -346,7 +346,9 @@ public final class DebrisReporter: Sendable {
             )
             let trail = await started.breadcrumbs.currentSessionBreadcrumbs()
             diagnostic.breadcrumbs = trail.isEmpty ? nil : trail
-            var report = NonFatalReport.report(diagnostic: diagnostic)
+            var report = NonFatalReport.report(
+                diagnostic: diagnostic,
+                isTestFlightApp: await started.statusStore.isTestFlightApp())
             report.installToken = identity.token
             report.sampleRate = Sampling.wireRate(started.configuration.sampleRate)
             do {

@@ -14,7 +14,7 @@
         <div class="eyebrow">Crash-free sessions</div>
         <div class="big">#if(prodRate != ""):#(prodRate)#else:&mdash;#endif</div>
         <div class="caption">production · last 30 days</div>
-        <div class="counts">
+        <div class="hero-stats">
             <div>
                 <div class="eyebrow">Crash-free users</div>
                 <div class="n">#if(usersRate != ""):#(usersRate)#else:&mdash;#endif</div>
@@ -39,20 +39,20 @@
         <div class="release-row">
             <div>
                 <div class="name-row">
-                    <span class="primary mono">#(latestVersion)</span>
+                    <span class="version">#(latestVersion)</span>
                     <span class="badge pill-latest">latest</span>
                     #if(latestRegressed > 0):<span class="badge badge-regressed">regressed #(latestRegressed)</span>#endif
                 </div>
                 <div class="meta">
                     #if(latestAdoption != ""):#(latestAdoption) adoption#else:&mdash; adoption#endif
                     · #if(latestShipped != ""):#(latestShipped)#else:release date &mdash;#endif
-                    · <a href="/dashboard/apps/#(appID)/versions">Version health →</a>
                 </div>
+                <div class="meta"><a href="/dashboard/apps/#(appID)/versions">Version health →</a></div>
             </div>
-            <div>
+            <div class="rate-block">
                 <div class="eyebrow">Crash-free (prod)</div>
+                <div class="rate #if(prodRate == ""):warn#endif">#if(prodRate != ""):#(prodRate)#else:&mdash;#endif</div>
             </div>
-            <div class="rate #if(prodRate == ""):warn#endif">#if(prodRate != ""):#(prodRate)#else:&mdash;#endif</div>
         </div>
         <p class="footnote">Adoption is the version&rsquo;s share of distinct production devices (30 days, rotating install token). The release date comes from the first <span class="mono">debris-symbols</span> upload or the Versions page.</p>
         #else:

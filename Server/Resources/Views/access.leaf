@@ -44,10 +44,10 @@
                 <td class="mono primary">#(entry.entry)</td>
                 <td><span class="badge #if(entry.role == "admin"):pill-latest#endif">#(entry.role)</span></td>
                 <td>#(entry.createdOn)</td>
-                <td>
+                <td class="actions">
                     <form method="post" action="/dashboard/access/#(entry.id)/delete" class="rotate-key">
                         <input type="hidden" name="csrfToken" value="#(csrfToken)">
-                        <button type="submit" class="btn-ghost">Remove</button>
+                        <button type="submit" class="btn-ghost danger">Remove</button>
                     </form>
                 </td>
             </tr>

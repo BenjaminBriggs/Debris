@@ -6,8 +6,10 @@
         <h1>Versions — #(appName)</h1>
         <div class="sub">Release-centric health · latest first</div>
     </div>
-    <a class="aside" href="/dashboard/apps/#(appID)/versions.csv">⤓ CSV</a>
-    <a class="aside" href="/dashboard/apps/#(appID)/metrics">Metrics →</a>
+    <div class="head-actions">
+        <a class="aside" href="/dashboard/apps/#(appID)/versions.csv">⤓ CSV</a>
+        <a class="aside" href="/dashboard/apps/#(appID)/metrics">Metrics →</a>
+    </div>
 </div>
 
 <div class="card">
@@ -66,7 +68,7 @@
     <h2>Set release date</h2>
     <form method="post" action="/dashboard/apps/#(appID)/release-date" class="inline-form">
         <input type="hidden" name="csrfToken" value="#(csrfToken)">
-        <div class="grow field">Version
+        <div class="fixed field">Version
             <input type="text" name="appVersion" placeholder="1.2.0">
         </div>
         <div class="field">Released on

@@ -92,10 +92,10 @@
     #endif
     #for(thread in threads):
     <details class="thread #if(thread.attributed):attributed#endif" #if(thread.attributed):open#endif>
-        <summary>#(thread.title)#if(thread.attributed): <span class="badge pill-latest">attributed</span>#endif</summary>
+        <summary>#(thread.title)</summary>
         <ol class="stack">
             #for(frame in thread.frames):
-            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#else:<span class="none">—</span>#endif</li>
+            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#endif</li>
             #endfor
         </ol>
     </details>

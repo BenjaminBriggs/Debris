@@ -1,6 +1,12 @@
 import DebrisModels
 import Foundation
 
+/// One queued report and its encoded size in bytes.
+struct PendingEntry<Report: Sendable>: Sendable {
+    let report: Report
+    let bytes: Int
+}
+
 /// Disk queue of reports awaiting upload: one `<reportID>.json` per report in
 /// Application Support. Survives offline periods and app terminations; files
 /// are removed only after the server accepts them (or permanently rejects).
@@ -47,6 +53,12 @@ actor PendingStore<Report: Codable & Sendable> {
 
     /// All pending reports, oldest first. Unreadable files are deleted.
     func pendingReports() -> [Report] {
+        pendingEntries().map(\.report)
+    }
+
+    /// All pending reports with their encoded sizes (the file is the
+    /// encoding), oldest first — what the uploader sizes batches by.
+    func pendingEntries() -> [PendingEntry<Report>] {
         let decoder = CrashReportCoding.decoder()
         return pendingFilesOldestFirst().compactMap { url in
             guard
@@ -56,7 +68,7 @@ actor PendingStore<Report: Codable & Sendable> {
                 try? fileManager.removeItem(at: url)
                 return nil
             }
-            return report
+            return PendingEntry(report: report, bytes: data.count)
         }
     }
 

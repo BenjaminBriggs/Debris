@@ -62,8 +62,9 @@ actor UploadCoordinator {
         // An empty drain records nothing and leaves the clock untouched, so
         // the next real payload isn't delayed.
         guard merged.outcome != .nothingPending else { return }
-        // A rejection anywhere in the drain is the headline outcome — those
-        // reports are gone, and status must say so rather than reporting the
+        // A rejection anywhere in the drain is the headline outcome — the
+        // server refused (reports kept) or reports were discarded as
+        // unacceptable — and status must say so rather than reporting the
         // drain as a success.
         let category: DebrisUploadOutcome.Category =
             merged.hadRejection ? .rejected
@@ -76,10 +77,11 @@ actor UploadCoordinator {
         }
         await status.recordDrainOutcome(
             DebrisUploadOutcome(category: category, statusCode: statusCode, date: now()),
-            // The clock advances only when everything pending left the queue
-            // and nothing failed transiently. Permanent rejections count as
-            // "sent" (`.allAccepted`) — retrying can't help.
-            advancingClock: merged.outcome == .allAccepted
+            // The clock advances when everything pending left the queue, or
+            // when the server refused outright — a configuration problem
+            // that retrying sooner than the interval can't fix. A transient
+            // failure never advances it.
+            advancingClock: merged.outcome == .allAccepted || merged.outcome == .refused
         )
     }
 }

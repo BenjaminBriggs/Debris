@@ -34,7 +34,7 @@ final class OptOutURLProtocolStub: URLProtocol {
             url: request.url!, statusCode: 202, httpVersion: nil, headerFields: nil
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("{}".utf8))
+        client?.urlProtocol(self, didLoad: ackBody())
         client?.urlProtocolDidFinishLoading(self)
     }
 

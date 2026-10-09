@@ -74,8 +74,17 @@ closed (sign-in returns 503):
 | `OIDC_ISSUER` | Provider issuer URL (discovery is fetched from `<issuer>/.well-known/openid-configuration`). |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Confidential client credentials. |
 
-Sign-in requires a verified email (when the provider asserts `email_verified`);
-authorization comes from the DB-backed access list, managed on Dashboard ▸
+The id_token is accepted unsigned because it arrives directly from the token
+endpoint over TLS, so the server checks that TLS is real: in production the
+issuer and every discovered endpoint must be `https`, and the discovery
+document's `issuer` must equal `OIDC_ISSUER` (discovery is re-fetched hourly).
+A token issued to several audiences must name this client in `azp`. An
+explicit `email_verified: false` is always refused, and while the access list
+holds any `@domain` entry the claim must be present and true — otherwise, on
+an IdP that lets users pick their own address, anyone could match the domain.
+IdP error text is never echoed on the sign-in page.
+
+Authorization comes from the DB-backed access list, managed on Dashboard ▸
 Access. Entries are full addresses or whole domains written as `@domain.com`
 (a full-address entry wins over its domain entry), each with a role: admins
 additionally manage the access list, app registration, and key rotation;

@@ -67,6 +67,22 @@ touch admin surfaces (`AccessListTests.testMemberCannotManageAccessOrApps`).
 - Admin actions are audited (who rotated which key, who resolved which
   group): `DashboardTests.testAdminActionsAppearOnTheOpsPage`.
 
+## Adversary: someone between the server and the identity provider
+
+The id_token is not signature-checked; it is trusted because it comes
+straight from the token endpoint over TLS. In production the issuer and
+every discovered endpoint must be `https` and discovery must name the
+configured issuer
+(`OIDCHardeningTests.testProductionRequiresHTTPSOnIssuerAndEveryEndpoint`,
+`testDiscoveryIssuerMustMatchConfiguredIssuer`,
+`testDiscoveryForAnotherIssuerIsRefusedAtLogin`). Tokens minted for several
+audiences must name this client as `azp`
+(`testMultipleAudiencesRequireThisClientAsAuthorizedParty`), and an
+`@domain` access entry is only matched by a verified address
+(`testUnverifiedEmailCannotMatchADomainEntry`). The pre-login session row
+is deleted at sign-in, so a planted pre-login cookie never becomes an
+authenticated one (`testLoginDeletesThePreLoginSessionRow`).
+
 ## Adversary: a network observer
 
 - Report content rides TLS (deployment requirement; the shipped proxy

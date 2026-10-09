@@ -74,7 +74,7 @@ final class CoordinatorURLProtocolStub: URLProtocol {
             headerFields: (429...599).contains(code) ? ["Retry-After": "0.01"] : nil
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("{}".utf8))
+        client?.urlProtocol(self, didLoad: (200...299).contains(code) ? ackBody() : Data("{}".utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 
@@ -384,7 +384,8 @@ final class CoordinatorURLProtocolStub: URLProtocol {
     }
 
     /// The misconfigured-adoption scenario end to end: a 401 (bad api_key)
-    /// deletes the report but surfaces as a rejection, not a success.
+    /// keeps the report queued for a fixed config and surfaces as a
+    /// rejection, not a success.
     @Test func rejectedDrainRecordsRejectionOutcome() async throws {
         let harness = makeHarness()
         defer { harness.cleanUp() }
@@ -394,7 +395,7 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         try await seedMetrics(harness.metricsStore)
         await harness.coordinator.drainIfDue()
 
-        #expect(await harness.diagnosticsStore.count() == 0)
+        #expect(await harness.diagnosticsStore.count() == 1)
         #expect(await harness.metricsStore.count() == 0)
         // The metrics batch was accepted, but a rejection anywhere in the
         // drain is the headline: reports were silently discarded.
@@ -402,6 +403,8 @@ final class CoordinatorURLProtocolStub: URLProtocol {
             category: .rejected, statusCode: 401,
             date: Date(timeIntervalSince1970: 1_752_000_000)))
         #expect(await harness.status.lastSuccessfulUploadDate() == nil)
+        // A refusal advances the clock: retrying before the interval can't
+        // fix a configuration problem.
         #expect(await harness.status.lastDrainDate() != nil)
     }
 

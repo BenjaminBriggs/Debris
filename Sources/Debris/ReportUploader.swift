@@ -6,20 +6,24 @@ import os
 enum FlushOutcome: Sendable, Equatable {
     /// The queue was empty; no request was made.
     case nothingPending
-    /// Every pending report left the queue — accepted by the server or
-    /// permanently rejected (retrying can't help either way).
+    /// Every pending report left the queue — accepted by the server, or
+    /// deleted because it alone could never be accepted (400/422/413).
     case allAccepted
+    /// The server refused the request itself (3xx, 401, 403, other 4xx) —
+    /// a configuration problem, not a bad report. Reports stay queued;
+    /// retrying before the next interval can't help.
+    case refused
     /// A transient failure somewhere in the drain; undelivered reports stay
     /// queued for a later flush.
     case failed
 }
 
 /// What one `flush()` drain did, with enough HTTP detail for the status
-/// surface to distinguish "delivered" from "silently discarded".
+/// surface to distinguish "delivered" from "refused" or "discarded".
 struct FlushResult: Sendable, Equatable {
     var outcome: FlushOutcome
-    /// True when any batch was rejected outright (non-429 4xx or an encode
-    /// failure) and its reports deleted.
+    /// True when the server refused a request, or reports were deleted as
+    /// unacceptable (malformed, oversized, unencodable).
     var hadRejection = false
     /// The HTTP status behind the last rejection (nil when the rejection was
     /// an encode failure).
@@ -39,22 +43,47 @@ struct FlushResult: Sendable, Equatable {
 
     static func combine(_ a: FlushOutcome, _ b: FlushOutcome) -> FlushOutcome {
         if a == .failed || b == .failed { return .failed }
+        if a == .refused || b == .refused { return .refused }
         if a == .allAccepted || b == .allAccepted { return .allAccepted }
         return .nothingPending
     }
 }
 
+/// The fixed request headers. `User-Agent` and `Accept-Language` are set
+/// explicitly because CFNetwork's defaults carry the host app's name and
+/// build plus the user's preferred languages — none of which is in the
+/// data inventory.
+enum UploadHeaders {
+    static let userAgent = "Debris/\(DebrisSDK.version)"
+    static let acceptLanguage = "en"
+}
+
 /// Uploads pending reports as JSON batches (one submission per batch).
 ///
 /// Outcome contract (matches the server's status codes):
-/// - 2xx: accepted (duplicates count as accepted) → delete pending files.
-/// - 429 or 5xx or network error: transient → keep files, retry later.
-/// - other 4xx: permanently rejected, retrying is pointless → delete files.
+/// - 2xx with a `{accepted, duplicates}` body: accepted → delete. A 2xx
+///   without that body (a captive portal, a misrouted proxy) is transient.
+/// - 413: the batch is halved and each half retried; a single report that
+///   is still too large is deleted.
+/// - 400/422: the batch is bisected so only the reports the server can never
+///   accept are deleted, never their batch-mates.
+/// - 408, 429, 5xx, network error: transient → keep, retry later.
+/// - 3xx, 401, 403, other 4xx: refused — a configuration problem → keep
+///   (the queue cap bounds them), record the rejection, stop the drain.
+///
+/// Requests never carry cookies, never touch a cache, and never follow a
+/// redirect (which would re-send the API key — and for 307/308 the body —
+/// wherever `Location` points). Batches never mix install tokens, and each
+/// token's requests get their own session, so reports from adjacent token
+/// epochs never share a request or a connection.
 ///
 /// Generic over the wire report type; diagnostics and metrics each get an
 /// instance pointed at their endpoint and pending store.
 actor BatchUploader<Report: Codable & Sendable> {
     static var maxReportsPerBatch: Int { 50 }
+    /// Encoded bytes per request — under the server's 5 MB body cap with
+    /// room for the submission envelope.
+    static var maxBatchBytes: Int { 4_000_000 }
     private static var maxAttempts: Int { 3 }
 
     private let endpoint: URL
@@ -62,7 +91,10 @@ actor BatchUploader<Report: Codable & Sendable> {
     private let store: PendingStore<Report>
     private let encodeBatch: @Sendable ([Report]) throws -> Data
     private let id: @Sendable (Report) -> UUID
-    private let session: URLSession
+    private let token: @Sendable (Report) -> UUID?
+    private let sessionConfiguration: URLSessionConfiguration
+    private let optOut: OptOutStore?
+    private let sleep: @Sendable (TimeInterval) async -> Void
     private let logger = Logger(subsystem: "com.debris.reporter", category: "Upload")
     private var isFlushing = false
     private var flushQueued = false
@@ -73,14 +105,35 @@ actor BatchUploader<Report: Codable & Sendable> {
         store: PendingStore<Report>,
         encodeBatch: @escaping @Sendable ([Report]) throws -> Data,
         id: @escaping @Sendable (Report) -> UUID,
-        sessionConfiguration: URLSessionConfiguration = .default
+        token: @escaping @Sendable (Report) -> UUID?,
+        sessionConfiguration: URLSessionConfiguration = .ephemeral,
+        optOut: OptOutStore? = nil,
+        sleep: @escaping @Sendable (TimeInterval) async -> Void = { seconds in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
     ) {
         self.endpoint = endpoint
         self.apiKey = apiKey
         self.store = store
         self.encodeBatch = encodeBatch
         self.id = id
-        self.session = URLSession(configuration: sessionConfiguration)
+        self.token = token
+        self.sessionConfiguration = Self.hardened(sessionConfiguration)
+        self.optOut = optOut
+        self.sleep = sleep
+    }
+
+    /// No cookie jar (a server-set cookie would be an identifier outliving
+    /// the 30-day token; the app's own cookies must not ride along), no
+    /// response cache, no stored credentials.
+    static func hardened(_ configuration: URLSessionConfiguration) -> URLSessionConfiguration {
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCredentialStorage = nil
+        return configuration
     }
 
     // Actors are reentrant: without the guard, a flush entered while another
@@ -100,92 +153,183 @@ actor BatchUploader<Report: Codable & Sendable> {
         repeat {
             flushQueued = false
             overall = FlushResult.merge(overall, await flushOnce())
-        } while flushQueued
+        } while flushQueued && overall.outcome != .failed && overall.outcome != .refused
         return overall
     }
 
     private func flushOnce() async -> FlushResult {
-        let reports = await store.pendingReports()
-        guard reports.isEmpty == false else { return FlushResult(outcome: .nothingPending) }
+        let entries = await store.pendingEntries()
+        guard entries.isEmpty == false else { return FlushResult(outcome: .nothingPending) }
 
-        var result = FlushResult(outcome: .allAccepted)
-        for batch in stride(from: 0, to: reports.count, by: Self.maxReportsPerBatch)
-            .map({ Array(reports[$0..<min($0 + Self.maxReportsPerBatch, reports.count)]) }) {
-            switch await upload(batch) {
-            case .accepted:
-                await store.remove(reportIDs: batch.map(id))
-            case .permanentlyRejected(let statusCode):
-                result.hadRejection = true
-                result.rejectionStatusCode = statusCode ?? result.rejectionStatusCode
-                if let statusCode {
-                    logger.error("""
-                        Server rejected \(batch.count, privacy: .public) report(s) \
-                        with HTTP \(statusCode, privacy: .public); deleting them — \
-                        check endpoint_url, api_key, and that the server accepts \
-                        this SDK's wire schema
-                        """)
-                } else {
-                    logger.error(
-                        "Failed to encode a batch of \(batch.count, privacy: .public) report(s); deleting them")
+        var result = FlushResult(outcome: .nothingPending)
+        for partition in Self.partitioned(entries, by: { [token] in token($0.report) }) {
+            let session = URLSession(
+                configuration: sessionConfiguration,
+                delegate: RedirectRefusal(),
+                delegateQueue: nil
+            )
+            defer { session.finishTasksAndInvalidate() }
+            for batch in Self.batches(partition) {
+                // Re-checked per batch: opting out mid-drain stops the
+                // next request, not the next drain.
+                if optOut?.isOptedOut == true { return result }
+                guard await deliver(batch.map(\.report), session: session, into: &result) else {
+                    return result
                 }
-                await store.remove(reportIDs: batch.map(id))
-            case .transientFailure(let statusCode):
-                logger.notice("""
-                    Upload failed transiently \
-                    (\(statusCode.map { "HTTP \($0)" } ?? "network error", privacy: .public)); \
-                    \(batch.count, privacy: .public) report(s) stay queued
-                    """)
-                // keep everything else pending; retry next drain
-                result.outcome = .failed
-                result.transientStatusCode = statusCode
-                return result
             }
         }
         return result
     }
 
-    private enum Outcome {
-        case accepted
-        case permanentlyRejected(statusCode: Int?)
-        case transientFailure(statusCode: Int?)
+    /// Token partitions in queue order (first appearance), so the oldest
+    /// epoch drains first and no request mixes epochs.
+    static func partitioned(
+        _ entries: [PendingEntry<Report>], by token: (PendingEntry<Report>) -> UUID?
+    ) -> [[PendingEntry<Report>]] {
+        var order: [UUID?] = []
+        var groups: [UUID?: [PendingEntry<Report>]] = [:]
+        for entry in entries {
+            let key = token(entry)
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(entry)
+        }
+        return order.compactMap { groups[$0] }
     }
 
-    private func upload(_ reports: [Report]) async -> Outcome {
+    /// Consecutive runs of at most `maxReportsPerBatch` reports and
+    /// `maxBatchBytes` encoded bytes; a single report over the byte budget
+    /// travels alone.
+    static func batches(_ entries: [PendingEntry<Report>]) -> [[PendingEntry<Report>]] {
+        var batches: [[PendingEntry<Report>]] = []
+        var current: [PendingEntry<Report>] = []
+        var currentBytes = 0
+        for entry in entries {
+            if current.isEmpty == false,
+               current.count >= maxReportsPerBatch || currentBytes + entry.bytes > maxBatchBytes {
+                batches.append(current)
+                current = []
+                currentBytes = 0
+            }
+            current.append(entry)
+            currentBytes += entry.bytes
+        }
+        if current.isEmpty == false { batches.append(current) }
+        return batches
+    }
+
+    /// Sends `reports`, splitting on 413 and bisecting on 400/422, removing
+    /// what the server took and what it can never take. Returns false when
+    /// the drain must stop (transient failure, refusal, or opt-out).
+    private func deliver(
+        _ reports: [Report], session: URLSession, into result: inout FlushResult
+    ) async -> Bool {
+        switch await post(reports, session: session) {
+        case .accepted:
+            await store.remove(reportIDs: reports.map(id))
+            result.outcome = FlushResult.combine(result.outcome, .allAccepted)
+            return true
+        case .unacceptable(let statusCode):
+            guard reports.count > 1 else {
+                logger.error("""
+                    Deleting a report the server can never accept \
+                    (\(statusCode.map { "HTTP \($0)" } ?? "encode failure", privacy: .public))
+                    """)
+                await store.remove(reportIDs: reports.map(id))
+                result.outcome = FlushResult.combine(result.outcome, .allAccepted)
+                result.hadRejection = true
+                result.rejectionStatusCode = statusCode ?? result.rejectionStatusCode
+                return true
+            }
+            // Bisect: only the bad report(s) are deleted, never batch-mates.
+            let middle = reports.count / 2
+            for half in [Array(reports[..<middle]), Array(reports[middle...])] {
+                guard await deliver(half, session: session, into: &result) else { return false }
+            }
+            return true
+        case .refused(let statusCode):
+            logger.error("""
+                Server refused \(reports.count, privacy: .public) report(s) with \
+                HTTP \(statusCode, privacy: .public); keeping them queued — check \
+                endpoint_url, api_key, and that the server accepts this SDK's wire schema
+                """)
+            result.outcome = FlushResult.combine(result.outcome, .refused)
+            result.hadRejection = true
+            result.rejectionStatusCode = statusCode
+            return false
+        case .transientFailure(let statusCode):
+            logger.notice("""
+                Upload failed transiently \
+                (\(statusCode.map { "HTTP \($0)" } ?? "network error", privacy: .public)); \
+                \(reports.count, privacy: .public) report(s) stay queued
+                """)
+            result.outcome = .failed
+            result.transientStatusCode = statusCode
+            return false
+        case .optedOut:
+            return false
+        }
+    }
+
+    private enum Outcome {
+        case accepted
+        /// 400/422/413 or an encode failure: something in this batch can
+        /// never be accepted as sent.
+        case unacceptable(statusCode: Int?)
+        case refused(statusCode: Int)
+        case transientFailure(statusCode: Int?)
+        case optedOut
+    }
+
+    /// The server's acknowledgement; anything else in a 2xx is not ours.
+    private struct Acknowledgement: Decodable {
+        let accepted: Int
+        let duplicates: Int
+    }
+
+    private func post(_ reports: [Report], session: URLSession) async -> Outcome {
+        guard let body = try? encodeBatch(reports) else {
+            return .unacceptable(statusCode: nil)
+        }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
-        guard let body = try? encodeBatch(reports) else {
-            return .permanentlyRejected(statusCode: nil)
-        }
+        request.setValue(UploadHeaders.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(UploadHeaders.acceptLanguage, forHTTPHeaderField: "Accept-Language")
         request.httpBody = body
 
         var lastStatusCode: Int?
         for attempt in 1...Self.maxAttempts {
+            if optOut?.isOptedOut == true { return .optedOut }
             var retryAfterSeconds: Double?
             do {
-                let (_, response) = try await session.data(for: request)
+                let (data, response) = try await session.data(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     return .transientFailure(statusCode: nil)
                 }
                 switch http.statusCode {
                 case 200...299:
+                    guard (try? JSONDecoder().decode(Acknowledgement.self, from: data)) != nil else {
+                        // Not the server's acknowledgement (captive portal,
+                        // misrouted proxy): nothing proves delivery.
+                        return .transientFailure(statusCode: http.statusCode)
+                    }
                     return .accepted
-                case 429, 500...599:
+                case 400, 413, 422:
+                    return .unacceptable(statusCode: http.statusCode)
+                case 408, 429, 500...599:
                     lastStatusCode = http.statusCode
                     retryAfterSeconds = http.value(forHTTPHeaderField: "Retry-After")
                         .flatMap(Double.init)
                 default:
-                    return .permanentlyRejected(statusCode: http.statusCode)
+                    return .refused(statusCode: http.statusCode)
                 }
             } catch {
                 // network error — retry
                 lastStatusCode = nil
             }
             if attempt < Self.maxAttempts {
-                try? await Task.sleep(nanoseconds: UInt64(
-                    backoffSeconds(attempt: attempt, retryAfter: retryAfterSeconds) * 1_000_000_000
-                ))
+                await sleep(backoffSeconds(attempt: attempt, retryAfter: retryAfterSeconds))
             }
         }
         return .transientFailure(statusCode: lastStatusCode)
@@ -202,6 +346,19 @@ actor BatchUploader<Report: Codable & Sendable> {
     }
 }
 
+/// Refuses every redirect. The 3xx response itself then reaches the
+/// uploader, which treats it as a refusal (a misconfigured endpoint).
+final class RedirectRefusal: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
+    }
+}
+
 /// The diagnostics uploader, under its historical name.
 typealias ReportUploader = BatchUploader<CrashReport>
 
@@ -209,7 +366,11 @@ extension BatchUploader where Report == CrashReport {
     init(
         configuration: DebrisConfiguration,
         store: PendingStore<CrashReport>,
-        sessionConfiguration: URLSessionConfiguration = .default
+        sessionConfiguration: URLSessionConfiguration = .ephemeral,
+        optOut: OptOutStore? = nil,
+        sleep: @escaping @Sendable (TimeInterval) async -> Void = { seconds in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
     ) {
         self.init(
             endpoint: configuration.endpoint,
@@ -219,7 +380,10 @@ extension BatchUploader where Report == CrashReport {
                 try CrashReportCoding.encoder().encode(CrashReportSubmission(reports: $0))
             },
             id: { $0.reportID },
-            sessionConfiguration: sessionConfiguration
+            token: { $0.installToken },
+            sessionConfiguration: sessionConfiguration,
+            optOut: optOut,
+            sleep: sleep
         )
     }
 }
@@ -228,7 +392,11 @@ extension BatchUploader where Report == MetricsReport {
     init(
         configuration: DebrisConfiguration,
         store: PendingStore<MetricsReport>,
-        sessionConfiguration: URLSessionConfiguration = .default
+        sessionConfiguration: URLSessionConfiguration = .ephemeral,
+        optOut: OptOutStore? = nil,
+        sleep: @escaping @Sendable (TimeInterval) async -> Void = { seconds in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
     ) {
         self.init(
             endpoint: configuration.metricsEndpoint,
@@ -238,7 +406,10 @@ extension BatchUploader where Report == MetricsReport {
                 try CrashReportCoding.encoder().encode(MetricsSubmission(reports: $0))
             },
             id: { $0.reportID },
-            sessionConfiguration: sessionConfiguration
+            token: { $0.installToken },
+            sessionConfiguration: sessionConfiguration,
+            optOut: optOut,
+            sleep: sleep
         )
     }
 }

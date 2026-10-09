@@ -132,9 +132,9 @@ public final class DebrisReporter: Sendable {
             let statusStore = StatusStore()
             let coordinator = UploadCoordinator(
                 diagnosticsUploader: BatchUploader<CrashReport>(
-                    configuration: configuration, store: diagnosticsStore),
+                    configuration: configuration, store: diagnosticsStore, optOut: optOut),
                 metricsUploader: BatchUploader<MetricsReport>(
-                    configuration: configuration, store: metricsStore),
+                    configuration: configuration, store: metricsStore, optOut: optOut),
                 status: statusStore,
                 interval: configuration.uploadInterval,
                 optOut: optOut

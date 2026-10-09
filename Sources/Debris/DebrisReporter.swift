@@ -15,22 +15,29 @@ public struct DebrisStatusSnapshot: Sendable {
     /// then — a rejected upload never refreshes this.
     public var lastSuccessfulUpload: Date?
     /// What the most recent drain that spoke to the server actually did.
-    /// `.rejected` means the server refused reports and the SDK deleted
-    /// them — check `endpoint_url` and `api_key`.
+    /// `.rejected` means the server refused the reports (they stay queued)
+    /// or discarded ones it can never accept — check `endpoint_url` and
+    /// `api_key`.
     public var lastUploadOutcome: DebrisUploadOutcome?
+    /// The most recent local write that failed this session (a report that
+    /// could not be queued, or an opt-out that could not be saved) — almost
+    /// always a full disk. Nil when every write succeeded.
+    public var lastSaveFailure: DebrisSaveFailure?
 
     public init(
         latestMetrics: MetricsReport? = nil,
         pendingDiagnostics: Int = 0,
         pendingMetrics: Int = 0,
         lastSuccessfulUpload: Date? = nil,
-        lastUploadOutcome: DebrisUploadOutcome? = nil
+        lastUploadOutcome: DebrisUploadOutcome? = nil,
+        lastSaveFailure: DebrisSaveFailure? = nil
     ) {
         self.latestMetrics = latestMetrics
         self.pendingDiagnostics = pendingDiagnostics
         self.pendingMetrics = pendingMetrics
         self.lastSuccessfulUpload = lastSuccessfulUpload
         self.lastUploadOutcome = lastUploadOutcome
+        self.lastSaveFailure = lastSaveFailure
     }
 }
 
@@ -73,9 +80,25 @@ public final class DebrisReporter: Sendable {
 
     private let state = OSAllocatedUnfairLock<Started?>(initialState: nil)
     /// The persisted "share diagnostics" toggle — usable before `start()`.
-    private let optOut = OptOutStore()
+    private let optOut: OptOutStore
+    private let environment: Environment
 
-    private init() {}
+    /// Where the reporter keeps its files and how it reaches the network —
+    /// the seams tests drive `start()`/`capture()` end to end through.
+    /// Production uses the defaults.
+    struct Environment: Sendable {
+        var baseDirectory: URL = DebrisContainer.base
+        var sessionConfiguration: @Sendable () -> URLSessionConfiguration = { .ephemeral }
+        var randomRoll: @Sendable () -> Double = { Double.random(in: 0..<1) }
+        var uploadSleep: @Sendable (TimeInterval) async -> Void = { seconds in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
+    }
+
+    init(environment: Environment = Environment()) {
+        self.environment = environment
+        self.optOut = OptOutStore(baseDirectory: environment.baseDirectory)
+    }
 
     /// Whether collection and upload are enabled (default true). The value
     /// is persisted: opting out stops new diagnostics, metrics, breadcrumbs,
@@ -97,6 +120,12 @@ public final class DebrisReporter: Sendable {
         let persisted = optOut.setOptedOut(enabled == false)
         if enabled == false {
             logger.notice("Debris collection disabled by user opt-out")
+        }
+        if persisted == false, let statusStore = state.withLock({ $0?.statusStore }) {
+            let failure = DebrisSaveFailure(
+                what: "opt-out choice", reason: "could not be saved; holds until the app exits",
+                date: Date())
+            Task { await statusStore.recordSaveFailure(failure) }
         }
         return persisted
     }
@@ -128,27 +157,41 @@ public final class DebrisReporter: Sendable {
     }
 
     public func start(configuration: DebrisConfiguration) {
+        startTask(configuration: configuration)
+    }
+
+    /// `start(configuration:)` returning its launch work (session log +
+    /// first drain), so tests can await it. Nil when nothing started.
+    @discardableResult
+    func startTask(configuration: DebrisConfiguration) -> Task<Void, Never>? {
         guard Self.isAppExtension() == false else {
             logger.notice(
                 "DebrisReporter.start() is a no-op in app extensions — add Debris to the host app instead")
-            return
+            return nil
         }
-        let started: Bool = state.withLock { current in
-            guard current == nil else { return false }
-            let diagnosticsStore = PendingStore<CrashReport>()
-            let metricsStore = PendingStore<MetricsReport>()
-            let statusStore = StatusStore()
+        let launch: Task<Void, Never>? = state.withLock { current in
+            guard current == nil else { return nil }
+            let base = environment.baseDirectory
+            let diagnosticsStore = PendingStore<CrashReport>(directory: base.appending(component: "pending"))
+            let metricsStore = PendingStore<MetricsReport>(
+                directory: base.appending(component: "metrics-pending"))
+            let statusStore = StatusStore(directory: base.appending(component: "status"))
             let coordinator = UploadCoordinator(
                 diagnosticsUploader: BatchUploader<CrashReport>(
-                    configuration: configuration, store: diagnosticsStore, optOut: optOut),
+                    configuration: configuration, store: diagnosticsStore,
+                    sessionConfiguration: environment.sessionConfiguration(),
+                    optOut: optOut, sleep: environment.uploadSleep),
                 metricsUploader: BatchUploader<MetricsReport>(
-                    configuration: configuration, store: metricsStore, optOut: optOut),
+                    configuration: configuration, store: metricsStore,
+                    sessionConfiguration: environment.sessionConfiguration(),
+                    optOut: optOut, sleep: environment.uploadSleep),
                 status: statusStore,
                 interval: configuration.uploadInterval,
                 optOut: optOut
             )
-            let breadcrumbs = BreadcrumbStore()
-            let installToken = InstallTokenStore()
+            let breadcrumbs = BreadcrumbStore(directory: base.appending(component: "breadcrumbs"))
+            let installToken = InstallTokenStore(
+                directory: base.appending(component: "status"), randomRoll: environment.randomRoll)
             // One manager registering everything — late subscription to a
             // second instance would lose data.
             let manager = MetricManager()
@@ -156,6 +199,7 @@ public final class DebrisReporter: Sendable {
                 manager: manager,
                 configuration: configuration,
                 store: diagnosticsStore,
+                statusStore: statusStore,
                 coordinator: coordinator,
                 breadcrumbs: breadcrumbs,
                 installToken: installToken,
@@ -200,7 +244,7 @@ public final class DebrisReporter: Sendable {
             )
             #endif
 
-            Task {
+            return Task {
                 // Start this session's log eagerly so a crumb-less session
                 // yields an empty trail, not the one before it.
                 await breadcrumbs.beginSession()
@@ -210,11 +254,12 @@ public final class DebrisReporter: Sendable {
                 // persisted date and is always due).
                 await coordinator.drainIfDue()
             }
-            return true
         }
-        if started == false {
+        guard let launch else {
             logger.warning("DebrisReporter.start() called more than once; ignoring")
+            return nil
         }
+        return launch
     }
 
     /// Records a breadcrumb, e.g. `addBreadcrumb("opened checkout")`.
@@ -224,13 +269,19 @@ public final class DebrisReporter: Sendable {
     /// for that session. Do not put user content in messages — they are
     /// uploaded with crash reports. No-op before `start()`.
     public func addBreadcrumb(_ message: String) {
-        guard isCollectionEnabled else { return }
+        breadcrumbTask(message)
+    }
+
+    /// `addBreadcrumb` returning its background write, so tests can await it.
+    @discardableResult
+    func breadcrumbTask(_ message: String) -> Task<Void, Never>? {
+        guard isCollectionEnabled else { return nil }
         guard let breadcrumbs = state.withLock({ $0?.breadcrumbs }) else {
             logger.warning("addBreadcrumb(_:) called before start(); breadcrumb dropped")
-            return
+            return nil
         }
         let recordedAt = Date()
-        Task { await breadcrumbs.add(message: message, at: recordedAt) }
+        return Task { await breadcrumbs.add(message: message, at: recordedAt) }
     }
 
     /// Non-fatals recorded per session before further captures are dropped —
@@ -255,7 +306,15 @@ public final class DebrisReporter: Sendable {
     public func capture(
         _ message: String, key: String? = nil, context: [String: String]? = nil
     ) {
-        guard isCollectionEnabled else { return }
+        captureTask(message, key: key, context: context)
+    }
+
+    /// `capture` returning its background work, so tests can await it.
+    @discardableResult
+    func captureTask(
+        _ message: String, key: String? = nil, context: [String: String]? = nil
+    ) -> Task<Void, Never>? {
+        guard isCollectionEnabled else { return nil }
         let started: Started? = state.withLock { current in
             guard var updated = current,
                   NonFatalReport.admits(
@@ -268,15 +327,16 @@ public final class DebrisReporter: Sendable {
         }
         guard let started else {
             logger.warning("capture(_:key:) dropped: not started, non_fatals off, or session cap reached")
-            return
+            return nil
         }
         // The stack must come from the caller's thread, synchronously.
         let tree = StackCapture.currentTree()
         let trimmed = NonFatalReport.trimmed(message: message, key: key, context: context)
-        Task {
+        return Task {
             // Out-of-cohort installs record nothing (see the consumers).
             guard let identity = await started.installToken.readyIdentity(),
-                  identity.roll < started.configuration.sampleRate else { return }
+                  Sampling.admits(identity, sampleRate: started.configuration.sampleRate)
+            else { return }
             var diagnostic = Diagnostic(
                 kind: .nonFatal,
                 nonFatalMessage: trimmed.message,
@@ -288,9 +348,13 @@ public final class DebrisReporter: Sendable {
             diagnostic.breadcrumbs = trail.isEmpty ? nil : trail
             var report = NonFatalReport.report(diagnostic: diagnostic)
             report.installToken = identity.token
-            report.sampleRate = started.configuration.sampleRate < 1
-                ? started.configuration.sampleRate : nil
-            try? await started.diagnosticsStore.save(report)
+            report.sampleRate = Sampling.wireRate(started.configuration.sampleRate)
+            do {
+                try await started.diagnosticsStore.save(report)
+            } catch {
+                await started.statusStore.recordSaveFailure(
+                    DebrisSaveFailure(what: "non-fatal", error: error))
+            }
             await started.coordinator.drainIfDue()
         }
     }
@@ -304,7 +368,8 @@ public final class DebrisReporter: Sendable {
             pendingDiagnostics: await started.diagnosticsStore.count(),
             pendingMetrics: await started.metricsStore.count(),
             lastSuccessfulUpload: await started.statusStore.lastSuccessfulUploadDate(),
-            lastUploadOutcome: await started.statusStore.lastUploadOutcome()
+            lastUploadOutcome: await started.statusStore.lastUploadOutcome(),
+            lastSaveFailure: await started.statusStore.lastSaveFailure()
         )
     }
 }

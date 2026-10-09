@@ -1,3 +1,4 @@
+import DebrisModels
 import Foundation
 
 /// Which MetricKit diagnostic kinds Debris collects.
@@ -88,13 +89,25 @@ public struct DebrisConfiguration: Sendable {
     /// 24 hours — the default `upload_interval`.
     public static let dailyUploadInterval: TimeInterval = 86_400
 
-    /// Fraction of installs that report at all, (0...1]; plist key
+    /// Fraction of installs that report at all, 0.001...1; plist key
     /// `sample_rate`, default 1 (everyone). Each install rolls once per
     /// token epoch and is in or out of the reporting cohort wholesale —
     /// the bandwidth lever for large fleets, where the server scales counts
     /// back up by 1/rate. Small fleets should leave this at 1: sampled
     /// counts are estimates, and rare crashes may never be reported.
-    public var sampleRate: Double
+    ///
+    /// Always clamped, however it is set: a positive rate below 0.001
+    /// becomes 0.001 (the server's floor); NaN, ≤ 0, or > 1 falls back to 1
+    /// like every other malformed config value — never to silent
+    /// non-reporting.
+    public var sampleRate: Double {
+        didSet { sampleRate = Self.clampedSampleRate(sampleRate) }
+    }
+
+    static func clampedSampleRate(_ rate: Double) -> Double {
+        guard rate.isNaN == false, rate > 0, rate <= 1 else { return 1 }
+        return max(rate, SampleRateLimits.range.lowerBound)
+    }
 
     /// The metrics ingest URL, derived as a sibling of `endpoint`:
     /// `https://host/api/v1/metrics`.
@@ -115,10 +128,7 @@ public struct DebrisConfiguration: Sendable {
         self.collects = collects
         self.metricsCollects = metricsCollects
         self.uploadInterval = uploadInterval
-        // (0...1] or the unsampled default: invalid rates (≤ 0, NaN, > 1)
-        // fall back to 1 like every other malformed config value — never to
-        // silent non-reporting.
-        self.sampleRate = (sampleRate > 0 && sampleRate <= 1) ? sampleRate : 1
+        self.sampleRate = Self.clampedSampleRate(sampleRate)
     }
 }
 

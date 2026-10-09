@@ -20,6 +20,7 @@ final class DiagnosticReportConsumer: Sendable {
         manager: MetricManager,
         configuration: DebrisConfiguration,
         store: PendingStore<CrashReport>,
+        statusStore: StatusStore,
         coordinator: UploadCoordinator,
         breadcrumbs: BreadcrumbStore,
         installToken: InstallTokenStore,
@@ -39,13 +40,19 @@ final class DiagnosticReportConsumer: Sendable {
                 // after a rotation keeps the epoch it belongs to.
                 // Waits out an unreadable token file (before first unlock)
                 // rather than stamping a throwaway token.
-                guard let identity = await installToken.readyIdentity() else { continue }
-                guard identity.roll < configuration.sampleRate else { continue }
+                guard let identity = await installToken.readyIdentity(),
+                      Sampling.admits(identity, sampleRate: configuration.sampleRate)
+                else { continue }
                 report.installToken = identity.token
-                report.sampleRate = configuration.sampleRate < 1 ? configuration.sampleRate : nil
+                report.sampleRate = Sampling.wireRate(configuration.sampleRate)
                 let trail = await breadcrumbs.previousSessionBreadcrumbs()
                 for annotated in DiagnosticMapper.attach(trail, to: [report]) {
-                    try? await store.save(annotated)
+                    do {
+                        try await store.save(annotated)
+                    } catch {
+                        await statusStore.recordSaveFailure(
+                            DebrisSaveFailure(what: "diagnostic report", error: error))
+                    }
                 }
                 await coordinator.drainIfDue()
             }

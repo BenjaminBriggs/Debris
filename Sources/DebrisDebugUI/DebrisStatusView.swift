@@ -5,7 +5,8 @@ import SwiftUI
 
 /// A local reporter status readout for host apps' debug menus: the latest
 /// metric report's hang/resume histograms and termination counts, pending
-/// upload queue depths, and the last successful upload.
+/// upload queue depths, the last successful upload and outcome, and the
+/// last local save failure (a full disk losing reports).
 ///
 /// Plain SwiftUI, no Charts dependency — two static bar rows need no axes or
 /// interactivity, and staying dependency-free keeps this embeddable in any
@@ -73,6 +74,18 @@ private struct SnapshotSections: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if let failure = snapshot.lastSaveFailure {
+                LabeledContent("Last save failure") {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("\(failure.what) not saved")
+                            .foregroundStyle(.red)
+                        Text(failure.reason)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            }
         }
     }
 }
@@ -93,7 +106,7 @@ private struct OutcomeCell: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if outcome.category == .rejected {
-                Text("Reports discarded — check endpoint_url and api_key")
+                Text("Server refused or discarded reports — check endpoint_url and api_key")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.trailing)

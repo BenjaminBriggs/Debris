@@ -42,8 +42,10 @@ actor UploadCoordinator {
 
     func drainIfDue() async {
         let last = await status.lastDrainDate()
-        // nil last (first-ever run) → due.
-        if let last, now().timeIntervalSince(last) < interval { return }
+        // nil last (first-ever run) → due. A last drain in the future means
+        // the clock went backwards: due, or nothing would upload until the
+        // clock caught up.
+        if let last, last <= now(), now().timeIntervalSince(last) < interval { return }
         await drainNow()
     }
 

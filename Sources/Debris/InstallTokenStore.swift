@@ -34,54 +34,118 @@ actor InstallTokenStore {
 
     private let directory: URL
     private let now: @Sendable () -> Date
+    private let randomRoll: @Sendable () -> Double
     private let fileManager = FileManager.default
+    /// A token minted while its file couldn't be written (disk full). Kept
+    /// so every call this process returns the same token — minting afresh
+    /// per call would make one device look like many — and re-saved on the
+    /// next call.
+    private var unsaved: State?
 
-    init(directory: URL? = nil, now: @escaping @Sendable () -> Date = Date.init) {
+    init(
+        directory: URL? = nil,
+        now: @escaping @Sendable () -> Date = Date.init,
+        randomRoll: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) }
+    ) {
         self.directory = directory ?? URL.applicationSupportDirectory
             .appending(components: "Debris", "status")
         self.now = now
+        self.randomRoll = randomRoll
     }
 
-    /// The current token, rotating first if the epoch has elapsed. A missing
-    /// or unreadable file starts a fresh epoch.
-    func current() -> UUID {
-        identity().token
+    /// The current token, rotating first if the epoch has elapsed. Nil while
+    /// the token file exists but can't be read.
+    func current() -> UUID? {
+        identity()?.token
     }
 
-    func identity() -> Identity {
+    /// The current identity, rotating first if the epoch has elapsed. A
+    /// missing or corrupt file starts a fresh epoch.
+    ///
+    /// Nil while the file exists but can't be read — data protection before
+    /// the first unlock. Minting a replacement then would re-roll sampling
+    /// and hand the same device a new token on every call; callers wait for
+    /// the file instead (`readyIdentity()`).
+    func identity() -> Identity? {
         let today = now()
-        if var state = read(),
-           let expiry = Calendar(identifier: .gregorian).date(
-               byAdding: .day, value: Self.epochDays, to: state.createdOn
-           ),
-           today < expiry {
+        let stored: State?
+        switch read() {
+        case .unreadable: return nil
+        case .state(let state): stored = state
+        case .missing, .corrupt: stored = nil
+        }
+        // A failed write left this process's token unsaved: it stays the
+        // token (re-minting or re-rolling per call would make one device
+        // look like many) and is re-saved.
+        if let unsaved, isCurrent(unsaved, today: today) {
+            save(unsaved)
+            return Identity(token: unsaved.token, roll: unsaved.roll ?? 0)
+        }
+        if var state = stored, isCurrent(state, today: today) {
             if state.roll == nil {
-                state.roll = Double.random(in: 0..<1)
-                write(state)
+                state.roll = randomRoll()
+                save(state)
             }
             return Identity(token: state.token, roll: state.roll ?? 0)
         }
-        let fresh = State(token: UUID(), createdOn: today, roll: Double.random(in: 0..<1))
-        write(fresh)
+        let fresh = State(token: UUID(), createdOn: today, roll: randomRoll())
+        save(fresh)
         return Identity(token: fresh.token, roll: fresh.roll ?? 0)
     }
 
-    // MARK: - File (same best-effort contract as StatusStore)
+    /// `identity()`, waiting out an unreadable token file (before the first
+    /// unlock, nothing Debris writes is readable or writable either) rather
+    /// than stamping a report with a throwaway token. Nil only if cancelled.
+    func readyIdentity(retryInterval: TimeInterval = 10) async -> Identity? {
+        while Task.isCancelled == false {
+            if let identity = identity() { return identity }
+            try? await Task.sleep(nanoseconds: UInt64(retryInterval * 1_000_000_000))
+        }
+        return nil
+    }
+
+    /// Within its epoch. A creation date in the future means the clock went
+    /// backwards (or the token was minted while it ran ahead): treated as
+    /// expired, or such a token would never rotate.
+    private func isCurrent(_ state: State, today: Date) -> Bool {
+        guard state.createdOn <= today,
+              let expiry = Calendar(identifier: .gregorian).date(
+                  byAdding: .day, value: Self.epochDays, to: state.createdOn
+              )
+        else { return false }
+        return today < expiry
+    }
+
+    // MARK: - File
+
+    private enum ReadResult {
+        case missing
+        case unreadable
+        case corrupt
+        case state(State)
+    }
 
     private var fileURL: URL { directory.appending(component: "install-token.json") }
 
-    private func read() -> State? {
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        return try? JSONDecoder().decode(State.self, from: data)
+    private func read() -> ReadResult {
+        guard fileManager.fileExists(atPath: fileURL.path) else { return .missing }
+        guard let data = try? Data(contentsOf: fileURL) else { return .unreadable }
+        guard let state = try? JSONDecoder().decode(State.self, from: data) else { return .corrupt }
+        return .state(state)
     }
 
-    private func write(_ state: State) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        #if os(iOS)
-        try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        #else
-        try? data.write(to: fileURL, options: [.atomic])
-        #endif
+    private func save(_ state: State) {
+        do {
+            let data = try JSONEncoder().encode(state)
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            #if os(iOS)
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            #else
+            try data.write(to: fileURL, options: [.atomic])
+            #endif
+            unsaved = nil
+        } catch {
+            unsaved = state
+        }
     }
 }

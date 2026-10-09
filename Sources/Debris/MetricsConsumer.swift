@@ -36,7 +36,9 @@ final class MetricsConsumer: Sendable {
                     from: report, collects: configuration.metricsCollects) else { continue }
                 // Out-of-cohort installs queue nothing (see the diagnostics
                 // consumer); the debug UI still sees the latest report.
-                let identity = await installToken.identity()
+                // Waits out an unreadable token file (before first unlock)
+                // rather than stamping a throwaway token.
+                guard let identity = await installToken.readyIdentity() else { continue }
                 await statusStore.saveLatestMetrics(wire)
                 guard identity.roll < configuration.sampleRate else { continue }
                 wire.installToken = identity.token

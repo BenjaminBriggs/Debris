@@ -13,20 +13,29 @@ struct PendingEntry<Report: Sendable>: Sendable {
 ///
 /// Generic over the wire report type — diagnostics (`Debris/pending`) and
 /// metrics (`Debris/metrics-pending`) share all the mechanics: ms-prefix FIFO
-/// naming, eviction, file protection, backup exclusion, corrupt-file deletion.
+/// naming, eviction by count and by bytes, file protection, backup
+/// exclusion, corrupt-file deletion.
+///
+/// A file that can't be *read* is skipped, never deleted: with
+/// protection-until-first-unlock, a background launch before the first
+/// unlock reads nothing, and deleting then would wipe the whole queue. Only
+/// a file that reads but fails to *decode* is corrupt and removed.
 actor PendingStore<Report: Codable & Sendable> {
     private let directory: URL
     private let id: @Sendable (Report) -> UUID
-    /// Oldest files are evicted beyond this, so an unreachable server can
-    /// never grow the queue unbounded.
+    /// Oldest files are evicted beyond this many, or beyond `maxBytes` in
+    /// total, so an unreachable server can never grow the queue unbounded —
+    /// CPU and disk-write sample trees make a count cap alone too loose.
     nonisolated let maxPending: Int
+    nonisolated let maxBytes: Int
     private let fileManager = FileManager.default
     private var lastTimestampMilliseconds: UInt64 = 0
 
-    init(directory: URL, id: @escaping @Sendable (Report) -> UUID, maxPending: Int) {
+    init(directory: URL, id: @escaping @Sendable (Report) -> UUID, maxPending: Int, maxBytes: Int) {
         self.directory = directory
         self.id = id
         self.maxPending = maxPending
+        self.maxBytes = maxBytes
     }
 
     func save(_ report: Report) throws {
@@ -51,7 +60,8 @@ actor PendingStore<Report: Codable & Sendable> {
         try evictOverflow()
     }
 
-    /// All pending reports, oldest first. Unreadable files are deleted.
+    /// All readable pending reports, oldest first. Corrupt files are
+    /// deleted; unreadable ones are left for a later read.
     func pendingReports() -> [Report] {
         pendingEntries().map(\.report)
     }
@@ -61,10 +71,8 @@ actor PendingStore<Report: Codable & Sendable> {
     func pendingEntries() -> [PendingEntry<Report>] {
         let decoder = CrashReportCoding.decoder()
         return pendingFilesOldestFirst().compactMap { url in
-            guard
-                let data = try? Data(contentsOf: url),
-                let report = try? decoder.decode(Report.self, from: data)
-            else {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            guard let report = try? decoder.decode(Report.self, from: data) else {
                 try? fileManager.removeItem(at: url)
                 return nil
             }
@@ -97,11 +105,15 @@ actor PendingStore<Report: Codable & Sendable> {
     }
 
     private func evictOverflow() throws {
-        let files = pendingFilesOldestFirst()
-        let overflow = files.count - maxPending
-        guard overflow > 0 else { return }
-        for url in files.prefix(overflow) {
-            try? fileManager.removeItem(at: url)
+        var files = pendingFilesOldestFirst().map { url in
+            (url: url, bytes: (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        var totalBytes = files.reduce(0) { $0 + $1.bytes }
+        // The newest report always survives, however large.
+        while files.count > 1, files.count > maxPending || totalBytes > maxBytes {
+            let oldest = files.removeFirst()
+            try? fileManager.removeItem(at: oldest.url)
+            totalBytes -= oldest.bytes
         }
     }
 
@@ -134,13 +146,17 @@ typealias PendingReportStore = PendingStore<CrashReport>
 
 extension PendingStore where Report == CrashReport {
     static var maxPendingReports: Int { 100 }
+    /// A trimmed tree tops out near 1 MB, so this holds at least ~20 of
+    /// the largest reports and every ordinary one up to the count cap.
+    static var maxPendingReportBytes: Int { 20_000_000 }
 
     init(directory: URL? = nil) {
         self.init(
             directory: directory ?? URL.applicationSupportDirectory
                 .appending(components: "Debris", "pending"),
             id: { $0.reportID },
-            maxPending: Self.maxPendingReports
+            maxPending: Self.maxPendingReports,
+            maxBytes: Self.maxPendingReportBytes
         )
     }
 }
@@ -148,13 +164,15 @@ extension PendingStore where Report == CrashReport {
 extension PendingStore where Report == MetricsReport {
     /// ~1 report/day per device; a month offline is plenty.
     static var maxPendingMetrics: Int { 30 }
+    static var maxPendingMetricsBytes: Int { 2_000_000 }
 
     init(directory: URL? = nil) {
         self.init(
             directory: directory ?? URL.applicationSupportDirectory
                 .appending(components: "Debris", "metrics-pending"),
             id: { $0.reportID },
-            maxPending: Self.maxPendingMetrics
+            maxPending: Self.maxPendingMetrics,
+            maxBytes: Self.maxPendingMetricsBytes
         )
     }
 }

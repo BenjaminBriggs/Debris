@@ -37,7 +37,9 @@ final class DiagnosticReportConsumer: Sendable {
                 // Sampling: out-of-cohort installs (roll ≥ sample_rate) queue
                 // nothing at all. Stamped at queue time, so a report delivered
                 // after a rotation keeps the epoch it belongs to.
-                let identity = await installToken.identity()
+                // Waits out an unreadable token file (before first unlock)
+                // rather than stamping a throwaway token.
+                guard let identity = await installToken.readyIdentity() else { continue }
                 guard identity.roll < configuration.sampleRate else { continue }
                 report.installToken = identity.token
                 report.sampleRate = configuration.sampleRate < 1 ? configuration.sampleRate : nil

@@ -9,6 +9,21 @@ enum Retention {
     static let daysPerMonth = 30
     static let monthsRange = 1...24
     static let interval: Duration = .seconds(24 * 60 * 60)
+    /// Expired sessions go hourly, not daily: every anonymous visit to the
+    /// sign-in page leaves a pre-login row, so a day's worth can pile up.
+    static let sessionPurgeInterval: Duration = .seconds(60 * 60)
+
+    enum ScheduledWork: Equatable {
+        case fullPass
+        case sessionsOnly
+    }
+
+    /// The scheduler ticks every `sessionPurgeInterval`; tick 0 (boot) and
+    /// every `interval` after it run the full pass, which includes sessions.
+    static func work(forTick tick: Int) -> ScheduledWork {
+        let ticksPerFullPass = Int(interval.components.seconds / sessionPurgeInterval.components.seconds)
+        return tick % ticksPerFullPass == 0 ? .fullPass : .sessionsOnly
+    }
 
     /// Parses `RETENTION_MONTHS` (1 month = 30 days). Unset or unparseable
     /// falls back to the default (6 months); numeric values outside 1...24
@@ -95,10 +110,39 @@ enum Retention {
         }
     }
 
-    /// One scheduled pass: all three purges, each failure logged AND folded
-    /// into the persisted outcome (see `RetentionState`) so a silently
-    /// failing nightly purge is visible on the Ops page, not just in logs.
+    /// Session-scoped advisory lock key for a scheduled pass ("debrisrt").
+    static let passLockKey: Int64 = 0x6465_6272_6973_7274
+
+    /// One scheduled pass, run by at most one replica at a time: every
+    /// instance schedules its own 24h loop, so without the lock N replicas
+    /// ran N overlapping purges of the same rows. A replica that finds the
+    /// lock held skips its turn — the holder is doing the same work.
     static func runScheduledPass(
+        days: Int, months: Int, on database: any Database, logger: Logger
+    ) async {
+        struct Acquired: Decodable { let acquired: Bool }
+        do {
+            try await database.withConnection { connection in
+                guard let sql = connection as? SQLDatabase else { return }
+                let acquired = try await sql.raw(
+                    "SELECT pg_try_advisory_lock(\(bind: passLockKey)) AS acquired"
+                ).first(decoding: Acquired.self)?.acquired == true
+                guard acquired else {
+                    logger.info("Retention pass skipped: another instance holds the retention lock")
+                    return
+                }
+                await runPurges(days: days, months: months, on: connection, logger: logger)
+                _ = try? await sql.raw("SELECT pg_advisory_unlock(\(bind: passLockKey))").run()
+            }
+        } catch {
+            logger.error("Retention pass could not start: \(String(reflecting: error))")
+        }
+    }
+
+    /// All purges, each failure logged AND folded into the persisted outcome
+    /// (see `RetentionState`) so a silently failing nightly purge is visible
+    /// on the Ops page, not just in logs.
+    private static func runPurges(
         days: Int, months: Int, on database: any Database, logger: Logger
     ) async {
         var reports = 0, metrics = 0, sessions = 0
@@ -141,6 +185,27 @@ enum Retention {
         } catch {
             failures.append("quotas: \(String(reflecting: error))")
             logger.error("Quota purge failed: \(String(reflecting: error))")
+        }
+        do {
+            let events = try await purgeAdminEvents(olderThanDays: days, on: database)
+            logger.info("Audit purge removed \(events) admin events")
+        } catch {
+            failures.append("admin-events: \(String(reflecting: error))")
+            logger.error("Admin-event purge failed: \(String(reflecting: error))")
+        }
+        do {
+            let rejections = try await purgeSchemaRejections(olderThanDays: days, on: database)
+            logger.info("Schema-rejection purge removed \(rejections) stale counters")
+        } catch {
+            failures.append("schema-rejections: \(String(reflecting: error))")
+            logger.error("Schema-rejection purge failed: \(String(reflecting: error))")
+        }
+        do {
+            let maps = try await purgeSymbolMaps(olderThanDays: days, on: database)
+            logger.info("Symbol-map purge removed \(maps) maps for retired versions")
+        } catch {
+            failures.append("symbol-maps: \(String(reflecting: error))")
+            logger.error("Symbol-map purge failed: \(String(reflecting: error))")
         }
         do {
             try await RetentionState.record(
@@ -207,6 +272,73 @@ enum Retention {
         return row?.count ?? 0
     }
 
+    /// The audit trail names people (actor emails, and access-list entries in
+    /// `target`), so it ages out on the same window as everything else.
+    @discardableResult
+    static func purgeAdminEvents(olderThanDays days: Int, on database: any Database) async throws -> Int {
+        try await deleteCounting(
+            "DELETE FROM admin_events WHERE day < \(bind: cutoff(olderThanDays: days)) RETURNING 1",
+            on: database
+        )
+    }
+
+    /// A rejection counter last bumped before the window describes a fleet
+    /// that has since updated (or gone); keeping it forever is unbounded.
+    @discardableResult
+    static func purgeSchemaRejections(
+        olderThanDays days: Int, on database: any Database
+    ) async throws -> Int {
+        try await deleteCounting(
+            "DELETE FROM schema_rejections WHERE last_seen < \(bind: cutoff(olderThanDays: days)) RETURNING 1",
+            on: database
+        )
+    }
+
+    /// Symbol maps are build artifacts, not user data, but they are the
+    /// largest rows in the database and one arrives per binary per build.
+    /// A map goes once its version has no crash or metric reports left in
+    /// the window — nothing remains for it to symbolicate — and it was
+    /// itself uploaded before the window (a fresh upload for a version that
+    /// hasn't reported yet stays).
+    @discardableResult
+    static func purgeSymbolMaps(olderThanDays days: Int, on database: any Database) async throws -> Int {
+        let cutoff = cutoff(olderThanDays: days)
+        return try await deleteCounting(
+            """
+            DELETE FROM symbol_maps sm
+            WHERE sm.created_on < \(bind: cutoff)
+              AND NOT EXISTS (
+                  SELECT 1 FROM crash_reports cr
+                  WHERE cr.app_id = sm.app_id AND cr.app_version = sm.app_version
+                    AND cr.received_on >= \(bind: cutoff)
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM metrics_reports mr
+                  WHERE mr.app_id = sm.app_id AND mr.app_version = sm.app_version
+                    AND mr.received_on >= \(bind: cutoff)
+              )
+            RETURNING 1
+            """,
+            on: database
+        )
+    }
+
+    static func cutoff(olderThanDays days: Int, now: Date = Date()) -> Date {
+        Calendar(identifier: .gregorian).date(byAdding: .day, value: -days, to: now)!
+    }
+
+    /// Runs a `DELETE … RETURNING 1` and returns how many rows it removed.
+    private static func deleteCounting(_ delete: SQLQueryString, on database: any Database) async throws -> Int {
+        guard let sql = database as? SQLDatabase else {
+            throw Abort(.internalServerError, reason: "Retention requires a SQL database")
+        }
+        struct CountRow: Decodable { let count: Int }
+        let row = try await sql.raw(
+            "WITH deleted AS (\(delete)) SELECT COUNT(*)::INT AS count FROM deleted"
+        ).first(decoding: CountRow.self)
+        return row?.count ?? 0
+    }
+
     /// Deletes dashboard sessions whose stored expiry has passed and returns
     /// how many rows were removed. Every session carries an expiry (an hour
     /// for pre-login OIDC-flow sessions, seven days once authenticated); rows
@@ -235,7 +367,7 @@ enum Retention {
 }
 
 /// Runs the retention purges once at boot and then every 24 hours, logging
-/// each run's deleted counts. Registered from configure.swift (skipped in the
+/// each run's deleted counts, and purges expired sessions hourly between. Registered from configure.swift (skipped in the
 /// test environment). The window comes from `RETENTION_MONTHS` (default 6;
 /// clamped to 1...24, unparseable values fall back with a warning) — there is
 /// no disable value. Expired sessions are purged on the same schedule so
@@ -251,12 +383,24 @@ final class RetentionScheduler: LifecycleHandler, @unchecked Sendable {
         let database = application.db
         let logger = application.logger
         task = Task.detached {
+            var tick = 0
             while Task.isCancelled == false {
-                await Retention.runScheduledPass(
-                    days: days, months: months, on: database, logger: logger
-                )
+                switch Retention.work(forTick: tick) {
+                case .fullPass:
+                    await Retention.runScheduledPass(
+                        days: days, months: months, on: database, logger: logger
+                    )
+                case .sessionsOnly:
+                    do {
+                        let sessions = try await Retention.purgeExpiredSessions(on: database)
+                        logger.debug("Session purge removed \(sessions) expired dashboard sessions")
+                    } catch {
+                        logger.error("Session purge failed: \(String(reflecting: error))")
+                    }
+                }
+                tick += 1
                 do {
-                    try await Task.sleep(for: Retention.interval)
+                    try await Task.sleep(for: Retention.sessionPurgeInterval)
                 } catch {
                     break
                 }

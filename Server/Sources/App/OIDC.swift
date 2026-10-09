@@ -56,6 +56,32 @@ struct OIDCMetadata: Content {
     }
 }
 
+enum OIDCMetadataError: Error, Equatable {
+    case issuerMismatch
+    case insecureEndpoint(String)
+}
+
+/// Checks a discovery document before any of its endpoints are used. The
+/// id_token is accepted unsigned on the strength of arriving over TLS from
+/// the token endpoint, so in production every URL in play must be https —
+/// otherwise anyone on the path to the IdP could mint any email, the
+/// admin's included. Discovery's `issuer` must also be the configured one
+/// (OIDC Discovery §4.3), so a document served for another issuer is refused.
+func validateMetadata(
+    _ metadata: OIDCMetadata, config: OIDCConfig, requireHTTPS: Bool
+) throws {
+    let issuer = metadata.issuer.hasSuffix("/") ? String(metadata.issuer.dropLast()) : metadata.issuer
+    guard issuer == config.issuer else { throw OIDCMetadataError.issuerMismatch }
+    guard requireHTTPS else { return }
+    for url in [config.issuer, metadata.authorizationEndpoint, metadata.tokenEndpoint] {
+        guard
+            let components = URLComponents(string: url),
+            components.scheme?.lowercased() == "https",
+            components.host?.isEmpty == false
+        else { throw OIDCMetadataError.insecureEndpoint(url) }
+    }
+}
+
 struct OIDCTokenResponse: Content {
     let idToken: String
 
@@ -67,17 +93,31 @@ struct OIDCTokenResponse: Content {
 // MARK: - ID token claims and validation
 
 /// The id_token claims Debris relies on. `aud` may be a string or an array per
-/// the OIDC spec; `email_verified` may be absent.
+/// the OIDC spec; `azp` and `email_verified` may be absent.
 struct IDTokenClaims: Codable {
     let iss: String
     let aud: Audience
+    let azp: String?
     let exp: Double
     let nonce: String?
     let email: String?
     let emailVerified: Bool?
 
+    init(
+        iss: String, aud: Audience, azp: String? = nil, exp: Double, nonce: String?,
+        email: String?, emailVerified: Bool?
+    ) {
+        self.iss = iss
+        self.aud = aud
+        self.azp = azp
+        self.exp = exp
+        self.nonce = nonce
+        self.email = email
+        self.emailVerified = emailVerified
+    }
+
     enum CodingKeys: String, CodingKey {
-        case iss, aud, exp, nonce, email
+        case iss, aud, azp, exp, nonce, email
         case emailVerified = "email_verified"
     }
 
@@ -120,6 +160,7 @@ enum OIDCError: Error {
 enum IDTokenValidationError: Error, Equatable {
     case issuerMismatch
     case audienceMismatch
+    case authorizedPartyMismatch
     case expired
     case nonceMismatch
     case emailMissing
@@ -139,12 +180,25 @@ func decodeIDTokenClaims(_ idToken: String) throws -> IDTokenClaims {
 
 /// Validates the claims and returns the lowercased email. Authorization is
 /// separate: the caller checks the returned email against the DB access list.
+///
+/// `requireVerifiedEmail` is set while the access list holds any `@domain`
+/// entry: on an IdP that lets users set their own address, an unverified
+/// `anyone@company.com` would otherwise match `@company.com`. An explicit
+/// `email_verified: false` is always refused.
 func validateIDToken(
-    _ claims: IDTokenClaims, config: OIDCConfig, expectedNonce: String, now: Date = Date()
+    _ claims: IDTokenClaims, config: OIDCConfig, expectedNonce: String,
+    requireVerifiedEmail: Bool = false, now: Date = Date()
 ) throws -> String {
     guard claims.iss == config.issuer else { throw IDTokenValidationError.issuerMismatch }
     guard claims.aud.values.contains(config.clientID) else {
         throw IDTokenValidationError.audienceMismatch
+    }
+    // OIDC Core §3.1.3.7: with several audiences (or any azp at all) the
+    // token must have been issued to this client specifically.
+    if claims.aud.values.count > 1 || claims.azp != nil {
+        guard claims.azp == config.clientID else {
+            throw IDTokenValidationError.authorizedPartyMismatch
+        }
     }
     guard claims.exp > now.timeIntervalSince1970 else { throw IDTokenValidationError.expired }
     guard let nonce = claims.nonce, nonce == expectedNonce else {
@@ -153,8 +207,9 @@ func validateIDToken(
     guard let email = claims.email, email.isEmpty == false else {
         throw IDTokenValidationError.emailMissing
     }
-    // email_verified must be true when present; absence is tolerated.
-    if let verified = claims.emailVerified, verified == false {
+    if claims.emailVerified == false
+        || (requireVerifiedEmail && claims.emailVerified != true)
+    {
         throw IDTokenValidationError.emailNotVerified
     }
     return email.lowercased()
@@ -195,16 +250,41 @@ protocol OIDCClient: Sendable {
     ) async throws -> OIDCTokenResponse
 }
 
+/// Per-issuer discovery documents with a TTL, so a rotated endpoint (or a
+/// document fetched during an incident) is re-read within the hour instead
+/// of living for the process lifetime. Only successful fetches are stored.
+struct DiscoveryCache: Sendable {
+    static let ttl: TimeInterval = 60 * 60
+
+    private struct Entry: Sendable {
+        let metadata: OIDCMetadata
+        let fetchedAt: Date
+    }
+
+    private var entries: [String: Entry] = [:]
+
+    func lookup(_ issuer: String, now: Date) -> OIDCMetadata? {
+        guard let entry = entries[issuer], now.timeIntervalSince(entry.fetchedAt) < Self.ttl else {
+            return nil
+        }
+        return entry.metadata
+    }
+
+    mutating func store(_ metadata: OIDCMetadata, for issuer: String, now: Date) {
+        entries[issuer] = Entry(metadata: metadata, fetchedAt: now)
+    }
+}
+
 /// Live client backed by Vapor's HTTP client. Caches discovery per issuer.
 final class LiveOIDCClient: OIDCClient {
-    private let cache = NIOLockedValueBox<[String: OIDCMetadata]>([:])
+    private let cache = NIOLockedValueBox(DiscoveryCache())
 
     func metadata(_ req: Request, issuer: String) async throws -> OIDCMetadata {
-        if let cached = cache.withLockedValue({ $0[issuer] }) { return cached }
+        if let cached = cache.withLockedValue({ $0.lookup(issuer, now: Date()) }) { return cached }
         let response = try await req.client.get(URI(string: issuer + "/.well-known/openid-configuration"))
         guard response.status == .ok else { throw OIDCError.discoveryFailed }
         let metadata = try response.content.decode(OIDCMetadata.self)
-        cache.withLockedValue { $0[issuer] = metadata }
+        cache.withLockedValue { $0.store(metadata, for: issuer, now: Date()) }
         return metadata
     }
 

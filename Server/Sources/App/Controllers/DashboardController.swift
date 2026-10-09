@@ -4,6 +4,10 @@ import Vapor
 /// every other screen behind it. The per-screen controllers live in
 /// Controllers/Dashboard/; shared row types and helpers in DashboardShared.
 struct DashboardController: RouteCollection {
+    /// The sessions middleware (plus production cookie hardening), applied to
+    /// the dashboard group only — see routes.swift.
+    let sessionMiddleware: [any Middleware]
+
     static let pageSize = 50
     /// Largest page for which `page * pageSize + 1` still fits in Int, so
     /// offset arithmetic can never overflow (and trap) on a crafted `?page=`.
@@ -13,7 +17,7 @@ struct DashboardController: RouteCollection {
     static let userCountFloor = 5
 
     func boot(routes: RoutesBuilder) throws {
-        let dashboard = routes.grouped(SecurityHeadersMiddleware()).grouped("dashboard")
+        let dashboard = routes.grouped("dashboard").grouped(sessionMiddleware)
         try dashboard.register(collection: DashboardAuthController())
 
         let authed = dashboard.grouped(DashboardAuthMiddleware())

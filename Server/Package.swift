@@ -7,8 +7,10 @@ let package = Package(
         .macOS(.v15)
     ],
     dependencies: [
-        // Sibling checkout during development; pin to a tagged git URL for
-        // production deployment.
+        // The sibling SDK checkout (DebrisModels, the wire contract). Images
+        // are built the same way: CI checks the SDK out beside this repo and
+        // records its commit in the io.debris.sdk-commit OCI label (see the
+        // Dockerfile header).
         .package(path: "../Debris"),
         .package(url: "https://github.com/vapor/vapor.git", from: "4.106.0"),
         .package(url: "https://github.com/vapor/fluent.git", from: "4.9.0"),

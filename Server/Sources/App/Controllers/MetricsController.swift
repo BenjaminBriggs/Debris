@@ -105,6 +105,12 @@ struct MetricsController: RouteCollection {
                 reason: "Count outside 0...\(Self.maxCountValue)"
             )
         }
+        guard submission.reports.allSatisfy(WireLimits.withinLimits) else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "A version, OS, device or platform string exceeds its length limit"
+            )
+        }
         // Same weighting as /reports: an unvalidated 0 here made every
         // session aggregate divide by zero and 500 the overview for 30 days.
         guard submission.reports.allSatisfy({ IngestController.sampleRateValid($0.sampleRate) }) else {
@@ -123,7 +129,33 @@ struct MetricsController: RouteCollection {
             )
         }
 
-        let models = submission.reports.map { MetricsReportModel(report: $0, appID: app.id) }
+        let rows = try submission.reports.map {
+            try Self.prepare(MetricsReportModel(report: $0, appID: app.id))
+        }
+        guard let sql = req.db as? SQLDatabase else {
+            throw Abort(.internalServerError)
+        }
+
+        // Same budget and two-step charge as /reports (see IngestQuota):
+        // stored rows are retries and free; an exhausted budget is refused
+        // before the insert.
+        struct Stored: Decodable {
+            let clientReportID: UUID
+
+            enum CodingKeys: String, CodingKey {
+                case clientReportID = "client_report_id"
+            }
+        }
+        let stored = Set(try await sql.raw(
+            """
+            SELECT client_report_id FROM metrics_reports
+            WHERE app_id = \(bind: app.id)
+              AND client_report_id = ANY(\(bind: rows.map(\.model.clientReportID)))
+            """
+        ).all(decoding: Stored.self).map(\.clientReportID))
+        let fresh = rows.filter { stored.contains($0.model.clientReportID) == false }
+        try await IngestQuota.precheck(
+            rows: fresh.count, bytes: fresh.reduce(0) { $0 + $1.bytes }, appID: app.id, on: sql)
 
         // Transactional multi-row insert with ON CONFLICT DO NOTHING —
         // identical idempotency contract to /api/v1/reports; chunked by the
@@ -132,24 +164,28 @@ struct MetricsController: RouteCollection {
             guard let sql = database as? SQLDatabase else {
                 throw Abort(.internalServerError)
             }
-            var newRows = 0
-            for start in stride(from: 0, to: models.count, by: Self.insertChunkRows) {
-                let chunk = models[start..<min(start + Self.insertChunkRows, models.count)]
+            var inserted = Set<UUID>()
+            for start in stride(from: 0, to: fresh.count, by: Self.insertChunkRows) {
+                let chunk = fresh[start..<min(start + Self.insertChunkRows, fresh.count)]
                 var insert = sql.insert(into: "metrics_reports").columns(Self.insertColumns)
-                for model in chunk {
-                    insert = insert.values(try Self.insertRow(for: model))
+                for row in chunk {
+                    insert = insert.values(row.values)
                 }
-                let inserted = try await insert
+                let ids = try await insert
                     .ignoringConflicts(with: ["app_id", "client_report_id"])
                     .returning("id")
                     .all()
-                newRows += inserted.count
+                    .map { try $0.decode(column: "id", as: UUID.self) }
+                inserted.formUnion(ids)
             }
-            // Same per-app daily budget as /reports; duplicates stay free.
-            try await IngestQuota.charge(rows: newRows, appID: app.id, on: sql)
-            return newRows
+            try await IngestQuota.charge(
+                rows: inserted.count,
+                bytes: fresh.filter { inserted.contains($0.id) }.reduce(0) { $0 + $1.bytes },
+                appID: app.id, on: sql
+            )
+            return inserted.count
         }
-        let duplicates = models.count - accepted
+        let duplicates = rows.count - accepted
 
         let response = Response(status: .accepted)
         try response.content.encode(
@@ -253,14 +289,23 @@ struct MetricsController: RouteCollection {
     /// invariant should not depend on the batch cap).
     static let insertChunkRows = 65_535 / insertColumns.count
 
-    private static func insertRow(for model: MetricsReportModel) throws -> [any SQLExpression] {
+    /// One row ready to insert, with the payload bytes the quota charges.
+    struct PreparedRow {
+        let id: UUID
+        let model: MetricsReportModel
+        let values: [any SQLExpression]
+        let bytes: Int
+    }
+
+    private static func prepare(_ model: MetricsReportModel) throws -> PreparedRow {
         func optional(_ value: (any Encodable & Sendable)?) -> any SQLExpression {
             value.map { SQLBind($0) } ?? SQLLiteral.null
         }
+        let id = UUID()
         let payload = String(decoding: try JSONEncoder().encode(model.payload), as: UTF8.self)
 
-        return [
-            SQLBind(UUID()),
+        let values: [any SQLExpression] = [
+            SQLBind(id),
             SQLBind(model.clientReportID),
             SQLBind(model.$app.id),
             SQLBind(model.receivedOn),
@@ -277,5 +322,6 @@ struct MetricsController: RouteCollection {
             optional(model.installToken),
             optional(model.sampleRate),
         ]
+        return PreparedRow(id: id, model: model, values: values, bytes: payload.utf8.count)
     }
 }

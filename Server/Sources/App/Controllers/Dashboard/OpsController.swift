@@ -29,6 +29,7 @@ struct OpsController: RouteCollection, DashboardHelpers {
         let sessionsPurged: Int
         let failure: String
         let ingestDailyRowLimit: Int
+        let ingestDailyByteLimit: String
         /// Latest admin actions, newest day first.
         let events: [AdminEventRow]
         let activeTab: String
@@ -53,6 +54,7 @@ struct OpsController: RouteCollection, DashboardHelpers {
             sessionsPurged: snapshot?.sessionsPurged ?? 0,
             failure: snapshot?.failure ?? "",
             ingestDailyRowLimit: IngestQuota.dailyRowLimit(),
+            ingestDailyByteLimit: "\(IngestQuota.dailyByteLimit() / (1 << 20)) MiB",
             events: events.map {
                 AdminEventRow(
                     day: dayString($0.day), actor: $0.actor,

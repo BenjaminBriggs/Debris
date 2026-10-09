@@ -105,6 +105,14 @@ struct MetricsController: RouteCollection {
                 reason: "Count outside 0...\(Self.maxCountValue)"
             )
         }
+        // Same weighting as /reports: an unvalidated 0 here made every
+        // session aggregate divide by zero and 500 the overview for 30 days.
+        guard submission.reports.allSatisfy({ IngestController.sampleRateValid($0.sampleRate) }) else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "sampleRate must be in \(SampleRateLimits.range)"
+            )
+        }
         // The key only permits submitting reports for its own bundle ID. A nil
         // bundle ID (nil metric environment) is accepted and attributed to the
         // key's app — the key already identifies it.

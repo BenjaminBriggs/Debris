@@ -6,10 +6,13 @@ import Vapor
 /// Aggregations for the dashboard, as raw SQL — Fluent's query builder is a
 /// poor fit for GROUP BY.
 ///
-/// Sampling: report rows carry the client's `sample_rate` ((0...1], NULL = 1).
-/// Count aggregates weight each row by 1/rate so a sampled fleet reads as an
-/// estimated total; distinct-device counts weight each distinct token the
-/// same way. Group/version *cardinalities* (how many groups, how many
+/// Sampling: report rows carry the client's `sample_rate`
+/// (`SampleRateLimits.range`, NULL = 1; enforced at ingest and by a CHECK
+/// constraint). Count aggregates weight each row by 1/rate so a sampled
+/// fleet reads as an estimated total; distinct-device counts weight each
+/// distinct token the same way. Weighted sums are bigint: at the 0.001
+/// floor one row weighs 1000, which outgrows int4 well inside a retention
+/// window. Group/version *cardinalities* (how many groups, how many
 /// versions) stay unweighted — sampling thins rows, not categories.
 enum StatsQueries {
     struct DayCount: Codable {
@@ -63,14 +66,14 @@ enum StatsQueries {
         
         if let appID {
             query = """
-                SELECT received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+                SELECT received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
                 FROM crash_reports
                 WHERE received_on > CURRENT_DATE - \(literal: days) AND app_id = \(bind: appID)
                 GROUP BY received_on ORDER BY received_on
                 """
         } else {
             query = """
-                SELECT received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+                SELECT received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
                 FROM crash_reports
                 WHERE received_on > CURRENT_DATE - \(literal: days)
                 GROUP BY received_on ORDER BY received_on
@@ -97,7 +100,7 @@ enum StatsQueries {
         
         return try await sql.raw(
             """
-            SELECT signature, received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+            SELECT signature, received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
             FROM crash_reports
             WHERE signature = ANY(\(bind: signatures))
               AND received_on > CURRENT_DATE - \(literal: days) \(scope)
@@ -122,7 +125,7 @@ enum StatsQueries {
         guard let sql = db as? SQLDatabase else { return [] }
         return try await sql.raw(
             """
-            SELECT app_id, received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+            SELECT app_id, received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
             FROM crash_reports
             WHERE received_on > CURRENT_DATE - \(literal: days)
             GROUP BY app_id, received_on ORDER BY received_on
@@ -146,7 +149,7 @@ enum StatsQueries {
         let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
         let rows = try await sql.raw(
             """
-            SELECT signature, round(sum(w))::int AS users FROM (
+            SELECT signature, round(sum(w))::bigint AS users FROM (
                 SELECT signature, install_token,
                        max(1.0 / COALESCE(sample_rate, 1)) AS w
                 FROM crash_reports
@@ -246,7 +249,7 @@ enum StatsQueries {
         // count once in the total, so the total groups by token alone.
         let rows = try await sql.raw(
             """
-            SELECT app_version, COALESCE(round(sum(w)), 0)::int AS users FROM (
+            SELECT app_version, COALESCE(round(sum(w)), 0)::bigint AS users FROM (
                 SELECT app_version, install_token,
                        max(1.0 / COALESCE(sample_rate, 1)) AS w
                 FROM metrics_reports
@@ -264,7 +267,7 @@ enum StatsQueries {
         }
         let totalRow = try await sql.raw(
             """
-            SELECT COALESCE(round(sum(w)), 0)::int AS users FROM (
+            SELECT COALESCE(round(sum(w)), 0)::bigint AS users FROM (
                 SELECT install_token, max(1.0 / COALESCE(sample_rate, 1)) AS w
                 FROM metrics_reports
                 WHERE app_id = \(bind: appID)
@@ -289,13 +292,13 @@ enum StatsQueries {
         let query: SQLQueryString
         if let appID {
             query = """
-                SELECT kind AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+                SELECT kind AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
                 FROM crash_reports WHERE app_id = \(bind: appID)
                 GROUP BY kind ORDER BY count DESC
                 """
         } else {
             query = """
-                SELECT kind AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+                SELECT kind AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
                 FROM crash_reports GROUP BY kind ORDER BY count DESC
                 """
         }
@@ -319,7 +322,7 @@ enum StatsQueries {
             scope = "\(scope) AND app_id = \(bind: appID)"
         }
         let query: SQLQueryString = """
-            SELECT \(columnRef)::text AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+            SELECT \(columnRef)::text AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
             FROM crash_reports
             WHERE \(columnRef) IS NOT NULL \(scope)
             GROUP BY \(columnRef) ORDER BY count DESC LIMIT \(literal: limit)
@@ -345,7 +348,7 @@ enum StatsQueries {
         let limitClause: SQLQueryString = limit.map { "LIMIT \(literal: $0)" } ?? ""
         let query: SQLQueryString = """
             SELECT COALESCE(platform, 'iOS') || ' ' || \(unsafeRaw: versionSQL) AS label,
-                   round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+                   round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
             FROM crash_reports
             WHERE os_version IS NOT NULL \(scope)
             GROUP BY label ORDER BY count DESC \(limitClause)
@@ -368,7 +371,7 @@ enum StatsQueries {
         }
         let rows = try await sql.raw(
             """
-            SELECT app_id, round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count
+            SELECT app_id, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
             FROM crash_reports GROUP BY app_id
             """
         ).all(decoding: Row.self)
@@ -402,8 +405,8 @@ enum StatsQueries {
             """
             SELECT app_id, app_version,
                    COALESCE(is_testflight_app, false) AS is_testflight,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::int AS crashes,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::int AS ooms
+                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::bigint AS crashes,
+                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::bigint AS ooms
             FROM crash_reports
             WHERE received_on > CURRENT_DATE - \(literal: days)
             GROUP BY app_id, app_version, COALESCE(is_testflight_app, false)
@@ -622,7 +625,7 @@ enum StatsQueries {
             WITH g AS (
                 SELECT signature,
                        min(kind) AS kind,
-                       round(sum(1.0 / COALESCE(sample_rate, 1)))::int AS count,
+                       round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count,
                        min(received_on) AS first_seen,
                        max(received_on) AS last_seen,
                        count(DISTINCT app_version)::int AS versions,
@@ -687,9 +690,9 @@ enum StatsQueries {
         return try await sql.raw(
             """
             SELECT app_version, build_number,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::int AS crashes,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::int AS ooms,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.hang.rawValue))), 0)::int AS hangs,
+                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::bigint AS crashes,
+                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::bigint AS ooms,
+                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.hang.rawValue))), 0)::bigint AS hangs,
                    count(DISTINCT signature)::int AS groups,
                    bool_or(COALESCE(is_testflight_app, false) = false) AS has_production,
                    bool_or(COALESCE(is_testflight_app, false)) AS has_testflight,

@@ -12,9 +12,12 @@ public struct ExtractionError: Error, CustomStringConvertible {
 /// `dwarfdump --uuid`, then per arch slice `otool -l` + `nm --defined-only -n`,
 /// optionally piping all names through one batched `swift demangle` call.
 ///
-/// Each arch slice has its own UUID and becomes its own symbol map. If two
-/// inputs yield the same UUID (same dSYM passed twice), later ones are dropped
-/// with a warning. Server caps are enforced client-side with clear errors.
+/// Each arch slice has its own UUID and becomes its own symbol map. dSYM
+/// inputs are processed first, so when a dSYM and a binary share a UUID the
+/// dSYM's full symbol table wins and the binary is skipped with a warning.
+/// A binary with no local text symbols is stripped and rejected: its map
+/// would name every frame after the nearest export (`main`). Names over the
+/// server's length cap are truncated rather than failing the upload.
 public struct SymbolExtractor: Sendable {
     private let runner: any ToolRunning
     private let warn: @Sendable (String) -> Void
@@ -42,58 +45,62 @@ public struct SymbolExtractor: Sendable {
             throw ExtractionError("--build-number must be 1...64 characters")
         }
 
-        var seenUUIDs: Set<UUID> = []
+        // dSYM-derived binaries first (stable within each group).
+        let binaryPaths = try inputPaths.flatMap(resolveBinaries(at:))
+        let ordered = binaryPaths.filter(Self.isInDSYM) + binaryPaths.filter { Self.isInDSYM($0) == false }
+
+        var seenUUIDs: [UUID: String] = [:]
         var maps: [SymbolMap] = []
-        for inputPath in inputPaths {
-            for binaryPath in try resolveBinaries(at: inputPath) {
-                let binaryName = URL(fileURLWithPath: binaryPath).lastPathComponent
-                guard SymbolUploadLimits.binaryNameLength.contains(binaryName.count) else {
-                    throw ExtractionError(
-                        "binary name '\(binaryName)' must be 1...256 characters"
-                    )
-                }
-
-                let slices = DwarfdumpParser.parse(
-                    try runner.run("dwarfdump", ["--uuid", binaryPath], stdin: nil)
+        for binaryPath in ordered {
+            let binaryName = URL(fileURLWithPath: binaryPath).lastPathComponent
+            guard SymbolUploadLimits.binaryNameLength.contains(binaryName.count) else {
+                throw ExtractionError(
+                    "binary name '\(binaryName)' must be 1...256 characters"
                 )
-                guard slices.isEmpty == false else {
-                    throw ExtractionError(
-                        "no Mach-O UUID found in \(binaryPath) — is it a binary or dSYM?"
-                    )
-                }
+            }
 
-                for slice in slices {
-                    guard seenUUIDs.insert(slice.uuid).inserted else {
-                        warn("dropping duplicate UUID \(slice.uuid.uuidString) (\(binaryPath))")
-                        continue
-                    }
-                    maps.append(
-                        try extractMap(
-                            binaryPath: binaryPath, binaryName: binaryName, slice: slice
-                        )
-                    )
+            let slices = DwarfdumpParser.parse(
+                try runner.run("dwarfdump", ["--uuid", binaryPath], stdin: nil)
+            )
+            guard slices.isEmpty == false else {
+                throw ExtractionError(
+                    "no Mach-O UUID found in \(binaryPath) — is it a binary or dSYM?"
+                )
+            }
+
+            for slice in slices {
+                if let earlier = seenUUIDs[slice.uuid] {
+                    warn("dropping duplicate UUID \(slice.uuid.uuidString) (\(binaryPath)); "
+                        + "using \(earlier)")
+                    continue
                 }
+                seenUUIDs[slice.uuid] = binaryPath
+                maps.append(
+                    try extractMap(
+                        binaryPath: binaryPath, binaryName: binaryName, slice: slice
+                    )
+                )
             }
         }
 
         guard maps.isEmpty == false else {
             throw ExtractionError("no symbol maps extracted")
         }
-        guard maps.count <= SymbolUploadLimits.maxSymbolMaps else {
-            throw ExtractionError(
-                "\(maps.count) symbol maps exceeds the limit of "
-                    + "\(SymbolUploadLimits.maxSymbolMaps) per upload"
-            )
-        }
 
         if demangle {
             maps = demangled(maps)
         }
-        try validateNames(maps)
+        maps = Self.truncatingLongNames(maps)
 
         return SymbolUploadPayload(
             appVersion: appVersion, buildNumber: buildNumber, symbolMaps: maps
         )
+    }
+
+    /// The DWARF binary inside a `.dSYM` bundle, however it was named on the
+    /// command line (the bundle, or the build-phase path to the DWARF file).
+    static func isInDSYM(_ binaryPath: String) -> Bool {
+        binaryPath.contains(".dSYM/Contents/Resources/DWARF/")
     }
 
     private func extractMap(
@@ -110,6 +117,13 @@ public struct SymbolExtractor: Sendable {
         let nmOutput = try runner.run(
             "nm", ["--defined-only", "-n", "-arch", slice.arch, binaryPath], stdin: nil
         )
+        guard NMParser.hasLocalTextSymbols(nmOutput) else {
+            throw ExtractionError(
+                "\(binaryPath) (\(slice.arch)) has no local symbols — it is stripped, and its "
+                    + "map would name every frame after an exported symbol like main. "
+                    + "Pass its .dSYM instead (e.g. MyApp.xcarchive/dSYMs/*.dSYM)."
+            )
+        }
         let symbols = NMParser.parse(nmOutput, textSegmentVMAddr: vmaddr)
         guard symbols.count <= SymbolUploadLimits.maxSymbolsPerMap else {
             throw ExtractionError(
@@ -118,7 +132,10 @@ public struct SymbolExtractor: Sendable {
             )
         }
         return SymbolMap(
-            binaryUUID: slice.uuid.uuidString, binaryName: binaryName, symbols: symbols
+            binaryUUID: slice.uuid.uuidString,
+            binaryName: binaryName,
+            symbols: symbols,
+            textSectionEnd: OtoolParser.textSectionEnd(otoolOutput, textSegmentVMAddr: vmaddr)
         )
     }
 
@@ -129,9 +146,10 @@ public struct SymbolExtractor: Sendable {
         guard fileManager.fileExists(atPath: path) else {
             throw ExtractionError("no such file: \(path)")
         }
-        guard path.hasSuffix(".dSYM") else { return [path] }
+        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+        guard trimmed.hasSuffix(".dSYM") else { return [path] }
 
-        let dwarfDirectory = URL(fileURLWithPath: path)
+        let dwarfDirectory = URL(fileURLWithPath: trimmed)
             .appendingPathComponent("Contents/Resources/DWARF")
         guard
             let contents = try? fileManager.contentsOfDirectory(
@@ -145,50 +163,58 @@ public struct SymbolExtractor: Sendable {
     }
 
     /// Pipes every symbol name through one batched `swift demangle -simplified`
-    /// invocation. A missing tool (or any mismatch in output shape) falls back
-    /// silently to mangled names.
+    /// invocation. A missing tool, or output that doesn't line up one name per
+    /// line, falls back to mangled names — with a warning, so a broken
+    /// toolchain doesn't silently degrade every upload.
     private func demangled(_ maps: [SymbolMap]) -> [SymbolMap] {
         let names = maps.flatMap { $0.symbols.map(\.name) }
         guard names.isEmpty == false else { return maps }
-        guard
-            let output = try? runner.run(
+        let output: String
+        do {
+            output = try runner.run(
                 "swift", ["demangle", "-simplified"],
                 stdin: names.joined(separator: "\n") + "\n"
             )
-        else { return maps }
+        } catch {
+            warn("swift demangle unavailable (\(error)); uploading mangled names")
+            return maps
+        }
 
         var lines = output.components(separatedBy: "\n")
-        if lines.count == names.count + 1, lines.last == "" {
+        if lines.last == "" {
             lines.removeLast()
         }
-        guard lines.count == names.count else { return maps }
+        guard lines.count == names.count else {
+            warn("swift demangle returned \(lines.count) lines for \(names.count) names; "
+                + "uploading mangled names")
+            return maps
+        }
 
         var index = 0
         return maps.map { map in
             var map = map
             map.symbols = map.symbols.map { symbol in
                 defer { index += 1 }
-                return Symbol(offset: symbol.offset, name: lines[index])
+                // An empty demangling keeps the mangled name.
+                let name = lines[index].isEmpty ? symbol.name : lines[index]
+                return Symbol(offset: symbol.offset, name: name)
             }
             return map
         }
     }
 
-    private func validateNames(_ maps: [SymbolMap]) throws {
-        for map in maps {
-            for symbol in map.symbols {
-                guard symbol.name.isEmpty == false else {
-                    throw ExtractionError(
-                        "empty symbol name at offset \(symbol.offset) in \(map.binaryName)"
-                    )
-                }
-                guard symbol.name.count <= SymbolUploadLimits.maxSymbolNameLength else {
-                    throw ExtractionError(
-                        "symbol name over \(SymbolUploadLimits.maxSymbolNameLength) "
-                            + "characters in \(map.binaryName): \(symbol.name.prefix(80))…"
-                    )
-                }
+    /// Long generic specializations demangle past the server's cap; one
+    /// such name must not fail the whole upload.
+    static func truncatingLongNames(_ maps: [SymbolMap]) -> [SymbolMap] {
+        let limit = SymbolUploadLimits.maxSymbolNameLength
+        return maps.map { map in
+            var map = map
+            map.symbols = map.symbols.map { symbol in
+                symbol.name.count <= limit
+                    ? symbol
+                    : Symbol(offset: symbol.offset, name: String(symbol.name.prefix(limit - 1)) + "…")
             }
+            return map
         }
     }
 }

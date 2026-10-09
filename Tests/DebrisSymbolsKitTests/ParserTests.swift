@@ -76,6 +76,17 @@ enum Fixture {
         #expect(symbols == [Symbol(offset: 0x4000, name: "_dylibSymbol")])
     }
 
+    @Test func localTextSymbolsDistinguishDSYMsFromStrippedBinaries() throws {
+        #expect(NMParser.hasLocalTextSymbols(try Fixture.text("nm-arm64")))
+        let stripped = """
+            0000000100000000 T __mh_execute_header
+            0000000100003f10 T _main
+                             U _objc_msgSend
+            0000000100008010 d __dyld_private
+            """
+        #expect(NMParser.hasLocalTextSymbols(stripped) == false)
+    }
+
     @Test func namesWithSpacesSurvive() {
         let output = "0000000100004000 t +[Model description]"
         let symbols = NMParser.parse(output, textSegmentVMAddr: vmaddr)
@@ -127,6 +138,27 @@ enum Fixture {
                vmaddr 0x0000000100008000
             """
         #expect(OtoolParser.textSegmentVMAddr(output) == nil)
+    }
+
+    @Test func textSectionEndIsRelativeToTheSegment() throws {
+        let output = try Fixture.text("otool-arm64")
+        // __text: 0x100003e50 + 0x400 − vmaddr; __stubs must not win.
+        #expect(OtoolParser.textSectionEnd(output, textSegmentVMAddr: 0x1_0000_0000) == 0x4250)
+    }
+
+    @Test func missingTextSectionYieldsNil() {
+        let output = """
+            Load command 1
+                  cmd LC_SEGMENT_64
+              segname __TEXT
+               vmaddr 0x0000000100000000
+            Section
+              sectname __stubs
+               segname __TEXT
+                  addr 0x0000000100004250
+                  size 0x0000000000000060
+            """
+        #expect(OtoolParser.textSectionEnd(output, textSegmentVMAddr: 0x1_0000_0000) == nil)
     }
 
     @Test func textSegnameOutsideSegment64IsIgnored() {

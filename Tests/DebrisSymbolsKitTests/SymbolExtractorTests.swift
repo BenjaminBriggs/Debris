@@ -34,11 +34,20 @@ struct FakeToolRunner: ToolRunning {
           segname __TEXT
            vmaddr 0x0000000100000000
         """
-    private static let x86NM = "0000000100001000 T _x86Main"
+    private static let x86NM = """
+        0000000100001000 T _x86Main
+        0000000100001100 t _x86Helper
+        """
+    /// What `nm` prints for a stripped release binary: exports only.
+    private static let strippedNM = """
+        0000000100000000 T __mh_execute_header
+        0000000100003f10 T _main
+        """
 
     /// Fake dSYM outputs: two arch slices, arm64 backed by the fixture files.
     private func makeRunner(
         invoked: Recorder? = nil,
+        strippedOutsideDSYMs: Bool = false,
         demangler: (@Sendable ([String]) -> [String])? = nil
     ) throws -> FakeToolRunner {
         let dwarfdump = try Fixture.text("dwarfdump-two-slices")
@@ -47,9 +56,11 @@ struct FakeToolRunner: ToolRunning {
         return FakeToolRunner { tool, arguments, stdin in
             invoked?.append(tool)
             let isARM = arguments.contains("arm64")
+            let isDSYM = arguments.contains { $0.contains(".dSYM/") }
             switch tool {
             case "dwarfdump": return dwarfdump
             case "otool": return isARM ? armOtool : Self.x86Otool
+            case "nm" where strippedOutsideDSYMs && isDSYM == false: return Self.strippedNM
             case "nm": return isARM ? armNM : Self.x86NM
             case "swift":
                 guard let demangler, let stdin else {
@@ -99,9 +110,14 @@ struct FakeToolRunner: ToolRunning {
             Symbol(offset: 0x41a0, name: "_$s5MyApp4blowyyF"),
         ])
 
+        #expect(arm.textSectionEnd == 0x4250)
+
         let x86 = payload.symbolMaps[1]
         #expect(x86.binaryUUID == "1A2B3C4D-5E6F-3A4B-8C9D-0E1F20304050")
-        #expect(x86.symbols == [Symbol(offset: 0x1000, name: "_x86Main")])
+        #expect(x86.symbols == [
+            Symbol(offset: 0x1000, name: "_x86Main"), Symbol(offset: 0x1100, name: "_x86Helper"),
+        ])
+        #expect(x86.textSectionEnd == nil)  // its otool output lists no sections
     }
 
     @Test func duplicateUUIDAcrossInputsIsDroppedWithWarning() throws {
@@ -118,8 +134,9 @@ struct FakeToolRunner: ToolRunning {
         )
 
         #expect(payload.symbolMaps.count == 2)  // not four
-        #expect(warnings.values.count == 2)
-        #expect(warnings.values.first?.contains("9F0DA0DE") == true)
+        let duplicates = warnings.values.filter { $0.contains("duplicate") }
+        #expect(duplicates.count == 2)
+        #expect(duplicates.first?.contains("9F0DA0DE") == true)
     }
 
     @Test func missingDemangleToolFallsBackToMangledNames() throws {
@@ -128,11 +145,13 @@ struct FakeToolRunner: ToolRunning {
 
         // makeRunner without a demangler throws for "swift", simulating a
         // toolchain without `swift demangle`.
-        let extractor = SymbolExtractor(runner: try makeRunner(), warn: { _ in })
+        let warnings = Recorder()
+        let extractor = SymbolExtractor(runner: try makeRunner(), warn: { warnings.append($0) })
         let payload = try extractor.extract(
             inputPaths: [dsym.path], appVersion: "1.2.0", buildNumber: "42", demangle: true
         )
         #expect(payload.symbolMaps[0].symbols.map(\.name).contains("_$s5MyApp4blowyyF"))
+        #expect(warnings.values.contains { $0.contains("swift demangle unavailable") })
     }
 
     @Test func demangleRewritesNamesAcrossAllMapsInOrder() throws {
@@ -148,7 +167,7 @@ struct FakeToolRunner: ToolRunning {
         )
         #expect(payload.symbolMaps[0].symbols.last == Symbol(offset: 0x41a0, name: "blow()"))
         #expect(payload.symbolMaps[0].symbols.first?.name == "__mh_execute_header")
-        #expect(payload.symbolMaps[1].symbols == [Symbol(offset: 0x1000, name: "_x86Main")])
+        #expect(payload.symbolMaps[1].symbols.first == Symbol(offset: 0x1000, name: "_x86Main"))
     }
 
     @Test func noDemangleSkipsTheSwiftInvocation() throws {
@@ -177,6 +196,78 @@ struct FakeToolRunner: ToolRunning {
         )
         #expect(payload.symbolMaps.count == 2)
         #expect(payload.symbolMaps[0].binaryName == binary.lastPathComponent)
+    }
+
+    /// A stripped binary's map would name every frame after the nearest
+    /// export (`main`); it is refused, naming the file.
+    @Test func strippedBinaryIsRejected() throws {
+        let binary = FileManager.default.temporaryDirectory
+            .appending(component: "debris-stripped-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: binary.path, contents: Data())
+        defer { try? FileManager.default.removeItem(at: binary) }
+
+        let extractor = SymbolExtractor(
+            runner: try makeRunner(strippedOutsideDSYMs: true), warn: { _ in })
+        let error = #expect(throws: ExtractionError.self) {
+            try extractor.extract(inputPaths: [binary.path], appVersion: "1.0", buildNumber: "1")
+        }
+        #expect(error?.description.contains(binary.path) == true)
+        #expect(error?.description.contains("dSYM") == true)
+    }
+
+    /// Passed the archive's binary and its dSYM (same UUIDs), the dSYM wins
+    /// whatever the argument order, and the stripped binary is skipped
+    /// rather than rejected.
+    @Test func dsymWinsOverABinaryWithTheSameUUID() throws {
+        let dsym = try makeDSYM()
+        defer { try? FileManager.default.removeItem(at: dsym) }
+        let binary = FileManager.default.temporaryDirectory
+            .appending(component: "debris-binary-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: binary.path, contents: Data())
+        defer { try? FileManager.default.removeItem(at: binary) }
+
+        let warnings = Recorder()
+        let extractor = SymbolExtractor(
+            runner: try makeRunner(strippedOutsideDSYMs: true),
+            warn: { warnings.append($0) })
+        let payload = try extractor.extract(
+            inputPaths: [binary.path, dsym.path], appVersion: "1.0", buildNumber: "1")
+
+        #expect(payload.symbolMaps.count == 2)
+        #expect(payload.symbolMaps[0].symbols.contains { $0.name == "_helperFunction" })
+        let duplicates = warnings.values.filter { $0.contains("duplicate") }
+        #expect(duplicates.count == 2)
+        #expect(duplicates.allSatisfy { $0.contains(binary.path) && $0.contains(".dSYM") })
+    }
+
+    /// Long generic specializations demangle past the server's cap; one must
+    /// not fail the whole upload.
+    @Test func overlongDemangledNamesAreTruncated() throws {
+        let dsym = try makeDSYM()
+        defer { try? FileManager.default.removeItem(at: dsym) }
+        let long = String(repeating: "Generic<", count: 1_000)
+        let runner = try makeRunner(demangler: { names in
+            names.map { $0 == "_$s5MyApp4blowyyF" ? long : $0 }
+        })
+        let payload = try SymbolExtractor(runner: runner, warn: { _ in })
+            .extract(inputPaths: [dsym.path], appVersion: "1.0", buildNumber: "1")
+
+        let name = try #require(payload.symbolMaps[0].symbols.last?.name)
+        #expect(name.count == SymbolUploadLimits.maxSymbolNameLength)
+        #expect(name.hasSuffix("…"))
+    }
+
+    @Test func misalignedDemangleOutputWarnsAndKeepsMangledNames() throws {
+        let dsym = try makeDSYM()
+        defer { try? FileManager.default.removeItem(at: dsym) }
+        let warnings = Recorder()
+        let runner = try makeRunner(demangler: { names in Array(names.dropLast()) })
+        let payload = try SymbolExtractor(runner: runner, warn: { warnings.append($0) })
+            .extract(inputPaths: [dsym.path], appVersion: "1.0", buildNumber: "1")
+
+        #expect(payload.symbolMaps[0].symbols.last?.name == "_$s5MyApp4blowyyF")
+        #expect(warnings.values.count == 1)
+        #expect(warnings.values.first?.contains("demangle") == true)
     }
 
     @Test func missingInputThrows() throws {

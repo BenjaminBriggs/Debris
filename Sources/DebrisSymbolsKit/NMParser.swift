@@ -43,4 +43,15 @@ public enum NMParser {
             .sorted { $0.key < $1.key }
             .map { Symbol(offset: $0.key, name: $0.value.name) }
     }
+
+    /// Whether any local (`t`) text symbol is present. A stripped release
+    /// binary keeps only a handful of exported `T` symbols (`_main`,
+    /// `__mh_execute_header`); mapped, it would label every frame with the
+    /// nearest of those.
+    public static func hasLocalTextSymbols(_ output: String) -> Bool {
+        output.split(whereSeparator: \.isNewline).contains { line in
+            let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+            return fields.count == 3 && fields[1] == "t" && UInt64(fields[0], radix: 16) != nil
+        }
+    }
 }

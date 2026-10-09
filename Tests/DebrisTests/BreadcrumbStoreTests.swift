@@ -100,4 +100,24 @@ import Testing
             .filter { $0.hasSuffix(".json") }
         #expect(logs.count == BreadcrumbStore.maxSessionLogs)
     }
+
+    /// Purge deletes the session log under the actor: the in-memory trail
+    /// must go with it, and later crumbs start a fresh log.
+    @Test func purgeDropsTheInMemoryTrail() async throws {
+        let base = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let directory = base.appending(component: "breadcrumbs")
+
+        let store = BreadcrumbStore(directory: directory, sessionStart: Date(timeIntervalSince1970: 1_000))
+        await store.add(message: "before purge", at: Date(timeIntervalSince1970: 1_001))
+        OptOutStore(baseDirectory: base).purgeLocalData()
+
+        #expect(await store.currentSessionBreadcrumbs().isEmpty)
+        await store.add(message: "after purge", at: Date(timeIntervalSince1970: 1_002))
+        #expect(await store.currentSessionBreadcrumbs().map(\.message) == ["after purge"])
+
+        // And the new trail is on disk for the next launch.
+        let next = BreadcrumbStore(directory: directory, sessionStart: Date(timeIntervalSince1970: 2_000))
+        #expect(await next.previousSessionBreadcrumbs().map(\.message) == ["after purge"])
+    }
 }

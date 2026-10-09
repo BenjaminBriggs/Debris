@@ -100,6 +100,40 @@ final class OptOutURLProtocolStub: URLProtocol {
         #expect(tokenAfter != tokenBefore)
     }
 
+    /// The opt-out marker is never deleted-then-rewritten, so a concurrent
+    /// reader can't see "opted in" mid-purge; opted-in purges leave nothing.
+    @Test func purgeWhileOptedInLeavesAnEmptyContainer() async throws {
+        let base = makeBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let breadcrumbs = BreadcrumbStore(directory: base.appending(component: "breadcrumbs"))
+        await breadcrumbs.add(message: "before purge")
+
+        let store = OptOutStore(baseDirectory: base)
+        store.purgeLocalData()
+
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: base.path)) == [])
+        #expect(store.isOptedOut == false)
+    }
+
+    /// A failed write (disk full) must not leave the user collected while
+    /// believing they opted out: the choice holds in-process and the
+    /// failure is reported.
+    @Test func optOutHoldsInProcessWhenItCannotBePersisted() throws {
+        let parent = makeBase()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: parent.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent.path)
+            try? FileManager.default.removeItem(at: parent)
+        }
+
+        let store = OptOutStore(baseDirectory: parent.appending(component: "Debris"))
+        #expect(store.setOptedOut(true) == false)
+        #expect(store.isOptedOut)
+        // Not persisted: a relaunch reads opted-in.
+        #expect(OptOutStore(baseDirectory: parent.appending(component: "Debris")).isOptedOut == false)
+    }
+
     @Test func optedOutCoordinatorNeverUploadsQueuedReports() async throws {
         let base = makeBase()
         defer { try? FileManager.default.removeItem(at: base) }

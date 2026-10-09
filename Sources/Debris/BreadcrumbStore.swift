@@ -10,6 +10,11 @@ import Foundation
 ///
 /// Privacy: crumb times are offsets from session start; wall-clock time is
 /// used only in local file names for ordering and never leaves the device.
+///
+/// A purge (`purgeLocalData()`) deletes the session log out from under this
+/// actor. Every entry point notices the missing file and drops the
+/// in-memory trail, so nothing recorded before a purge attaches to a report
+/// after it, and new crumbs land in a fresh log.
 actor BreadcrumbStore {
     static let maxBreadcrumbsPerSession = 100
     static let maxMessageLength = 200
@@ -36,6 +41,7 @@ actor BreadcrumbStore {
     /// `date` is captured at the call site so rapid crumbs keep correct
     /// offsets even when their tasks reach the actor out of order.
     func add(message: String, at date: Date = Date()) {
+        resetIfPurged()
         ensureSessionFile()
         crumbs.append(Breadcrumb(
             sessionOffsetSeconds: max(0, date.timeIntervalSince(sessionStart)),
@@ -51,11 +57,13 @@ actor BreadcrumbStore {
     /// This session's trail so far, oldest first — attached to non-fatals,
     /// which happen mid-session (crashes get the *previous* session's trail).
     func currentSessionBreadcrumbs() -> [Breadcrumb] {
-        crumbs
+        resetIfPurged()
+        return crumbs
     }
 
     /// The most recent completed session's trail, oldest first.
     func previousSessionBreadcrumbs() -> [Breadcrumb] {
+        resetIfPurged()
         ensureSessionFile()
         // Compare names, not URLs: directory listings return standardized
         // paths (/private/var/…) that never equal the /var/… we built.
@@ -66,6 +74,14 @@ actor BreadcrumbStore {
             let trail = try? JSONDecoder().decode([Breadcrumb].self, from: data)
         else { return [] }
         return trail.sorted { $0.sessionOffsetSeconds < $1.sessionOffsetSeconds }
+    }
+
+    /// The session log vanished (a purge): forget the trail and the dead
+    /// URL so the next write starts a fresh log.
+    private func resetIfPurged() {
+        guard let sessionURL, fileManager.fileExists(atPath: sessionURL.path) == false else { return }
+        crumbs = []
+        self.sessionURL = nil
     }
 
     private func ensureSessionFile() {

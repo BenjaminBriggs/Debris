@@ -57,12 +57,15 @@ func configure(_ app: Application) async throws {
     // instances share session state.
     app.sessions.use(.fluent)
     // Session cookie hardening. Secure only in production so plain-HTTP local
-    // dev still works; a TLS-terminating proxy is assumed in production.
+    // dev still works; a TLS-terminating proxy is assumed in production,
+    // where the `__Host-` prefix also makes browsers refuse the cookie unless
+    // it is Secure, host-only and Path=/ (no subdomain can plant or read it).
     let secureCookies = app.environment == .production
-    app.sessions.configuration.cookieName = "debris_session"
+    app.sessions.configuration.cookieName = secureCookies ? "__Host-debris_session" : "debris_session"
     app.sessions.configuration.cookieFactory = { sessionID in
         .init(
             string: sessionID.string,
+            path: "/",
             isSecure: secureCookies,
             isHTTPOnly: true,
             sameSite: .lax

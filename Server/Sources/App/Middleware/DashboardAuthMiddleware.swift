@@ -68,6 +68,26 @@ extension Request {
     }
 }
 
+/// Vapor clears a destroyed session with `HTTPCookies.Value.expired`, which
+/// isn't Secure — and browsers ignore any `__Host-` cookie (even an
+/// expiring one) that isn't. Production marks the session cookie Secure and
+/// host-only on the way out so logout actually clears it.
+struct SecureSessionCookieMiddleware: AsyncMiddleware {
+    let cookieName: String
+
+    func respond(to request: Request, chainingTo next: AsyncResponder) async throws -> Response {
+        let response = try await next.respond(to: request)
+        if var cookie = response.cookies[cookieName], cookie.isSecure == false {
+            cookie.isSecure = true
+            cookie.isHTTPOnly = true
+            cookie.path = "/"
+            cookie.domain = nil
+            response.cookies[cookieName] = cookie
+        }
+        return response
+    }
+}
+
 /// Belt and braces for the "no external requests" guarantee: even if a
 /// template ever slipped in a remote asset, the browser would refuse it.
 struct SecurityHeadersMiddleware: AsyncMiddleware {

@@ -9,6 +9,21 @@ enum Retention {
     static let daysPerMonth = 30
     static let monthsRange = 1...24
     static let interval: Duration = .seconds(24 * 60 * 60)
+    /// Expired sessions go hourly, not daily: every anonymous visit to the
+    /// sign-in page leaves a pre-login row, so a day's worth can pile up.
+    static let sessionPurgeInterval: Duration = .seconds(60 * 60)
+
+    enum ScheduledWork: Equatable {
+        case fullPass
+        case sessionsOnly
+    }
+
+    /// The scheduler ticks every `sessionPurgeInterval`; tick 0 (boot) and
+    /// every `interval` after it run the full pass, which includes sessions.
+    static func work(forTick tick: Int) -> ScheduledWork {
+        let ticksPerFullPass = Int(interval.components.seconds / sessionPurgeInterval.components.seconds)
+        return tick % ticksPerFullPass == 0 ? .fullPass : .sessionsOnly
+    }
 
     /// Parses `RETENTION_MONTHS` (1 month = 30 days). Unset or unparseable
     /// falls back to the default (6 months); numeric values outside 1...24
@@ -235,7 +250,7 @@ enum Retention {
 }
 
 /// Runs the retention purges once at boot and then every 24 hours, logging
-/// each run's deleted counts. Registered from configure.swift (skipped in the
+/// each run's deleted counts, and purges expired sessions hourly between. Registered from configure.swift (skipped in the
 /// test environment). The window comes from `RETENTION_MONTHS` (default 6;
 /// clamped to 1...24, unparseable values fall back with a warning) — there is
 /// no disable value. Expired sessions are purged on the same schedule so
@@ -251,12 +266,24 @@ final class RetentionScheduler: LifecycleHandler, @unchecked Sendable {
         let database = application.db
         let logger = application.logger
         task = Task.detached {
+            var tick = 0
             while Task.isCancelled == false {
-                await Retention.runScheduledPass(
-                    days: days, months: months, on: database, logger: logger
-                )
+                switch Retention.work(forTick: tick) {
+                case .fullPass:
+                    await Retention.runScheduledPass(
+                        days: days, months: months, on: database, logger: logger
+                    )
+                case .sessionsOnly:
+                    do {
+                        let sessions = try await Retention.purgeExpiredSessions(on: database)
+                        logger.debug("Session purge removed \(sessions) expired dashboard sessions")
+                    } catch {
+                        logger.error("Session purge failed: \(String(reflecting: error))")
+                    }
+                }
+                tick += 1
                 do {
-                    try await Task.sleep(for: Retention.interval)
+                    try await Task.sleep(for: Retention.sessionPurgeInterval)
                 } catch {
                     break
                 }

@@ -200,9 +200,52 @@ enum AppleFixture {
             "\"pid\"",
             "bundleIdentifier",  // carried as appBundleID only
             "24A5355p",  // OS build number deliberately dropped
+            "\"address\"",  // absolute frame addresses carry the shared-cache slide
+            "4000000000",  // the region table's large addresses
         ] {
             #expect(json.contains(excluded) == false, "wire must never carry \(excluded)")
         }
+    }
+
+    /// A stack-overflow-shaped chain is cut at the shared depth while
+    /// mapping, keeping the innermost frames, and survives the queue's
+    /// encoder.
+    @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
+    @Test func deepStacksAreTrimmedToTheWireLimits() async throws {
+        let depth = 240  // JSON-decodable by MetricKit, deeper than maxDepth
+        let url = try #require(
+            Bundle.module.url(forResource: "Fixtures/crash-diagnostic-report", withExtension: "json"))
+        var fixture = try #require(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var crash = try #require(fixture["crashDiagnostic"] as? [String: Any])
+        var tree = try #require(crash["callStackTree"] as? [String: Any])
+        var chain: [String: Any]?
+        for offset in (0..<depth).reversed() {
+            var frame: [String: Any] = [
+                "binaryUUID": "8ea6fe07-cd91-3d42-bb7a-4e3832aa9e5a",
+                "offsetIntoBinaryTextSegment": offset,
+                "sampleCount": 1,
+            ]
+            frame["subFrames"] = chain.map { [$0] } ?? []
+            chain = frame
+        }
+        tree["callStackThreads"] = [["threadAttributed": true, "rootFrames": [chain!]]]
+        crash["callStackTree"] = tree
+        fixture["crashDiagnostic"] = crash
+        let data = try JSONSerialization.data(withJSONObject: fixture)
+        let diagnosticReport = try JSONDecoder().decode(MetricKit.DiagnosticReport.self, from: data)
+
+        let report = try #require(DiagnosticMapper.report(from: diagnosticReport, collects: .crashes))
+        let mapped = report.diagnostics[0].callStackTree
+        #expect(mapped.depth == CallStackTree.Limits.maxDepth)
+        #expect(mapped.attributedThread?.flattenedFrames.first?.offsetIntoBinaryTextSegment == 0)
+
+        let pending = FileManager.default.temporaryDirectory
+            .appending(component: "debris-deep-stack-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: pending) }
+        let store = PendingReportStore(directory: pending)
+        try await store.save(report)
+        #expect(await store.pendingReports() == [report])
     }
 
     @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)

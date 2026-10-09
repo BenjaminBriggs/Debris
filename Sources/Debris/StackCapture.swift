@@ -18,7 +18,10 @@ enum StackCapture {
         var resolved: [CallStackTree.Frame] = []
 
         #if canImport(MachO)
-        for number in Thread.callStackReturnAddresses.dropFirst(dropped) {
+        // Capped at the shared wire depth, innermost (capture site) first.
+        let returnAddresses = Thread.callStackReturnAddresses
+            .dropFirst(dropped).prefix(CallStackTree.Limits.maxDepth)
+        for number in returnAddresses {
             let address = UInt64(number.uintValue)
             var info = Dl_info()
             guard
@@ -53,7 +56,7 @@ enum StackCapture {
             callStackPerThread: true,
             threads: [.init(threadAttributed: true, rootFrames: chain.map { [$0] } ?? [])],
             binaryInfo: binaryInfo
-        )
+        ).limited()
     }
 
     #if canImport(MachO)

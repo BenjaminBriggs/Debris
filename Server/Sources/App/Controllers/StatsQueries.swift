@@ -161,60 +161,67 @@ enum StatsQueries {
         return Dictionary(uniqueKeysWithValues: rows.map { ($0.signature, $0.users) })
     }
 
-    /// Distinct production install tokens per app over the last `days` days:
-    /// active devices from metric reports (the denominator) and crashed
-    /// devices from crash reports (the numerator) for crash-free users. OOM
-    /// terminations are counted separately everywhere and do not make a
-    /// device "crashed" here either.
+    /// Distinct production install tokens per app over the last `days` days,
+    /// for crash-free users: `active` is the union of devices seen in metric
+    /// reports and devices that crashed, `crashed` the devices with at least
+    /// one crash. A device that crashed but never sent metrics still used the
+    /// app, so it joins the denominator rather than only the numerator —
+    /// otherwise three crash-only devices next to four healthy ones read 0%
+    /// instead of 3/7 crash-free. OOM terminations are counted separately
+    /// everywhere and do not make a device "crashed" here either.
+    ///
+    /// Apps with no metrics token at all are absent: crash reports alone are
+    /// a crashed-only sample (always 0%), not a fleet, so the dashboard shows
+    /// an em dash until metric-carrying clients report.
     /// Production-only (NULL channel counts as production), matching the
     /// session-rate rule that beta never blends into a headline.
     static func userCounts(on db: Database, days: Int = 30) async throws -> [UUID: (active: Int, crashed: Int)] {
         guard let sql = db as? SQLDatabase else { return [:] }
         struct Row: Codable {
             let appID: UUID
-            let users: Int
+            let active: Int
+            let crashed: Int
 
             enum CodingKeys: String, CodingKey {
                 case appID = "app_id"
-                case users
+                case active, crashed
             }
         }
-        
-        let active = try await sql.raw(
+
+        let rows = try await sql.raw(
             """
-            SELECT app_id, round(sum(w))::int AS users FROM (
-                SELECT app_id, install_token,
-                       max(1.0 / COALESCE(sample_rate, 1)) AS w
-                FROM metrics_reports
-                WHERE install_token IS NOT NULL
-                  AND COALESCE(is_testflight_app, false) = false
-                  AND received_on > CURRENT_DATE - \(literal: days)
+            SELECT app_id,
+                   round(sum(w))::bigint AS active,
+                   COALESCE(round(sum(w) FILTER (WHERE crashed)), 0)::bigint AS crashed
+            FROM (
+                SELECT app_id, install_token, max(w) AS w,
+                       bool_or(crashed) AS crashed, bool_or(from_metrics) AS from_metrics
+                FROM (
+                    SELECT app_id, install_token, 1.0 / COALESCE(sample_rate, 1) AS w,
+                           FALSE AS crashed, TRUE AS from_metrics
+                    FROM metrics_reports
+                    WHERE install_token IS NOT NULL
+                      AND COALESCE(is_testflight_app, false) = false
+                      AND received_on > CURRENT_DATE - \(literal: days)
+                    UNION ALL
+                    SELECT app_id, install_token, 1.0 / COALESCE(sample_rate, 1),
+                           TRUE, FALSE
+                    FROM crash_reports
+                    WHERE install_token IS NOT NULL
+                      AND COALESCE(is_testflight_app, false) = false
+                      AND kind = \(bind: DiagnosticKind.crash.rawValue)
+                      AND received_on > CURRENT_DATE - \(literal: days)
+                ) seen
                 GROUP BY app_id, install_token
-            ) tokens GROUP BY app_id
+            ) tokens
+            GROUP BY app_id
+            HAVING bool_or(from_metrics)
             """
         ).all(decoding: Row.self)
-        
-        let crashed = try await sql.raw(
-            """
-            SELECT app_id, round(sum(w))::int AS users FROM (
-                SELECT app_id, install_token,
-                       max(1.0 / COALESCE(sample_rate, 1)) AS w
-                FROM crash_reports
-                WHERE install_token IS NOT NULL
-                  AND COALESCE(is_testflight_app, false) = false
-                  AND kind = \(bind: DiagnosticKind.crash.rawValue)
-                  AND received_on > CURRENT_DATE - \(literal: days)
-                GROUP BY app_id, install_token
-            ) tokens GROUP BY app_id
-            """
-        ).all(decoding: Row.self)
-        
-        let crashedByApp = Dictionary(uniqueKeysWithValues: crashed.map { ($0.appID, $0.users) })
-        var counts: [UUID: (active: Int, crashed: Int)] = [:]
-        for row in active {
-            counts[row.appID] = (active: row.users, crashed: crashedByApp[row.appID] ?? 0)
-        }
-        return counts
+
+        return Dictionary(uniqueKeysWithValues: rows.map {
+            ($0.appID, (active: $0.active, crashed: $0.crashed))
+        })
     }
 
     /// Adoption denominator and per-version shares: distinct production

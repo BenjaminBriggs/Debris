@@ -28,6 +28,7 @@
 <div class="card">
     <h2>Ingest</h2>
     <div class="kv-row"><span class="k">Daily row quota per app</span><span class="v mono">#(ingestDailyRowLimit)</span></div>
+    <div class="kv-row"><span class="k">Daily byte quota per app</span><span class="v mono">#(ingestDailyByteLimit)</span></div>
     <p class="hint">Over-budget batches answer 429 with Retry-After; the SDK keeps the reports and retries after midnight. Raise with INGEST_DAILY_ROW_LIMIT.</p>
 </div>
 

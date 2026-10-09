@@ -73,41 +73,33 @@ final class UserCountsTests: XCTestCase {
         try await model.create(on: app.db)
     }
 
-    func testFleetCrashFreeUsersClampsCrashOnlyDevices() async throws {
-        // A healthy device sends metrics only; a second device crash-reports
-        // without EVER sending metrics (crashed=1, active=0 for its app).
-        // Unclamped, the fleet figure goes to 0% — or negative with more
-        // such devices; clamped, the crash-only device can't subtract from
-        // devices it never added to.
-        try await makeMetrics(receivedOn: daysAgo(1), token: UUID(), testFlight: false)
+    func testFleetCrashFreeUsersCountsCrashOnlyDevicesInTheDenominator() async throws {
+        // Four devices send metrics, one of which also crashed; three more
+        // crashed without ever sending metrics. They used the app, so the
+        // denominator is the union (7) and 4 crashed: 3/7 crash-free — not
+        // the 0% a metrics-only denominator clamped to.
+        let crasherWithMetrics = UUID()
+        for token in [crasherWithMetrics, UUID(), UUID(), UUID()] {
+            try await makeMetrics(receivedOn: daysAgo(1), token: token, testFlight: false)
+        }
+        try await makeReport(receivedOn: daysAgo(1), token: crasherWithMetrics, testFlight: false)
+        for _ in 0..<3 {
+            try await makeReport(receivedOn: daysAgo(1), token: UUID(), testFlight: false)
+        }
+
+        // An app with crash reports but no metric-carrying device has no
+        // denominator at all: absent (an em dash), never 0%.
         let other = AppModel(name: "Other", bundleID: "com.example.other")
         try await other.create(on: app.db)
-        let crashOnly = CrashReportModel()
-        crashOnly.clientReportID = UUID()
-        crashOnly.diagnosticIndex = 0
+        let crashOnly = try await makeReport(receivedOn: daysAgo(1), token: UUID(), testFlight: false)
         crashOnly.$app.id = other.id!
-        crashOnly.kind = DiagnosticKind.crash.rawValue
-        crashOnly.appVersion = "1.0.0"
-        crashOnly.buildNumber = "1"
-        crashOnly.osVersion = "iPhone OS 27.0 (27A100)"
-        crashOnly.deviceModel = "iPhone15,3"
-        crashOnly.installToken = UUID()
-        crashOnly.signature = "Z"
-        crashOnly.windowStart = daysAgo(1)
-        crashOnly.windowEnd = daysAgo(1)
-        crashOnly.receivedOn = daysAgo(1)
-        crashOnly.callStackTree = TestFixtures.emptyTree
-        crashOnly.diagnosticRaw = Diagnostic(kind: .crash, callStackTree: TestFixtures.emptyTree)
-        try await crashOnly.create(on: app.db)
+        try await crashOnly.save(on: app.db)
 
         let counts = try await StatsQueries.userCounts(on: app.db)
-        var active = 0, crashed = 0
-        for value in counts.values {
-            active += value.active
-            crashed += min(value.crashed, value.active)
-        }
-        XCTAssertEqual(active, 1)
-        XCTAssertEqual(crashed, 0)
+        let mine = try XCTUnwrap(counts[registeredApp.id!])
+        XCTAssertEqual(mine.active, 7)
+        XCTAssertEqual(mine.crashed, 4)
+        XCTAssertNil(counts[other.id!])
     }
 
     func testTokenAuditCollectsAndPurgesOnlyTheToken() async throws {

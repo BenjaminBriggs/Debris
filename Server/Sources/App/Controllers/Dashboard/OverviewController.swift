@@ -345,11 +345,11 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         }
 
         // Crash-free users from distinct install tokens; em dash without an
-        // active-device denominator (pre-token clients).
+        // active-device denominator (pre-token or metrics-less clients).
         let userCounts = try await StatsQueries.userCounts(on: req.db)[appID]
         let usersRate = userCounts.flatMap { counts -> String? in
             guard counts.active > 0 else { return nil }
-            let fraction = 1 - Double(min(counts.crashed, counts.active)) / Double(counts.active)
+            let fraction = 1 - Double(counts.crashed) / Double(counts.active)
             return String(format: "%.2f%%", fraction * 100)
         } ?? ""
 

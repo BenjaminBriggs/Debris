@@ -6,7 +6,8 @@ import Vapor
 /// diagnostic re-encoded from the typed wire structs — schema-exact, not
 /// byte-verbatim: keys outside the wire schema are dropped at decode, so a
 /// smuggled field can never persist (NegativePersistenceTests proves it).
-/// `callStackTree` duplicates the stack for jsonb queries.
+/// The call stack lives once, inside `diagnostic_raw` (`callStackTree` is a
+/// view onto it); a duplicate column doubled every row's largest field.
 final class CrashReportModel: Model, @unchecked Sendable {
     static let schema = "crash_reports"
 
@@ -100,11 +101,14 @@ final class CrashReportModel: Model, @unchecked Sendable {
 
     // A keyed struct, so Fluent's Postgres encoder lands it as a real jsonb
     // object (a top-level single-value Codable would store as a JSON string).
-    @Field(key: "call_stack_tree")
-    var callStackTree: CallStackTree
-
     @Field(key: "diagnostic_raw")
     var diagnosticRaw: Diagnostic
+
+    /// The diagnostic's stack (stored inside `diagnostic_raw`).
+    var callStackTree: CallStackTree {
+        get { diagnosticRaw.callStackTree }
+        set { diagnosticRaw.callStackTree = newValue }
+    }
 
     /// App-recorded event trail from the session that ended in this
     /// diagnostic, oldest first. Crashes and memory exceptions; stored as
@@ -137,8 +141,7 @@ final class CrashReportModel: Model, @unchecked Sendable {
         self.signature = CrashSignature.compute(for: diagnostic)
         self.windowStart = report.windowStart
         self.windowEnd = report.windowEnd
-        self.receivedOn = Calendar(identifier: .gregorian).startOfDay(for: Date())
-        self.callStackTree = diagnostic.callStackTree
+        self.receivedOn = UTCDay.today()
         self.diagnosticRaw = diagnostic
         self.breadcrumbs = diagnostic.breadcrumbs
     }

@@ -83,8 +83,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         // Symbol coverage per (version, build) — already aggregated for the
         // Apps page, now joined here where triage actually looks.
         let symbolsByBuild = Dictionary(
-            uniqueKeysWithValues: try await StatsQueries.symbolMapSummaries(on: req.db)
-                .filter { $0.appID == id }
+            uniqueKeysWithValues: try await StatsQueries.symbolMapSummaries(on: req.db, appID: id)
                 .map { ("\($0.appVersion)\u{0}\($0.buildNumber)", $0.binaries) }
         )
         let latestVersion = try await StatsQueries.latestVersions(on: req.db)[id] ?? ""
@@ -147,8 +146,10 @@ struct VersionsController: RouteCollection, DashboardHelpers {
     struct MetricsContext: Codable {
         let appName: String
         let appID: String
-        // Headline crash-free session rate from foreground termination counts
-        // (normal vs abnormal); empty string when there is no denominator yet.
+        // Headline crash-free session rate from production foreground
+        // termination counts (every exit a session; bad-access, abnormal,
+        // illegal-instruction and watchdog exits are crashes); empty string
+        // when there is no denominator yet.
         let crashFreeRate: String
         let oomCount: Int
         let hangChart: String
@@ -214,7 +215,8 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         let context = MetricsContext(
             appName: app.name,
             appID: id.uuidString,
-            crashFreeRate: sums.crashFreeRate.map { String(format: "%.2f%%", $0 * 100) } ?? "",
+            crashFreeRate: MetricsQueries.crashFreePercent(
+                sessions: sums.sessions, crashes: sums.crashes) ?? "",
             oomCount: sums.foreground.memoryLimitTerminationCount
                 + sums.background.memoryLimitTerminationCount,
             hangChart: histogramChart(histograms.hangTime),

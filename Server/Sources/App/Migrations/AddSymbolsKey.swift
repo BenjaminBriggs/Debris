@@ -8,12 +8,16 @@ import SQLKit
 /// into existence, and their symbol uploads 401 (default deny).
 struct AddSymbolsKey: AsyncMigration {
     func prepare(on database: Database) async throws {
-        guard let sql = database as? SQLDatabase else { return }
-        try await sql.raw("ALTER TABLE apps ADD COLUMN symbols_key_digest text").run()
+        try await database.transaction { database in
+            guard let sql = database as? SQLDatabase else { return }
+            try await sql.raw("ALTER TABLE apps ADD COLUMN symbols_key_digest text").run()
+        }
     }
 
     func revert(on database: Database) async throws {
-        guard let sql = database as? SQLDatabase else { return }
-        try await sql.raw("ALTER TABLE apps DROP COLUMN symbols_key_digest").run()
+        try await database.transaction { database in
+            guard let sql = database as? SQLDatabase else { return }
+            try await sql.raw("ALTER TABLE apps DROP COLUMN symbols_key_digest").run()
+        }
     }
 }

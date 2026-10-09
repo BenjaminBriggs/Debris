@@ -31,8 +31,7 @@ final class SamplingTests: XCTestCase {
     }
 
     func daysAgo(_ offset: Int) -> Date {
-        let calendar = Calendar(identifier: .gregorian)
-        return calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: Date()))!
+        TestFixtures.utcDay(daysAgo: offset)
     }
 
     @discardableResult
@@ -55,7 +54,6 @@ final class SamplingTests: XCTestCase {
         model.windowStart = receivedOn
         model.windowEnd = receivedOn
         model.receivedOn = receivedOn
-        model.callStackTree = TestFixtures.emptyTree
         model.diagnosticRaw = Diagnostic(kind: kind, callStackTree: TestFixtures.emptyTree)
         try await model.create(on: app.db)
         return model

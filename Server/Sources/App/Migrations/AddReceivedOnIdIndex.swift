@@ -7,14 +7,18 @@ import SQLKit
 /// standalone `received_on` index, which this one also covers.
 struct AddReceivedOnIdIndex: AsyncMigration {
     func prepare(on database: Database) async throws {
-        guard let sql = database as? SQLDatabase else { return }
-        try await sql.raw("CREATE INDEX idx_cr_received_on_id ON crash_reports (received_on, id)").run()
-        try await sql.raw("DROP INDEX idx_cr_received_on").run()
+        try await database.transaction { database in
+            guard let sql = database as? SQLDatabase else { return }
+            try await sql.raw("CREATE INDEX idx_cr_received_on_id ON crash_reports (received_on, id)").run()
+            try await sql.raw("DROP INDEX idx_cr_received_on").run()
+        }
     }
 
     func revert(on database: Database) async throws {
-        guard let sql = database as? SQLDatabase else { return }
-        try await sql.raw("CREATE INDEX idx_cr_received_on ON crash_reports (received_on)").run()
-        try await sql.raw("DROP INDEX idx_cr_received_on_id").run()
+        try await database.transaction { database in
+            guard let sql = database as? SQLDatabase else { return }
+            try await sql.raw("CREATE INDEX idx_cr_received_on ON crash_reports (received_on)").run()
+            try await sql.raw("DROP INDEX idx_cr_received_on_id").run()
+        }
     }
 }

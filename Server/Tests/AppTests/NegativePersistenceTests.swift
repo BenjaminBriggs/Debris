@@ -142,6 +142,36 @@ final class NegativePersistenceTests: XCTestCase {
         }
     }
 
+    /// Absolute frame addresses expose the per-boot shared-cache slide (a
+    /// cross-app, cross-token linker). The wire no longer has the field;
+    /// a client that still sends it — pre-release SDKs did — stores none.
+    func testAbsoluteFrameAddressesNeverPersist() async throws {
+        let submission = try TestFixtures.submission()
+        let object = try JSONSerialization.jsonObject(
+            with: CrashReportCoding.encoder().encode(submission))
+        func addAddresses(_ value: Any) -> Any {
+            if var dict = value as? [String: Any] {
+                for (key, child) in dict where key != "binaryInfo" {
+                    dict[key] = addAddresses(child)
+                }
+                if dict["offsetIntoBinaryTextSegment"] != nil {
+                    dict["address"] = 6_442_450_944
+                }
+                return dict
+            }
+            if let array = value as? [Any] { return array.map(addAddresses) }
+            return value
+        }
+        let body = try JSONSerialization.data(withJSONObject: addAddresses(object))
+        XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("\"address\""))
+        try await post(body, to: "/api/v1/reports")
+
+        let rows = try await rowsAsJSON(table: "crash_reports")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertFalse(rows[0].contains("\"address\""))
+        XCTAssertFalse(rows[0].contains("6442450944"))
+    }
+
     // MARK: - Stored key sets are exactly the wire schema
 
     func testStoredDiagnosticKeySetIsExactlyTheWireSchema() async throws {
@@ -195,7 +225,7 @@ final class NegativePersistenceTests: XCTestCase {
             "app_version", "build_number", "os_version", "device_model",
             "signal", "exception_type", "exception_code", "termination_reason",
             "hang_duration_s", "signature", "window_start", "window_end", "received_on",
-            "call_stack_tree", "diagnostic_raw", "breadcrumbs",
+            "diagnostic_raw", "breadcrumbs",
             "termination_category", "is_testflight_app", "platform", "low_power_mode",
             "install_token", "sample_rate",
         ])

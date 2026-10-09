@@ -86,10 +86,15 @@ struct ExportsController: RouteCollection, DashboardHelpers {
     }
 
     /// RFC 4180 quoting, plus a leading apostrophe on formula-triggering
-    /// characters so client-submitted strings can't execute in spreadsheets.
+    /// characters so client-submitted strings (app versions and build
+    /// numbers come from the public ingest key) can't execute in
+    /// spreadsheets. Tab and carriage return are in OWASP's trigger set too:
+    /// spreadsheets strip them and evaluate what follows.
+    static let formulaTriggers: Set<Character> = ["=", "+", "-", "@", "\t", "\r"]
+
     static func csvField(_ raw: String) -> String {
         var field = raw
-        if let first = field.first, "=+-@".contains(first) {
+        if let first = field.first, formulaTriggers.contains(first) {
             field = "'" + field
         }
         if field.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) {

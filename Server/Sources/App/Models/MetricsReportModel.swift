@@ -70,7 +70,7 @@ final class MetricsReportModel: Model, @unchecked Sendable {
     init(report: MetricsReport, appID: UUID) {
         self.clientReportID = report.reportID
         self.$app.id = appID
-        self.receivedOn = Calendar(identifier: .gregorian).startOfDay(for: Date())
+        self.receivedOn = UTCDay.today()
         self.windowStart = report.windowStart
         self.windowEnd = report.windowEnd
         self.appVersion = report.appVersion

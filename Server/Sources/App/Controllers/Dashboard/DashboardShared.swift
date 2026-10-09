@@ -113,13 +113,10 @@ extension DashboardHelpers {
     func groupRows(
         _ summaries: [StatsQueries.GroupSummary], on db: Database, appID: UUID? = nil
     ) async throws -> [GroupRow] {
-        let sampleIDs = summaries.map(\.sampleID)
-        let samples = sampleIDs.isEmpty
-            ? []
-            : try await CrashReportModel.query(on: db).filter(\.$id ~~ sampleIDs).all()
-        let samplesByID = Dictionary(
-            uniqueKeysWithValues: samples.compactMap { model in model.id.map { ($0, model) } }
-        )
+        // Summary columns only: one undecodable sample row must not 500
+        // every page that lists groups.
+        let samples = try await CrashSummary.fetch(ids: summaries.map(\.sampleID), on: db)
+        let samplesByID = Dictionary(uniqueKeysWithValues: samples.map { ($0.id, $0) })
         // One grouped query each for every row's 30-day series and distinct
         // users; scoped to the app when the summaries are (the single-app
         // overview).
@@ -196,44 +193,37 @@ extension DashboardHelpers {
     }
 
     func summary(for model: CrashReportModel) -> String {
-        switch model.kind {
-        case DiagnosticKind.crash.rawValue:
-            let raw = model.diagnosticRaw
-            if let name = raw.objcExceptionName, name.isEmpty == false {
-                return name
-            }
-            if let signal = model.signal {
-                return "Signal \(signalName(signal)) in \(topFrame(model) ?? "unknown frame")"
-            }
-            return model.terminationReason ?? "Crash"
-        case DiagnosticKind.hang.rawValue:
-            let duration = model.hangDurationSeconds.map { String(format: "%.1fs", $0) } ?? "?"
-            return "Hang (\(duration)) in \(topFrame(model) ?? "unknown frame")"
-        case DiagnosticKind.cpuException.rawValue:
-            return "CPU exception in \(topFrame(model) ?? "unknown frame")"
-        case DiagnosticKind.diskWriteException.rawValue:
-            return "Excessive disk writes in \(topFrame(model) ?? "unknown frame")"
-        case DiagnosticKind.appLaunch.rawValue:
-            let duration = model.diagnosticRaw.launchDurationSeconds
-                .map { String(format: "%.1fs", $0) } ?? "?"
-            return "Slow launch (\(duration))"
-        case DiagnosticKind.memoryException.rawValue:
-            return "Memory exception (OOM) in \(topFrame(model) ?? "unknown frame")"
-        case DiagnosticKind.nonFatal.rawValue:
-            return model.diagnosticRaw.nonFatalMessage ?? "Non-fatal"
-        default:
-            return model.kind
-        }
+        summary(for: CrashSummary(model))
     }
 
-    func topFrame(_ model: CrashReportModel) -> String? {
-        let tree = model.callStackTree
-        guard
-            let frame = tree.attributedThread?.flattenedFrames.first,
-            let uuid = frame.binaryUUID,
-            let name = tree.binaryInfo[uuid]?.name
-        else { return nil }
-        return name
+    func summary(for row: CrashSummary) -> String {
+        let frame = row.topBinary ?? "unknown frame"
+        switch row.kind {
+        case DiagnosticKind.crash.rawValue:
+            if let name = row.objcExceptionName, name.isEmpty == false {
+                return name
+            }
+            if let signal = row.signal {
+                return "Signal \(signalName(signal)) in \(frame)"
+            }
+            return row.terminationReason ?? "Crash"
+        case DiagnosticKind.hang.rawValue:
+            let duration = row.hangDurationSeconds.map { String(format: "%.1fs", $0) } ?? "?"
+            return "Hang (\(duration)) in \(frame)"
+        case DiagnosticKind.cpuException.rawValue:
+            return "CPU exception in \(frame)"
+        case DiagnosticKind.diskWriteException.rawValue:
+            return "Excessive disk writes in \(frame)"
+        case DiagnosticKind.appLaunch.rawValue:
+            let duration = row.launchDurationSeconds.map { String(format: "%.1fs", $0) } ?? "?"
+            return "Slow launch (\(duration))"
+        case DiagnosticKind.memoryException.rawValue:
+            return "Memory exception (OOM) in \(frame)"
+        case DiagnosticKind.nonFatal.rawValue:
+            return row.nonFatalMessage ?? "Non-fatal"
+        default:
+            return row.kind
+        }
     }
 
     func signalName(_ signal: Int) -> String {
@@ -250,15 +240,15 @@ extension DashboardHelpers {
         }
     }
 
-    func crashRow(_ model: CrashReportModel) -> CrashRow {
+    func crashRow(_ row: CrashSummary) -> CrashRow {
         CrashRow(
-            id: model.id?.uuidString ?? "",
-            kind: model.kind,
-            summary: summary(for: model),
-            appVersion: model.appVersion,
-            osVersion: model.osVersion,
-            deviceModel: model.deviceModel,
-            receivedOn: dayString(model.receivedOn)
+            id: row.id.uuidString,
+            kind: row.kind,
+            summary: summary(for: row),
+            appVersion: row.appVersion,
+            osVersion: row.osVersion,
+            deviceModel: row.deviceModel,
+            receivedOn: dayString(row.receivedOn)
         )
     }
 
@@ -268,14 +258,13 @@ extension DashboardHelpers {
 
     /// Zero-pads day buckets so the 30-day chart shows gaps as gaps.
     func paddedDays(_ counts: [StatsQueries.DayCount], days: Int) -> [SVGChart.Bar] {
-        let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: Date())
+        let today = UTCDay.today()
         let countsByDay = Dictionary(
-            counts.map { (calendar.startOfDay(for: $0.day), $0.count) },
+            counts.map { (UTCDay.start(of: $0.day), $0.count) },
             uniquingKeysWith: +
         )
-        return (0..<days).reversed().compactMap { offset in
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
+        return (0..<days).reversed().map { offset in
+            let day = UTCDay.adding(days: -offset, to: today)
             return SVGChart.Bar(
                 label: day.formatted(Date.ISO8601FormatStyle(dateSeparator: .dash).month().day()),
                 count: countsByDay[day] ?? 0
@@ -316,11 +305,14 @@ extension DashboardHelpers {
     }
 
     /// The same floor for signature-scoped breakdown charts (per-group
-    /// device/OS/version bars): buckets under the floor render "<5" and
-    /// draw at floor height, so tiny cohorts aren't enumerable per group.
-    func flooredBars(_ counts: [StatsQueries.LabelCount]) -> [SVGChart.Bar] {
-        counts.map { row in
-            row.count < DashboardController.userCountFloor
+    /// device/OS/version bars): a bucket with fewer distinct users than the
+    /// floor renders "<5" at floor height instead of its report count, so a
+    /// tiny cohort isn't enumerable per group. Users, not reports: one user
+    /// crashing six times used to read as an exact "6". Token-less reports
+    /// add no users, so they never lift a bucket over the floor.
+    func flooredBars(_ rows: [StatsQueries.LabelUsersCount]) -> [SVGChart.Bar] {
+        rows.map { row in
+            row.users < DashboardController.userCountFloor
                 ? SVGChart.Bar(
                     label: row.label,
                     count: DashboardController.userCountFloor,

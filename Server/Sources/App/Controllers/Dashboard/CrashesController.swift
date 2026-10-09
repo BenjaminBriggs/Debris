@@ -58,57 +58,37 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let search = ((try? req.query.get(String.self, at: "q")) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        var query = CrashReportModel.query(on: req.db)
-            .filter(\.$app.$id == appID)
+        // Summary columns only: one row whose jsonb no longer decodes must
+        // not 500 the whole list.
+        var conditions: [SQLQueryString] = ["cr.app_id = \(bind: appID)"]
         if search.isEmpty == false {
-            let clause = StatsQueries.searchClause(
-                pattern: StatsQueries.searchPattern(search))
-            query = query.filter(.sql(embed: "\(clause)"))
+            conditions.append(StatsQueries.searchClause(
+                pattern: StatsQueries.searchPattern(search), table: "cr"))
         }
         if kind.isEmpty == false {
-            query = query.filter(\.$kind == kind)
+            conditions.append("cr.kind = \(bind: kind)")
         }
         if version.isEmpty == false {
-            query = query.filter(\.$appVersion == version)
+            conditions.append("cr.app_version = \(bind: version)")
         }
         if device.isEmpty == false {
-            query = query.filter(\.$deviceModel == device)
+            conditions.append("cr.device_model = \(bind: device)")
         }
         switch channel {
         case .all:
             break
         case .testflight:
-            query = query.filter(\.$isTestFlightApp == true)
+            conditions.append("cr.is_testflight_app = TRUE")
         case .production:
-            query = query.group(.or) { group in
-                group.filter(\.$isTestFlightApp == false)
-                group.filter(\.$isTestFlightApp == nil)
-            }
+            conditions.append("COALESCE(cr.is_testflight_app, FALSE) = FALSE")
         }
         // Row-value comparison against the boundary row's sort key so Postgres
-        // seeks the (received_on, id) index instead of scanning past an
-        // OFFSET. The `before` branch fetches in reverse order (rows nearest
-        // the cursor first) and is flipped back for display below.
-        if let after {
-            query = query
-                .filter(.sql(embed: "(received_on, id) < (\(bind: after.receivedOn), \(bind: after.id))"))
-                .sort(\.$receivedOn, .descending).sort(\.$id, .descending)
-        } else if let before {
-            query = query
-                .filter(.sql(embed: "(received_on, id) > (\(bind: before.receivedOn), \(bind: before.id))"))
-                .sort(\.$receivedOn, .ascending).sort(\.$id, .ascending)
-        } else {
-            query = query.sort(\.$receivedOn, .descending).sort(\.$id, .descending)
-        }
-        let fetched = try await query.range(0..<(DashboardController.pageSize + 1)).all()
-        let hasMore = fetched.count > DashboardController.pageSize
-        var models = Array(fetched.prefix(DashboardController.pageSize))
-        if before != nil { models.reverse() }
-
-        // Whether pages exist beyond each edge of this one. A `before` page
-        // always has an older side: the cursor row itself is on it.
-        let hasOlder = before != nil ? true : hasMore
-        let hasNewer = before != nil ? hasMore : after != nil
+        // seeks the (app_id, received_on, id) index instead of scanning past
+        // an OFFSET.
+        let page = try await CrashSummaryPage.fetch(
+            where: conditions, after: after, before: before,
+            size: DashboardController.pageSize, on: req.db
+        )
 
         // Values originate from client-submitted appVersion; percent-encode so
         // they can't inject extra query parameters into the pagination links.
@@ -119,14 +99,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
         filterQuery += "&app=\(appID.uuidString)"
         if search.isEmpty == false { filterQuery += "&q=\(urlEncoded(search))" }
-
-        func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
-            guard let model, let id = model.id else { return "" }
-            let cursor = CrashCursor(receivedOn: model.receivedOn, id: id)
-            return "?\(direction)=\(cursor.encoded)\(filterQuery)"
-        }
-        let newerQuery = hasNewer ? cursorQuery("before", models.first) : ""
-        let olderQuery = hasOlder ? cursorQuery("after", models.last) : ""
+        let (newerQuery, olderQuery) = page.links(filterQuery: filterQuery)
 
         // Filter options and the by-kind chart follow the app scope, so a
         // scoped page never offers another app's versions.
@@ -137,7 +110,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
 
         let context = CrashListContext(
-            crashes: models.map(crashRow),
+            crashes: page.rows.map(crashRow),
             newerQuery: newerQuery,
             olderQuery: olderQuery,
             kinds: DiagnosticKind.allCases.map(\.rawValue),
@@ -285,11 +258,8 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let rawJSON = String(data: try encoder.encode(raw), encoding: .utf8) ?? "{}"
 
-        // Cached symbolication: computed once per crash, invalidated by any
-        // symbol upload (or the TTL). See Self.symbolicatedStacks.
-        let stacks = try await req.application.symbolicationCache.stacks(for: id) {
-            try await Self.symbolicatedStacks(for: model, on: req.db)
-        }
+        let stacks = try await Self.symbolicatedStacks(
+            for: model, cache: req.application.symbolicationCache, on: req.db)
 
         let context = CrashDetailContext(
             id: model.id?.uuidString ?? "",
@@ -333,22 +303,81 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         return try await req.view.render("crash-detail", context)
     }
 
-    /// One crash's lazily loaded, symbolicated stacks plus its unmapped
-    /// binaries ("Name (UUID)", sorted) — the cacheable unit shared with
-    /// the group page's sample stack.
+    /// Symbol maps loaded per page. A report is attacker-shaped (the public
+    /// ingest key can list every UUID from an app's past builds), and each
+    /// map can be tens of MB decoded; the first 16 mapped binaries, in
+    /// order of appearance with the attributed thread first, cover the
+    /// frames anyone reads.
+    static let maxMapsPerPage = 16
+
+    /// One crash's symbolicated stacks plus the binaries worth flagging as
+    /// missing a map ("Name (UUID)", sorted). Maps come through the
+    /// per-process `SymbolicationCache`.
     static func symbolicatedStacks(
-        for model: CrashReportModel, on db: Database
+        for model: CrashReportModel, cache: SymbolicationCache, on db: Database
     ) async throws -> SymbolicatedStacks {
-        let binaryUUIDs = Set(
-            model.callStackTree.threads
-                .flatMap { $0.flattenedFrames.compactMap(\.binaryUUID) }
-        )
-        let symbolicator = try await Symbolicator.load(
-            appID: model.$app.id, binaryUUIDs: binaryUUIDs, on: db
-        )
-        let threads = CallStackFormatter.threads(
-            from: model.callStackTree,
-            symbolicate: symbolicator.symbol(binaryUUID:offset:)
+        let tree = model.callStackTree
+        let appID = model.$app.id
+        var ordered: [String] = []
+        var seen = Set<String>()
+        for thread in [tree.attributedThread].compactMap({ $0 }) + tree.threads {
+            for frame in thread.flattenedFrames {
+                if let uuid = frame.binaryUUID.flatMap({ UUID(uuidString: $0)?.uuidString }),
+                    seen.insert(uuid).inserted
+                {
+                    ordered.append(uuid)
+                }
+            }
+        }
+        guard ordered.isEmpty == false, let sql = db as? SQLDatabase else {
+            return SymbolicatedStacks(threads: formatted(tree, model: model, symbolicator: nil), missingSymbols: [])
+        }
+
+        struct UUIDRow: Decodable {
+            let binaryUUID: String
+            enum CodingKeys: String, CodingKey { case binaryUUID = "binary_uuid" }
+        }
+        let available = Set(try await sql.raw(
+            """
+            SELECT binary_uuid FROM symbol_maps
+            WHERE app_id = \(bind: appID) AND binary_uuid = ANY(\(bind: ordered))
+            """
+        ).all(decoding: UUIDRow.self).map(\.binaryUUID))
+        let toLoad = Array(ordered.filter(available.contains).prefix(maxMapsPerPage))
+        let maps = try await cache.maps(appID: appID, binaryUUIDs: toLoad) { uuids in
+            try await Symbolicator.loadMaps(appID: appID, binaryUUIDs: uuids, on: db)
+        }
+        let threads = formatted(tree, model: model, symbolicator: Symbolicator(maps: maps))
+
+        // Only binaries this app uploads maps for (a name it has uploaded
+        // under any build) are worth naming as missing — system frameworks
+        // nobody can upload would bury the real gaps.
+        struct NameRow: Decodable {
+            let binaryName: String
+            enum CodingKeys: String, CodingKey { case binaryName = "binary_name" }
+        }
+        let uploadedNames = Set(try await sql.raw(
+            "SELECT DISTINCT binary_name FROM symbol_maps WHERE app_id = \(bind: appID)"
+        ).all(decoding: NameRow.self).map(\.binaryName))
+        let missing = ordered
+            .filter { available.contains($0) == false }
+            .compactMap { uuid -> String? in
+                guard let name = tree.binaryInfo[uuid]?.name, uploadedNames.contains(name) else {
+                    return nil
+                }
+                return "\(name) (\(uuid))"
+            }
+            .sorted()
+        return SymbolicatedStacks(threads: threads, missingSymbols: missing)
+    }
+
+    private static func formatted(
+        _ tree: CallStackTree, model: CrashReportModel, symbolicator: Symbolicator?
+    ) -> [ThreadContext] {
+        CallStackFormatter.threads(
+            from: tree,
+            allReturnAddresses: model.kind == DiagnosticKind.nonFatal.rawValue,
+            symbolicate: { symbolicator?.symbol(binaryUUID: $0, offset: $1) }
         ).map { thread in
             ThreadContext(
                 title: thread.title,
@@ -363,12 +392,5 @@ struct CrashesController: RouteCollection, DashboardHelpers {
                 }
             )
         }
-        let missing = binaryUUIDs
-            .filter { symbolicator.hasMap(binaryUUID: $0) == false }
-            .map { uuid in
-                "\(model.callStackTree.binaryInfo[uuid]?.name ?? "unknown binary") (\(uuid))"
-            }
-            .sorted()
-        return SymbolicatedStacks(threads: threads, missingSymbols: missing)
     }
 }

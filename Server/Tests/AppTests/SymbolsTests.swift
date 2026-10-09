@@ -376,12 +376,17 @@ final class SymbolsTests: XCTestCase {
         }
     }
 
-    func testOverlongSymbolNameIs422() async throws {
+    /// One SwiftUI specialization can demangle past the cap; failing the
+    /// whole upload (and the CI build) for it helped nobody.
+    func testOverlongSymbolNameIsTruncated() async throws {
         let name = String(repeating: "x", count: SymbolsController.maxSymbolNameLength + 1)
-        let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, name)])])
+        let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, name), (8, "_next")])])
         try await post(json, apiKey: registeredApp.symbolsKey) { res in
-            XCTAssertEqual(res.status, .unprocessableEntity)
+            XCTAssertEqual(res.status, .ok)
         }
+        let stored = try await SymbolMapModel.query(on: app.db).first()
+        XCTAssertEqual(stored?.symbols.first?.name.count, SymbolsController.maxSymbolNameLength)
+        XCTAssertEqual(stored?.symbols.last?.name, "_next")
     }
 
     func testEmptyBinaryNameIs422() async throws {

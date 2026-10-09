@@ -26,9 +26,7 @@ final class MetricsQueriesTests: XCTestCase {
     @discardableResult
     func seed(_ report: MetricsReport, daysAgo: Int = 0) async throws -> MetricsReportModel {
         let model = MetricsReportModel(report: report, appID: registeredApp.id!)
-        model.receivedOn = Calendar(identifier: .gregorian)
-            .startOfDay(for: Calendar(identifier: .gregorian)
-                .date(byAdding: .day, value: -daysAgo, to: Date())!)
+        model.receivedOn = TestFixtures.utcDay(daysAgo: daysAgo)
         try await model.create(on: app.db)
         return model
     }
@@ -158,22 +156,35 @@ final class MetricsQueriesTests: XCTestCase {
 
     func testChannelSumsAgreeWithTerminationSums() async throws {
         // The SQL-side sums the overview and digest use must count exactly
-        // what the Swift definition counts, weighted by 1/sample_rate.
+        // what the metrics page counts: production only, weighted by
+        // 1/sample_rate, rounded once on the total. A 0.3 rate makes
+        // per-field rounding (3 + 3 = 6 sessions) differ from rounding the
+        // weighted total (6.67 → 7), so both paths must round the same way.
         var sampled = TestFixtures.metricsReport(
             metrics: TestFixtures.metricsPayload(
-                fgNormal: 40, fgMemoryLimit: 2, fgAbnormal: 1, fgBadAccess: 2,
-                fgIllegalInstruction: 1, fgWatchdog: 1)
+                fgNormal: 1, fgMemoryLimit: 0, fgAbnormal: 0, fgBadAccess: 1)
         )
-        sampled.sampleRate = 0.5
+        sampled.sampleRate = 0.3
         try await seed(sampled)
-        let channel = try await MetricsQueries.channelSums(on: app.db)
-            .first(where: { $0.appID == registeredApp.id! })
+        try await seed(TestFixtures.metricsReport(
+            isTestFlight: true,
+            metrics: TestFixtures.metricsPayload(fgNormal: 50, fgMemoryLimit: 0, fgAbnormal: 50)
+        ))
+
+        let production = try await MetricsQueries.channelSums(on: app.db)
+            .first(where: { $0.appID == registeredApp.id! && $0.isTestFlight == false })
         let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
-        XCTAssertEqual(channel?.sessions, sums.foreground.sessions)
-        XCTAssertEqual(channel?.crashes, sums.foreground.crashes)
-        // (40 + 2 + 5) / 0.5 sessions, 5 / 0.5 crashes.
-        XCTAssertEqual(channel?.sessions, 94)
-        XCTAssertEqual(channel?.crashes, 10)
+        XCTAssertEqual(production?.sessions, sums.sessions)
+        XCTAssertEqual(production?.crashes, sums.crashes)
+        XCTAssertEqual(sums.sessions, 7)
+        XCTAssertEqual(sums.crashes, 3)
+        XCTAssertEqual(sums.crashFreeRate!, 4.0 / 7.0, accuracy: 0.0001)
+
+        // The TestFlight report is its own channel, never blended in.
+        let beta = try await MetricsQueries.terminationSums(
+            on: app.db, appID: registeredApp.id!, testFlight: true)
+        XCTAssertEqual(beta.sessions, 100)
+        XCTAssertEqual(beta.crashes, 50)
     }
 
     func testCrashFreeRateNilWhenNoDenominator() async throws {

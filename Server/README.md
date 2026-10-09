@@ -39,6 +39,29 @@ swift test                    # uses the debris_test database
 Host ports 5433/5051/5557 are used because Bunting's postgres/pgadmin/dex own
 5432/5050/5556 on this machine.
 
+Every day-coarse date (`received_on`, quota days, …) is a UTC calendar day,
+whatever the host's time zone (`UTCDay`); the suite asserts stored dates
+equal Postgres's `CURRENT_DATE` and is worth running once under a non-UTC
+`TZ` after touching date code (`TZ=Asia/Tokyo swift test`).
+
+### Schema migrations
+
+Every migration runs inside one transaction (Postgres DDL is
+transactional), so a failure leaves the schema exactly as it was rather than
+half-applied with no migration-log row. Two early migrations are
+**pre-release only** and safe because no deployed data predates them:
+`AddWireV2` deletes all `crash_reports` rows (v1 payloads can't decode under
+v2), and `DayCoarseCrashWindows` rewrites `crash_reports` under an `ACCESS
+EXCLUSIVE` lock. Neither should ever run against a populated production
+table; a fresh deployment runs them on empty tables.
+
+**Pre-release development databases must be reset.** The wire's call-stack
+frames changed to a flat per-thread list (`depth` per frame) before release,
+and rows stored in the earlier nested shape no longer decode:
+`docker compose down -v` (or drop `debris`/`debris_test`), then migrate and
+`seed-demo` again. List pages degrade gracefully on such rows (summary
+columns only), but crash detail can't render them.
+
 ### Demo data
 
 To explore the dashboard without a live SDK, populate it with realistic fake
@@ -166,13 +189,22 @@ notes), **Ignore**, or **Reopen**. State is an overlay on the derived groups —
 reopening simply deletes it. The group list defaults to showing open and
 regressed groups; a filter switches to all/open/regressed/resolved/ignored.
 
+A group is a signature **within one app**: triage names its app and touches
+only that app's `group_states` row, and the list reads each app's own state.
+The same signature in two apps (shared code, or a non-fatal key another
+app's public ingest key can mint) is two independent groups — one app's
+reports can never regress or reopen another's
+(`CrossAppTriageTests`). A deep link to a signature shared by several apps
+without `?app=` shows a read-only combined view.
+
 Regression detection runs at ingest, inside the insert transaction: when a
 report arrives for a resolved group with an app version strictly newer
 (dotted-numeric compare) than the recorded fixed-in version, the group flips
 to **regressed** and reappears in the default list. Resolving without a
 version means resolved for good — no later version reopens it. Triage state
-(`group_states`) stores only the signature, state, optional version, notes,
-and a day-coarse `updated_on`.
+(`group_states`) stores only the app, signature, state, optional version,
+notes, assignee, issue link, and a day-coarse `updated_on`; each change and
+its audit row commit together.
 
 ## Version health
 
@@ -180,8 +212,11 @@ Each app has a Versions page (Dashboard ▸ Versions, or the Versions link on
 the Apps page) aggregating reports per `(app version, build number)`: crash
 counts, OOM counts (memory exceptions, always separate from crashes), hang
 counts, distinct crash groups, groups that first appeared in that
-version, and day-coarse first/last received dates. Version rows link to the
-crashes list pre-filtered by that version. Crash-free rate lives on the
+version, and day-coarse first/last received dates. Versions order by
+dotted-numeric comparison, not text (10.0 above 9.9; a hyphenated
+pre-release such as `2.0-beta` before `2.0`), and a group first seen in two
+versions on the same day counts as new in the lower one. Version rows link
+to the crashes list pre-filtered by that version. Crash-free rate lives on the
 Metrics page — Apple's own daily termination aggregates supply the
 denominator, so no launch ping is needed.
 
@@ -198,15 +233,25 @@ MetricKit, so a report without a bundle ID is accepted and attributed to the
 API key's app.
 
 Each app's Metrics page (Dashboard ▸ Apps ▸ Metrics) shows the last 30 days,
-optionally filtered by version: a crash-free session rate headline computed
-from foreground termination counts — every foreground exit is a session;
+optionally filtered by version: a production crash-free session rate
+headline (TestFlight reports are their own channel, exactly as on the
+overview and digest) computed from foreground termination counts — every
+foreground exit is a session;
 bad-access, abnormal, illegal-instruction, and watchdog exits are crashes;
 memory-limit (OOM) exits count as sessions but not crashes and get their own
 tile — merged SVG histograms for hang time / resume time /
 time to first draw / optimized first draw / extended launch, and termination
 counts by cause split foreground/background. Histogram buckets are merged in
 Swift after fetching the window's payloads; termination counts sum SQL-side
-with jsonb extraction.
+with jsonb extraction, with sessions and crashes weighted and rounded the
+same way the overview's sums are, so the two pages can't disagree. Every
+crash-free rate on the dashboard is truncated, not rounded, to two decimals:
+`100.00%` means no crashes at all.
+
+Crash-free *users* (single-app overview) counts distinct production install
+tokens: the denominator is the union of devices seen in metric reports and
+devices that crashed (a device that crashed without ever sending metrics
+still used the app); apps with no metrics-carrying device show an em dash.
 
 Privacy holds structurally: the wire types have no fields for location,
 cellular, luminance, file sizes, network transfer, signposts, or
@@ -217,21 +262,33 @@ wall-clock time.
 
 | | | |
 |---|---|---|
-| `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid, `429` daily quota (below). |
-| `POST /api/v1/metrics` | `X-API-Key` | `MetricsSubmission` JSON, wire `schemaVersion` 2. `202 {accepted, duplicates}`; idempotent (`reportID` dedup). `400` undecodable, `401` bad key, `403` bundle mismatch (nil bundle ID allowed), `413` >5 MB, `422` unsupported version / empty batch / >50 reports / >100 histogram buckets / >16 metalFrameRate entries / >128-char layer names, `429` daily quota (below). |
-| `POST /api/v1/symbols` | `X-API-Key` (symbols key `dbrs_…`, not the ingest key) | Symbol-map upload (see below). `200 {accepted, updated}`; idempotent upsert per binary UUID. `400` undecodable, `401` bad/ingest key, `413` >50 MB, `422` invalid. |
+| `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup, per app). `400` undecodable (including a call stack deeper than `CallStackTree.Limits.maxDepth`), `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid — including a tree over the shared `CallStackTree.Limits` (threads/frames/binaries), an over-long version/OS/device/exception string (`WireLimits`), or a `sampleRate` outside `SampleRateLimits.range` (0.001…1) — `429` daily quota (below). |
+| `POST /api/v1/metrics` | `X-API-Key` | `MetricsSubmission` JSON, wire `schemaVersion` 2. `202 {accepted, duplicates}`; idempotent (`reportID` dedup, per app). `400` undecodable, `401` bad key, `403` bundle mismatch (nil bundle ID allowed), `413` >5 MB, `422` unsupported version / empty batch / >50 reports / >100 histogram buckets / >16 metalFrameRate entries / >128-char layer names / over-long environment strings / `sampleRate` outside 0.001…1, `429` daily quota (below). |
+| `POST /api/v1/symbols` | `X-API-Key` (symbols key `dbrs_…`, not the ingest key) | Symbol-map upload (see below). `200 {accepted, updated, kept}`; idempotent upsert per binary UUID. `400` undecodable, `401` bad/ingest key, `413` >50 MB, `422` invalid, `503` + `Retry-After` while another upload is decoding and the queue is full. |
 | `GET /api/v1/health` | — | Liveness (static). |
 | `GET /api/v1/ready` | — | Readiness: pings Postgres; `503` when the pool can't serve. Point load-balancer checks here. |
 
-Both report endpoints share a per-app daily ingest budget
-(`INGEST_DAILY_ROW_LIMIT`, default 250,000 rows/day): the bundled key is
-public and dedup is keyed on client-minted IDs, so without a quota a hostile
-client could grow the tables without bound. Only newly accepted rows are
-charged — idempotent retries stay free — and an over-budget batch is rolled
-back whole with `429` + `Retry-After` (until local midnight), which the SDK
-treats as transient: nothing is lost, reports arrive after the reset. The
-counter is keyed `(app, day)` only — never per-install. Request-flood control
-(as opposed to stored-row growth) belongs to the fronting proxy.
+Both report endpoints share a per-app daily ingest budget in rows
+(`INGEST_DAILY_ROW_LIMIT`, default 250,000) **and stored bytes**
+(`INGEST_DAILY_BYTE_LIMIT`, default 1 GiB — the diagnostic and breadcrumb
+JSON, or the metrics payload): the bundled key is public and dedup is keyed
+on client-minted IDs, so without a quota a hostile client could grow the
+tables without bound, and a row cap alone still let it store a day of rows
+at the 5 MB body limit each. Only newly accepted rows are charged —
+idempotent retries stay free. A batch that can't fit is refused before
+anything is inserted (a precheck against the day's committed usage), and the
+charge settles as the insert transaction's last statement, so concurrent
+batches can't overshoot and the per-app quota row is locked only for the
+commit. Over budget answers `429` + `Retry-After` (until UTC midnight),
+which the SDK treats as transient: nothing is lost, reports arrive after the
+reset. The counter is keyed `(app, day)` only — never per-install.
+Request-flood control (as opposed to stored growth) belongs to the fronting
+proxy. Weighted counts (1/`sample_rate`) are bigint throughout, and a CHECK
+constraint holds every stored rate inside 0.001…1.
+
+`delete-app --bundle-id <id>` (dry run; add `--yes` to delete) erases one app
+and every row stored for it in one transaction — every app-owned table
+cascades from `apps`.
 
 ## Symbolication
 
@@ -252,15 +309,38 @@ deliberately not accepted here.
 
 The upload contract (`schemaVersion` 1) is plain JSON: `appVersion`,
 `buildNumber`, and `symbolMaps` — each with a `binaryUUID`, a `binaryName`,
-and `symbols` as two-element `[offsetIntoTextSegment, symbolName]` arrays,
-strictly ascending by offset. Offsets are exact integers end-to-end (jsonb
-numerics are arbitrary-precision, so offsets above 2^53 survive). Caps: 64
-maps per upload, 500k symbols per map, 4096-char symbol names, 50 MB body.
+`symbols` as two-element `[offsetIntoTextSegment, symbolName]` arrays
+strictly ascending by offset, and an optional `textSectionEnd` (the end of
+`__TEXT,__text`, same basis as the offsets; offsets at or past it resolve to
+nothing instead of to the last symbol). Offsets are exact integers
+end-to-end (jsonb numerics are arbitrary-precision, so offsets above 2^53
+survive). Caps: 64 maps per upload, 500k symbols per map, 50 MB body;
+symbol names longer than 4096 characters are truncated rather than failing
+the upload. A client may split one build's maps across several requests.
 Bodies may be sent `Content-Encoding: gzip` (or `deflate`); inflated bodies
 are capped at 64 MB before the per-route limits apply
-(`RequestDecompressionTests`). Re-uploading a binary UUID replaces its stored map; each response reports
-`accepted` (new) vs `updated` (replaced). Uploaded maps are listed per app on
-Dashboard ▸ Apps.
+(`RequestDecompressionTests`).
+
+Re-uploading a binary UUID replaces its stored map **only when the new map
+has at least as many symbols** — a stripped binary's sparse map can't
+displace a dSYM's (or let a leaked symbols key degrade every frame to
+`main`); each response reports `accepted` (new), `updated` (replaced) and
+`kept` (not replaced), and API replacements are written to the audit
+trail. One upload is decoded at a time per process; further uploads queue,
+and past 8 queued the server answers `503` + `Retry-After`. Uploaded maps
+are listed per app on Dashboard ▸ Apps.
+
+At render time, decoded maps live in a per-process, byte-bounded LRU keyed
+by (app, binary UUID): one decode is shared by every crash that references
+the binary, concurrent requests share one load, and an upload invalidates
+only the UUIDs it wrote. A crash page loads at most 16 maps (the attributed
+thread's binaries first). Frames holding return addresses — every frame but
+each root, and every frame of a non-fatal — are looked up one byte earlier,
+so a call that ends its function (to `abort`, a Swift trap, …) names the
+calling function rather than the next one; the displayed offset is always
+the raw one. The "missing symbols" callout names only binaries whose name
+this app has uploaded maps for (another build's UUID), not every system
+framework in the stack.
 
 Frames without a matching map render exactly as before (binary + offset, UUID
 on hover for offline `atos`). Symbol maps contain only build artifacts —

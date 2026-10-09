@@ -75,7 +75,7 @@ struct NonFatalReportTests {
         )
         let now = Date(timeIntervalSince1970: 1_790_000_000)
         let report = NonFatalReport.report(diagnostic: diagnostic, now: now)
-        let day = Calendar(identifier: .gregorian).startOfDay(for: now)
+        let day = DayCoarse.startOfDay(now)
         #expect(report.windowStart == day)
         #expect(report.windowEnd == day)
         #expect(report.deviceModel.isEmpty == false)

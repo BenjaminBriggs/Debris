@@ -113,13 +113,10 @@ extension DashboardHelpers {
     func groupRows(
         _ summaries: [StatsQueries.GroupSummary], on db: Database, appID: UUID? = nil
     ) async throws -> [GroupRow] {
-        let sampleIDs = summaries.map(\.sampleID)
-        let samples = sampleIDs.isEmpty
-            ? []
-            : try await CrashReportModel.query(on: db).filter(\.$id ~~ sampleIDs).all()
-        let samplesByID = Dictionary(
-            uniqueKeysWithValues: samples.compactMap { model in model.id.map { ($0, model) } }
-        )
+        // Summary columns only: one undecodable sample row must not 500
+        // every page that lists groups.
+        let samples = try await CrashSummary.fetch(ids: summaries.map(\.sampleID), on: db)
+        let samplesByID = Dictionary(uniqueKeysWithValues: samples.map { ($0.id, $0) })
         // One grouped query each for every row's 30-day series and distinct
         // users; scoped to the app when the summaries are (the single-app
         // overview).
@@ -196,44 +193,37 @@ extension DashboardHelpers {
     }
 
     func summary(for model: CrashReportModel) -> String {
-        switch model.kind {
-        case DiagnosticKind.crash.rawValue:
-            let raw = model.diagnosticRaw
-            if let name = raw.objcExceptionName, name.isEmpty == false {
-                return name
-            }
-            if let signal = model.signal {
-                return "Signal \(signalName(signal)) in \(topFrame(model) ?? "unknown frame")"
-            }
-            return model.terminationReason ?? "Crash"
-        case DiagnosticKind.hang.rawValue:
-            let duration = model.hangDurationSeconds.map { String(format: "%.1fs", $0) } ?? "?"
-            return "Hang (\(duration)) in \(topFrame(model) ?? "unknown frame")"
-        case DiagnosticKind.cpuException.rawValue:
-            return "CPU exception in \(topFrame(model) ?? "unknown frame")"
-        case DiagnosticKind.diskWriteException.rawValue:
-            return "Excessive disk writes in \(topFrame(model) ?? "unknown frame")"
-        case DiagnosticKind.appLaunch.rawValue:
-            let duration = model.diagnosticRaw.launchDurationSeconds
-                .map { String(format: "%.1fs", $0) } ?? "?"
-            return "Slow launch (\(duration))"
-        case DiagnosticKind.memoryException.rawValue:
-            return "Memory exception (OOM) in \(topFrame(model) ?? "unknown frame")"
-        case DiagnosticKind.nonFatal.rawValue:
-            return model.diagnosticRaw.nonFatalMessage ?? "Non-fatal"
-        default:
-            return model.kind
-        }
+        summary(for: CrashSummary(model))
     }
 
-    func topFrame(_ model: CrashReportModel) -> String? {
-        let tree = model.callStackTree
-        guard
-            let frame = tree.attributedThread?.flattenedFrames.first,
-            let uuid = frame.binaryUUID,
-            let name = tree.binaryInfo[uuid]?.name
-        else { return nil }
-        return name
+    func summary(for row: CrashSummary) -> String {
+        let frame = row.topBinary ?? "unknown frame"
+        switch row.kind {
+        case DiagnosticKind.crash.rawValue:
+            if let name = row.objcExceptionName, name.isEmpty == false {
+                return name
+            }
+            if let signal = row.signal {
+                return "Signal \(signalName(signal)) in \(frame)"
+            }
+            return row.terminationReason ?? "Crash"
+        case DiagnosticKind.hang.rawValue:
+            let duration = row.hangDurationSeconds.map { String(format: "%.1fs", $0) } ?? "?"
+            return "Hang (\(duration)) in \(frame)"
+        case DiagnosticKind.cpuException.rawValue:
+            return "CPU exception in \(frame)"
+        case DiagnosticKind.diskWriteException.rawValue:
+            return "Excessive disk writes in \(frame)"
+        case DiagnosticKind.appLaunch.rawValue:
+            let duration = row.launchDurationSeconds.map { String(format: "%.1fs", $0) } ?? "?"
+            return "Slow launch (\(duration))"
+        case DiagnosticKind.memoryException.rawValue:
+            return "Memory exception (OOM) in \(frame)"
+        case DiagnosticKind.nonFatal.rawValue:
+            return row.nonFatalMessage ?? "Non-fatal"
+        default:
+            return row.kind
+        }
     }
 
     func signalName(_ signal: Int) -> String {
@@ -250,15 +240,15 @@ extension DashboardHelpers {
         }
     }
 
-    func crashRow(_ model: CrashReportModel) -> CrashRow {
+    func crashRow(_ row: CrashSummary) -> CrashRow {
         CrashRow(
-            id: model.id?.uuidString ?? "",
-            kind: model.kind,
-            summary: summary(for: model),
-            appVersion: model.appVersion,
-            osVersion: model.osVersion,
-            deviceModel: model.deviceModel,
-            receivedOn: dayString(model.receivedOn)
+            id: row.id.uuidString,
+            kind: row.kind,
+            summary: summary(for: row),
+            appVersion: row.appVersion,
+            osVersion: row.osVersion,
+            deviceModel: row.deviceModel,
+            receivedOn: dayString(row.receivedOn)
         )
     }
 

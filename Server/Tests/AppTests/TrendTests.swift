@@ -76,7 +76,6 @@ final class TrendStatsTests: XCTestCase {
         model.windowStart = receivedOn
         model.windowEnd = receivedOn
         model.receivedOn = receivedOn
-        model.callStackTree = TestFixtures.emptyTree
         model.diagnosticRaw = Diagnostic(kind: kind, callStackTree: TestFixtures.emptyTree)
         try await model.create(on: app.db)
         return model

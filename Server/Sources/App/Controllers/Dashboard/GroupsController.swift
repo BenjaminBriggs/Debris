@@ -137,44 +137,32 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard count > 0 else {
             throw Abort(.notFound)
         }
-        // Keyset pagination on (received_on, id), as on the crashes list:
-        // `after` pages toward older occurrences, `before` back toward newer
-        // ones (fetched nearest-first, flipped for display). An OFFSET walk
-        // rescanned every earlier page of a hot group.
+        // Keyset pagination on (received_on, id), as on the crashes list
+        // (an OFFSET walk rescanned every earlier page of a hot group), over
+        // summary columns so an undecodable row can't 500 the page.
         let after = CrashCursor(try? req.query.get(String.self, at: "after"))
         let before = after == nil
             ? CrashCursor(try? req.query.get(String.self, at: "before")) : nil
-        var membersQuery = scoped(CrashReportModel.query(on: req.db))
-        if let after {
-            membersQuery = membersQuery
-                .filter(.sql(embed: "(received_on, id) < (\(bind: after.receivedOn), \(bind: after.id))"))
-                .sort(\.$receivedOn, .descending).sort(\.$id, .descending)
-        } else if let before {
-            membersQuery = membersQuery
-                .filter(.sql(embed: "(received_on, id) > (\(bind: before.receivedOn), \(bind: before.id))"))
-                .sort(\.$receivedOn, .ascending).sort(\.$id, .ascending)
-        } else {
-            membersQuery = membersQuery.sort(\.$receivedOn, .descending).sort(\.$id, .descending)
+        var conditions: [SQLQueryString] = ["cr.signature = \(bind: signature)"]
+        if let appID {
+            conditions.append("cr.app_id = \(bind: appID)")
         }
-        let fetched = try await membersQuery.range(0..<(DashboardController.pageSize + 1)).all()
-        let hasMore = fetched.count > DashboardController.pageSize
-        var members = Array(fetched.prefix(DashboardController.pageSize))
-        if before != nil { members.reverse() }
-        let hasOlder = before != nil ? true : hasMore
-        let hasNewer = before != nil ? hasMore : after != nil
-        let scopeQuery = appID.map { "&app=\($0.uuidString)" } ?? ""
-        func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
-            guard let model, let id = model.id else { return "" }
-            let cursor = CrashCursor(receivedOn: model.receivedOn, id: id)
-            return "?\(direction)=\(cursor.encoded)\(scopeQuery)"
-        }
+        let memberPage = try await CrashSummaryPage.fetch(
+            where: conditions, after: after, before: before,
+            size: DashboardController.pageSize, on: req.db
+        )
+        let links = memberPage.links(filterQuery: appID.map { "&app=\($0.uuidString)" } ?? "")
 
         // A stable title across pages: the most recent occurrence in the
-        // group, id breaking same-day ties.
-        let sample = try await scoped(CrashReportModel.query(on: req.db))
-            .sort(\.$receivedOn, .descending)
-            .sort(\.$id, .descending)
-            .first()
+        // group, id breaking same-day ties. Its full model loads only for the
+        // sample stack, and a row that no longer decodes just shows none.
+        let sample = try await CrashSummaryPage.fetch(
+            where: conditions, after: nil, before: nil, size: 1, on: req.db
+        ).rows.first
+        var sampleModel: CrashReportModel?
+        if let sample {
+            sampleModel = try? await CrashReportModel.find(sample.id, on: req.db)
+        }
 
         let byVersion = try await StatsQueries.countsByColumn(
             on: req.db, column: "app_version", signature: signature, appID: appID
@@ -195,10 +183,10 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         // The sample's stack through the same cache as crash detail — the
         // hot group during an incident is the one being reloaded.
         var sampleThreads: [CrashesController.ThreadContext] = []
-        if let sample, let sampleID = sample.id {
+        if let sampleModel, let sampleID = sampleModel.id {
             sampleThreads = try await req.application.symbolicationCache
                 .stacks(for: sampleID) {
-                    try await CrashesController.symbolicatedStacks(for: sample, on: req.db)
+                    try await CrashesController.symbolicatedStacks(for: sampleModel, on: req.db)
                 }
                 .threads
         }
@@ -219,10 +207,10 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             osChart: SVGChart.rows(flooredBars(byOS)),
             deviceChart: SVGChart.rows(flooredBars(byDevice)),
             sampleThreads: sampleThreads,
-            sampleID: sample?.id?.uuidString ?? "",
-            crashes: members.map(crashRow),
-            newerQuery: hasNewer ? cursorQuery("before", members.first) : "",
-            olderQuery: hasOlder ? cursorQuery("after", members.last) : "",
+            sampleID: sample?.id.uuidString ?? "",
+            crashes: memberPage.rows.map(crashRow),
+            newerQuery: links.newer,
+            olderQuery: links.older,
             activeTab: "groups",
             navApps: navApps,
             selectedAppID: appID?.uuidString ?? "",

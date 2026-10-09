@@ -51,6 +51,13 @@ func configure(_ app: Application) async throws {
     app.routes.defaultMaxBodySize = "5mb"
 
     app.views.use(.leaf)
+    // Replace Vapor's default stack: RouteLoggingMiddleware logs every
+    // request (method + full URL) at info, and the default ErrorMiddleware
+    // logs URL + User-Agent for every error. Security headers go outermost so
+    // they land on error responses too, not only on handler-built ones.
+    app.middleware = Middlewares()
+    app.middleware.use(SecurityHeadersMiddleware(production: app.environment == .production))
+    app.middleware.use(PrivacyErrorMiddleware.make(environment: app.environment))
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
 
     // Postgres-backed sessions so deploys keep users signed in and multiple

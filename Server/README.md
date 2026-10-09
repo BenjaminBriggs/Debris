@@ -271,13 +271,23 @@ the test that fails when each promise regresses — is
   rotation), which powers distinct-device counts: reports more than a month
   apart are unlinkable, and the cap is enforced client-side — nothing this
   server stores can extend it.
-- Client IPs are never read (`remoteAddress` is unused), stored, or logged;
-  there is no access-log middleware, and tests fail if one appears
-  (`NoIPLoggingTests`). The fronting proxy must uphold this too — use the
-  shipped no-access-log configs in [`deploy/`](deploy/) (Caddy and nginx).
+- Client IPs are never read (`remoteAddress` is unused), stored, or logged.
+  Vapor's default request logging is removed, and its error middleware is
+  replaced by one that logs only the status and the route template
+  (`401 POST /api/v1/reports`) — never the URL's query string, the
+  User-Agent, or any header; 4xx log at `debug`, 5xx at `error`.
+  `NoIPLoggingTests` fails if a peer address, query string, or User-Agent
+  reaches the logs. `LOG_LEVEL=trace` (where Vapor's HTTP decoder dumps
+  request heads) is refused in production. The fronting proxy must uphold
+  this too — use the shipped configs in [`deploy/`](deploy/) (Caddy and
+  nginx).
 - `received_on` is a DATE, not a timestamp; diagnostic windows are day-coarse.
 - The dashboard makes zero external requests (vendored CSS, inline SVG, system
-  fonts) and sends `default-src 'self'` CSP.
+  fonts) and sends a `default-src 'self'` CSP (plus `frame-ancestors 'none'`,
+  `form-action 'self'`, `base-uri 'none'`), `X-Frame-Options: DENY`,
+  `nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`;
+  production adds HSTS. The headers are applied app-wide, outside the error
+  middleware, so error pages carry them too (`SecurityHeadersTests`).
 - Retention is automatic and cannot be disabled: on boot and every 24h the
   server deletes reports older than `RETENTION_MONTHS` months (1 month =
   30 days; default 6, clamped to 1–24 — unparseable values fall back to the

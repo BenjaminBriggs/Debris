@@ -202,7 +202,10 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(body.contains("someone@allowed.com"))
             XCTAssertEqual(
                 res.headers.first(name: .contentSecurityPolicy),
-                "default-src 'self'; img-src 'self' data:; style-src 'self'"
+                SecurityHeadersMiddleware.contentSecurityPolicy
+            )
+            XCTAssertTrue(
+                SecurityHeadersMiddleware.contentSecurityPolicy.hasPrefix("default-src 'self';")
             )
         })
     }

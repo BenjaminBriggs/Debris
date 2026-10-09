@@ -66,7 +66,7 @@ extension AppRegistration {
     /// app sets one below 1 — client-enforced, so it only affects builds that
     /// bundle this plist.
     static func configPlist(apiKey: String, sampleRate: Double = 1) -> String {
-        let endpoint = Vapor.Environment.get("PUBLIC_BASE_URL") ?? "http://localhost:8080"
+        let endpoint = PublicBaseURL.current()
         let sampling = sampleRate < 1
             ? """
 

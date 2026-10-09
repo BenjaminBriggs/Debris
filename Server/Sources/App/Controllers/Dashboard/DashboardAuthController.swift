@@ -20,8 +20,7 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
     }
 
     static func redirectURI() -> String {
-        let base = Environment.get("PUBLIC_BASE_URL") ?? "http://localhost:8080"
-        return base + "/dashboard/auth/callback"
+        PublicBaseURL.current() + "/dashboard/auth/callback"
     }
 
     /// Starts the OIDC flow: stores state/nonce/PKCE-verifier in the session and

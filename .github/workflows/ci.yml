@@ -5,16 +5,39 @@ on:
     branches: [main]
   pull_request:
 
-# The SDK targets the 27 SDKs (MetricKit.DiagnosticReport etc.), so every job
-# needs Xcode 27; pre-27 toolchains fail with "no type named 'DiagnosticReport'
-# in module 'MetricKit'". The image ships it as Xcode_27* (beta suffix varies),
-# hence the glob in the select step.
+# Read-only by default; no job here needs to write.
+permissions:
+  contents: read
+
+# The SDK targets the 27 SDKs (MetricKit.DiagnosticReport etc.), so every
+# macOS job needs Xcode 27; pre-27 toolchains fail with "no type named
+# 'DiagnosticReport' in module 'MetricKit'". The image ships it as Xcode_27*
+# (beta suffix varies), hence the glob in the select step.
+#
+# GitHub's macos-26 images don't ship Xcode 27 yet, so the four macOS jobs
+# fail at "Select Xcode 27". To run them now, register a self-hosted macOS
+# runner with Xcode 27 installed (repo Settings > Actions > Runners — this
+# needs the repository owner) and change their `runs-on` to
+# `[self-hosted, macOS]`; switch back once actions/runner-images ships
+# Xcode_27*. Actions are pinned to full commit SHAs (tag in the comment).
 jobs:
+  linux-models:
+    # DebrisServer builds DebrisModels on Linux; the manifest exposes only
+    # that package there. Catches a Linux break here rather than in the
+    # server's CI.
+    name: DebrisModels build & test (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Test
+        run: swift test
+
   test-macos:
     name: swift build & test (macOS host)
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
         run: |
           XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"
@@ -36,7 +59,7 @@ jobs:
     name: iOS 27 simulator tests (full suite)
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
         run: |
           XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"
@@ -74,7 +97,7 @@ jobs:
     name: tvOS build (empty-module compatibility)
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
         run: |
           XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"
@@ -95,7 +118,7 @@ jobs:
     name: visionOS build
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
         run: |
           XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"

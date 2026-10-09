@@ -25,7 +25,10 @@ enum StatsQueries {
         let count: Int
     }
 
+    /// One crash group: a signature within one app. Triage state lives per
+    /// (app, signature), so the same signature in two apps is two groups.
     struct GroupSummary: Codable {
+        let appID: UUID
         let signature: String
         let kind: String
         let count: Int
@@ -34,11 +37,11 @@ enum StatsQueries {
         let versions: Int
         let sampleID: UUID
         let state: String
-        /// Owner from group_states (max across apps when a signature spans
-        /// several — in practice one).
+        /// Triage owner from this app's group_states row.
         let assignee: String?
 
         enum CodingKeys: String, CodingKey {
+            case appID = "app_id"
             case signature, kind, count
             case firstSeen = "first_seen"
             case lastSeen = "last_seen"
@@ -601,17 +604,19 @@ enum StatsQueries {
         search: String? = nil
     ) async throws -> [GroupSummary] {
         guard let sql = db as? SQLDatabase else { return [] }
-        // Effective state per signature across apps: regressed > ignored >
-        // resolved; no group_states rows at all = open. The WHERE fragment is
-        // a compile-time constant per enum case, never user input.
+        // A group is (app, signature) and its state is that app's
+        // group_states row — no row = open. Folding state by signature
+        // across apps let one app's ingest key flip another app's group to
+        // "regressed". The WHERE fragment is a compile-time constant per
+        // enum case, never user input.
         let stateFilter: String
         switch filter {
-        case .defaultView: stateFilter = "(s.pri IS NULL OR s.pri = 3)"
+        case .defaultView: stateFilter = "(s.state IS NULL OR s.state = 'regressed')"
         case .all: stateFilter = "TRUE"
-        case .open: stateFilter = "s.pri IS NULL"
-        case .regressed: stateFilter = "s.pri = 3"
-        case .ignored: stateFilter = "s.pri = 2"
-        case .resolved: stateFilter = "s.pri = 1"
+        case .open: stateFilter = "s.state IS NULL"
+        case .regressed: stateFilter = "s.state = 'regressed'"
+        case .ignored: stateFilter = "s.state = 'ignored'"
+        case .resolved: stateFilter = "s.state = 'resolved'"
         }
         let appScope: SQLQueryString = appID.map { (id: UUID) -> SQLQueryString in
             "AND app_id = \(bind: id)"
@@ -623,29 +628,22 @@ enum StatsQueries {
         return try await sql.raw(
             """
             WITH g AS (
-                SELECT signature,
+                SELECT app_id, signature,
                        min(kind) AS kind,
                        round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count,
                        min(received_on) AS first_seen,
                        max(received_on) AS last_seen,
                        count(DISTINCT app_version)::int AS versions,
-                       (array_agg(id ORDER BY received_on DESC))[1] AS sample_id
+                       (array_agg(id ORDER BY received_on DESC, id DESC))[1] AS sample_id
                 FROM crash_reports cr
                 WHERE signature IS NOT NULL \(appScope) \(searchScope)
-                GROUP BY signature
-            ), s AS (
-                SELECT signature, max(CASE state WHEN 'regressed' THEN 3
-                                                 WHEN 'ignored'  THEN 2
-                                                 WHEN 'resolved' THEN 1 END) AS pri,
-                       max(assignee) AS assignee
-                FROM group_states GROUP BY signature
+                GROUP BY app_id, signature
             )
-            SELECT g.*, CASE s.pri WHEN 3 THEN 'regressed' WHEN 2 THEN 'ignored'
-                                   WHEN 1 THEN 'resolved' ELSE 'open' END AS state,
-                   s.assignee AS assignee
-            FROM g LEFT JOIN s USING (signature)
+            SELECT g.*, COALESCE(s.state, 'open') AS state, s.assignee AS assignee
+            FROM g LEFT JOIN group_states s
+              ON s.app_id = g.app_id AND s.signature = g.signature
             WHERE \(unsafeRaw: stateFilter)
-            ORDER BY count DESC
+            ORDER BY count DESC, signature, app_id
             LIMIT \(literal: limit) OFFSET \(literal: offset)
             """
         ).all(decoding: GroupSummary.self)
@@ -758,16 +756,16 @@ enum StatsQueries {
         }
     }
 
-    /// The most recently updated triage row for a signature (across apps).
-    static func groupState(on db: Database, signature: String) async throws -> GroupStateRow? {
+    /// One app's triage row for a signature; nil = open.
+    static func groupState(
+        on db: Database, appID: UUID, signature: String
+    ) async throws -> GroupStateRow? {
         guard let sql = db as? SQLDatabase else { return nil }
         return try await sql.raw(
             """
             SELECT state, resolved_in_app_version, notes, assignee, issue_url
             FROM group_states
-            WHERE signature = \(bind: signature)
-            ORDER BY updated_on DESC
-            LIMIT 1
+            WHERE app_id = \(bind: appID) AND signature = \(bind: signature)
             """
         ).first(decoding: GroupStateRow.self)
     }

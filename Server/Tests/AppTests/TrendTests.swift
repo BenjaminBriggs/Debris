@@ -54,9 +54,7 @@ final class TrendStatsTests: XCTestCase {
     }
 
     func daysAgo(_ offset: Int) -> Date {
-        let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: Date())
-        return calendar.date(byAdding: .day, value: -offset, to: today)!
+        TestFixtures.utcDay(daysAgo: offset)
     }
 
     @discardableResult

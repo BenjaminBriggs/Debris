@@ -399,9 +399,8 @@ final class DashboardTests: XCTestCase {
         let submission = try TestFixtures.submission()
         let report = submission.reports[0]
         let diagnostic = report.diagnostics[0]
-        let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: Date())
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)!
+        let today = TestFixtures.utcDay()
+        let yesterday = TestFixtures.utcDay(daysAgo: 1)
 
         // 50 newer-day rows fill the first page exactly; 10 older-day rows
         // land on the second. deviceModel marks which day a row belongs to.
@@ -1820,14 +1819,8 @@ final class DashboardTests: XCTestCase {
             report: report, diagnostic: report.diagnostics[0], index: 0, appID: registered.id!
         )
         stale.appVersion = "99.0"
-        // Exactly one day-coarse date before what ingest stamps: the model
-        // init uses startOfDay(for: Date()), so subtract a day from that same
-        // anchor rather than from now (a raw now-minus-24h can land on the
-        // same DATE once the timestamp is cast in the server's timezone).
-        let calendar = Calendar(identifier: .gregorian)
-        stale.receivedOn = calendar.date(
-            byAdding: .day, value: -1, to: calendar.startOfDay(for: Date())
-        )!
+        // Exactly one UTC day before what ingest stamps.
+        stale.receivedOn = TestFixtures.utcDay(daysAgo: 1)
         try await stale.create(on: app.db)
         _ = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
             submission.reports[0].appVersion = "2.0"

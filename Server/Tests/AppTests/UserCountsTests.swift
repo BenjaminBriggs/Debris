@@ -30,8 +30,7 @@ final class UserCountsTests: XCTestCase {
     }
 
     func daysAgo(_ offset: Int) -> Date {
-        let calendar = Calendar(identifier: .gregorian)
-        return calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: Date()))!
+        TestFixtures.utcDay(daysAgo: offset)
     }
 
     @discardableResult

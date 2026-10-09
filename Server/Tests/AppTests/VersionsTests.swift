@@ -99,7 +99,7 @@ final class VersionsTests: XCTestCase {
                 ),
                 appID: registeredApp.id!
             )
-            metrics.receivedOn = Calendar(identifier: .gregorian).startOfDay(for: Date())
+            metrics.receivedOn = TestFixtures.utcDay()
             try await metrics.create(on: app.db)
         }
         let cookie = try await login()

@@ -571,8 +571,7 @@ final class IngestTests: XCTestCase {
         let model = CrashReportModel(
             report: report, diagnostic: report.diagnostics[0], index: 0, appID: registeredApp.id!
         )
-        model.receivedOn = Calendar(identifier: .gregorian)
-            .date(byAdding: .day, value: -daysAgo, to: Date())!
+        model.receivedOn = TestFixtures.utcDay(daysAgo: daysAgo)
         return model
     }
 

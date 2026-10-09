@@ -26,9 +26,7 @@ final class MetricsQueriesTests: XCTestCase {
     @discardableResult
     func seed(_ report: MetricsReport, daysAgo: Int = 0) async throws -> MetricsReportModel {
         let model = MetricsReportModel(report: report, appID: registeredApp.id!)
-        model.receivedOn = Calendar(identifier: .gregorian)
-            .startOfDay(for: Calendar(identifier: .gregorian)
-                .date(byAdding: .day, value: -daysAgo, to: Date())!)
+        model.receivedOn = TestFixtures.utcDay(daysAgo: daysAgo)
         try await model.create(on: app.db)
         return model
     }

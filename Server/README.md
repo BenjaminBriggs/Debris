@@ -291,8 +291,14 @@ the test that fails when each promise regresses — is
 - Retention is automatic and cannot be disabled: on boot and every 24h the
   server deletes reports older than `RETENTION_MONTHS` months (1 month =
   30 days; default 6, clamped to 1–24 — unparseable values fall back to the
-  default with a warning). `swift run App purge --older-than-days N` still
-  works for one-off runs with an explicit day cutoff.
+  default with a warning). The same window covers the admin audit trail
+  (it names people), schema-rejection counters, and symbol maps whose
+  version no longer reports (uploaded before the window, with no crash or
+  metric rows inside it). Expired dashboard sessions go hourly. Only
+  `serve` runs the scheduler — never a CLI command — and a Postgres
+  advisory lock lets one replica at a time run a pass; the rest skip
+  their turn. `swift run App purge --older-than-days N` still works for
+  one-off runs with an explicit day cutoff.
 
 ## Backups
 

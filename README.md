@@ -314,4 +314,7 @@ launch.
 ## Development
 
 The sibling checkout layout matters: DebrisServer depends on this package via
-`.package(path: "../Debris")` during development.
+`.package(path: "../Debris")` during development. On Linux the manifest
+exposes only `DebrisModels` (and its tests) — the reporter needs MetricKit
+and the symbols CLI needs Apple's developer tools; CI builds and tests that
+Linux slice in the same `swift` image the server uses.

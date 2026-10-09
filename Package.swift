@@ -1,6 +1,26 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+#if os(Linux)
+// On Linux (DebrisServer's builds, and this repo's Linux CI job) only the
+// platform-agnostic wire package exists: the reporter needs MetricKit and
+// `os`, and the symbols CLI needs Apple's developer tools.
+let package = Package(
+    name: "Debris",
+    platforms: [.macOS(.v15)],
+    products: [
+        .library(name: "DebrisModels", targets: ["DebrisModels"]),
+    ],
+    targets: [
+        .target(name: "DebrisModels"),
+        .testTarget(
+            name: "DebrisModelsTests",
+            dependencies: ["DebrisModels"],
+            resources: [.copy("Fixtures")]
+        ),
+    ]
+)
+#else
 let package = Package(
     name: "Debris",
     platforms: [
@@ -47,3 +67,4 @@ let package = Package(
         ),
     ]
 )
+#endif

@@ -88,17 +88,40 @@ struct SecureSessionCookieMiddleware: AsyncMiddleware {
     }
 }
 
-/// Belt and braces for the "no external requests" guarantee: even if a
-/// template ever slipped in a remote asset, the browser would refuse it.
+/// Registered app-wide, outermost (configure.swift), so error responses get
+/// the headers too.
+///
+/// - CSP: belt and braces for the "no external requests" guarantee — even
+///   if a template slipped in a remote asset, the browser would refuse it.
+///   `form-action` and `base-uri` don't fall back to `default-src`, so they
+///   are spelled out; `frame-ancestors 'none'` is the modern X-Frame-Options.
+/// - `Referrer-Policy: no-referrer`: crash-detail URLs never leak to the
+///   issue tracker a triager clicks through to.
+/// - `Cache-Control: no-store` on every dashboard response, so crash data and
+///   the show-once key page never sit in a shared or back-button cache.
+/// - HSTS in production (TLS is a deployment requirement there).
 struct SecurityHeadersMiddleware: AsyncMiddleware {
+    static let contentSecurityPolicy =
+        "default-src 'self'; img-src 'self' data:; style-src 'self'; "
+        + "frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+    static let strictTransportSecurity = "max-age=31536000"
+
+    let production: Bool
+
     func respond(to request: Request, chainingTo next: AsyncResponder) async throws -> Response {
         let response = try await next.respond(to: request)
-        response.headers.replaceOrAdd(
-            name: .contentSecurityPolicy,
-            value: "default-src 'self'; img-src 'self' data:; style-src 'self'"
-        )
+        response.headers.replaceOrAdd(name: .contentSecurityPolicy, value: Self.contentSecurityPolicy)
         response.headers.replaceOrAdd(name: .xContentTypeOptions, value: "nosniff")
         response.headers.replaceOrAdd(name: .xFrameOptions, value: "DENY")
+        response.headers.replaceOrAdd(name: "Referrer-Policy", value: "no-referrer")
+        if request.url.path == "/dashboard" || request.url.path.hasPrefix("/dashboard/") {
+            response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        }
+        if production {
+            response.headers.replaceOrAdd(
+                name: .strictTransportSecurity, value: Self.strictTransportSecurity
+            )
+        }
         return response
     }
 }

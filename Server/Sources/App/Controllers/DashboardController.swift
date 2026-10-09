@@ -17,8 +17,7 @@ struct DashboardController: RouteCollection {
     static let userCountFloor = 5
 
     func boot(routes: RoutesBuilder) throws {
-        let dashboard = routes.grouped(SecurityHeadersMiddleware()).grouped("dashboard")
-            .grouped(sessionMiddleware)
+        let dashboard = routes.grouped("dashboard").grouped(sessionMiddleware)
         try dashboard.register(collection: DashboardAuthController())
 
         let authed = dashboard.grouped(DashboardAuthMiddleware())

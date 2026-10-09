@@ -26,13 +26,15 @@ final class ProductionConfigTests: XCTestCase {
         XCTAssertEqual(ProductionConfig.problems(in: blank).count, 1)
     }
 
-    func testPlainHTTPAndDemoSeedAreRefused() {
+    func testPlainHTTPDemoSeedAndTraceLoggingAreRefused() {
         var config = valid
         config["PUBLIC_BASE_URL"] = "http://debris.example.com"
         config["OIDC_ISSUER"] = "http://accounts.example.com"
         config["DEMO_SEED"] = "true"
+        config["LOG_LEVEL"] = "trace"
         let problems = ProductionConfig.problems(in: config)
-        XCTAssertEqual(problems.count, 3, "\(problems)")
+        XCTAssertEqual(problems.count, 4, "\(problems)")
+        XCTAssertTrue(problems.contains { $0.hasPrefix("LOG_LEVEL=trace") })
         XCTAssertTrue(problems.contains { $0.contains("PUBLIC_BASE_URL must be an https") })
         XCTAssertTrue(problems.contains { $0.contains("OIDC_ISSUER must be an https") })
         XCTAssertTrue(problems.contains { $0.contains("DEMO_SEED") })

@@ -92,6 +92,11 @@ enum ProductionConfig {
         if DemoData.isEnabled(environment) {
             problems.append("DEMO_SEED must not be enabled in production")
         }
+        if value("LOG_LEVEL")?.lowercased() == "trace" {
+            problems.append(
+                "LOG_LEVEL=trace logs every request head (URL and headers); use debug or above"
+            )
+        }
         return problems
     }
 

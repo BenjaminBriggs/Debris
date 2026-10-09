@@ -53,6 +53,9 @@ final class NoIPLoggingTests: XCTestCase {
         }
     }
 
+    static let queryMarker = "QUERYMARKER7f3c"
+    static let userAgentMarker = "UAMARKER/9.9 CFNetwork Darwin"
+
     func testNoClientAddressReachesTheLogsAtTrace() async throws {
         // Deterministic 503 on the login page regardless of OIDC env other
         // test classes may have set (they re-set it in their own setUp).
@@ -76,9 +79,17 @@ final class NoIPLoggingTests: XCTestCase {
             let running = try app.testable(method: .running(hostname: "127.0.0.1", port: 8791))
 
             // Error paths are where ad-hoc "log the request" additions land.
-            try await running.test(.POST, "/api/v1/reports", afterResponse: { res async in
-                XCTAssertEqual(res.status, .unauthorized)
-            })
+            // Vapor's default error middleware logged the full URL and the
+            // User-Agent on every one; the markers below must never surface.
+            try await running.test(
+                .POST, "/api/v1/reports?\(Self.queryMarker)=1",
+                beforeRequest: { req in
+                    req.headers.replaceOrAdd(name: .userAgent, value: Self.userAgentMarker)
+                },
+                afterResponse: { res async in
+                    XCTAssertEqual(res.status, .unauthorized)
+                }
+            )
             try await running.test(.POST, "/api/v1/reports", beforeRequest: { req in
                 req.headers.replaceOrAdd(name: "X-API-Key", value: registered.apiKey)
                 req.headers.contentType = .json
@@ -99,9 +110,22 @@ final class NoIPLoggingTests: XCTestCase {
             try await running.test(.GET, "/dashboard", afterResponse: { res async in
                 XCTAssertEqual(res.status, .serviceUnavailable)
             })
-            try await running.test(.GET, "/nonexistent", afterResponse: { res async in
-                XCTAssertEqual(res.status, .notFound)
-            })
+            try await running.test(
+                .GET, "/nonexistent?\(Self.queryMarker)=1",
+                beforeRequest: { req in
+                    req.headers.replaceOrAdd(name: .userAgent, value: Self.userAgentMarker)
+                },
+                afterResponse: { res async in
+                    XCTAssertEqual(res.status, .notFound)
+                }
+            )
+            try await running.test(
+                .GET, "/dashboard/auth/callback?code=\(Self.queryMarker)&state=x",
+                beforeRequest: { req in
+                    req.headers.replaceOrAdd(name: .userAgent, value: Self.userAgentMarker)
+                },
+                afterResponse: { _ async in }
+            )
         } catch {
             try? await app.asyncShutdown()
             throw error
@@ -110,7 +134,19 @@ final class NoIPLoggingTests: XCTestCase {
 
         let lines = store.all()
         XCTAssertFalse(lines.isEmpty, "expected the capturing handler to see log traffic")
+        // Errors are still visible to the operator — as status + route template.
+        XCTAssertTrue(
+            lines.contains { $0.contains("401 POST /api/v1/reports") },
+            "expected the 401 to be logged by status and route"
+        )
         for line in lines {
+            // Vapor's HTTP decoder dumps whole request heads at trace — a
+            // debugging level production refuses (ProductionConfig). From
+            // debug up, no request content may appear.
+            if line.hasPrefix("trace ") == false {
+                XCTAssertFalse(line.contains(Self.queryMarker), "query string in log line: \(line)")
+                XCTAssertFalse(line.contains(Self.userAgentMarker), "User-Agent in log line: \(line)")
+            }
             XCTAssertFalse(
                 line.contains("remoteAddress"),
                 "log line mentions remoteAddress: \(line)"

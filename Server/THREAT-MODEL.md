@@ -29,6 +29,11 @@ default) therefore stores several epochs of *unlinkable* slices, not a
   peer address even at trace (`NoIPLoggingTests.testNoClientAddressReachesTheLogsAtTrace`,
   `testNoCodeReferencesRemoteAddress`); the shipped reverse-proxy configs
   (`deploy/`) keep access logs off in front of the app.
+- No request details in logs: errors log status and route template only —
+  no query string (OIDC `code`/`state` included) and no User-Agent (which
+  names the app, build and OS) at any level from debug up (same test);
+  production refuses `LOG_LEVEL=trace`
+  (`ProductionConfigTests.testPlainHTTPDemoSeedAndTraceLoggingAreRefused`).
 - No wall-clock times: reports carry day-coarse dates only, enforced by
   DATE column types, not client good behavior
   (`IngestTests.testCrashWindowsAreDayCoarsedServerSide`); breadcrumbs are
@@ -107,7 +112,11 @@ authenticated one (`testLoginDeletesThePreLoginSessionRow`).
 - The dashboard makes zero external requests (self-hosted CSS/fonts, inline
   SVG) and sends `default-src 'self'` CSP, machine-checked at
   `DashboardTests.testAllowedEmailLogsIn` — no third party learns who views
-  crash data.
+  crash data. Framing, foreign form targets, `<base>` rewrites and referrer
+  leaks are refused, dashboard pages are `no-store`, and production sends
+  HSTS — on error responses too
+  (`SecurityHeadersTests.testHeadersOnPagesRedirectsAndErrorResponses`,
+  `testProductionSendsHSTS`).
 
 ## Adversary: someone holding the bundled ingest key
 

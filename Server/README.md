@@ -90,8 +90,15 @@ Access. Entries are full addresses or whole domains written as `@domain.com`
 additionally manage the access list, app registration, and key rotation;
 members get everything else, including triage. Changes apply immediately —
 removing an entry ends that user's session on their next request, and the
-last admin entry cannot be removed. On a fresh install (empty list), the
-first signed-in identity claims admin. `DASHBOARD_ALLOWED_EMAILS` is only
+last admin entry cannot be removed (removals are serialized, so two
+concurrent ones can't empty the list). On an empty list the first signed-in
+identity claims admin — outside production unconditionally, but in
+production only while `DASHBOARD_BOOTSTRAP=true` is set: an empty list there
+is as likely a forgotten seed or a restore as a fresh install, and on a
+public IdP the first stranger to sign in would own the dashboard. Prefer
+seeding `DASHBOARD_ALLOWED_EMAILS`; if you bootstrap instead, set the flag for
+the first sign-in, then unset it (the claim is logged at `warning` and
+recorded on the Ops page). `DASHBOARD_ALLOWED_EMAILS` is only
 read once, by the migration that creates the table: existing entries are
 seeded as admins, and the variable is ignored afterwards. The client's
 redirect URI is `<PUBLIC_BASE_URL>/dashboard/auth/callback` — register it

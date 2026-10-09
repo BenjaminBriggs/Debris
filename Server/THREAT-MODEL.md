@@ -48,6 +48,19 @@ demonstrates a token's full blast radius (`UserCountsTests.testTokenAuditCollect
 backup archives rotate on the retention window (`deploy/backup.sh`) because
 a dump taken before a purge is the retention leak.
 
+## Adversary: a stranger with an account at the identity provider
+
+On a public IdP anyone can complete OIDC; only the access list decides who
+gets in. An empty list is the dangerous state. In production the
+first-login bootstrap needs an explicit `DASHBOARD_BOOTSTRAP=true`
+(`AdminSafetyTests.testProductionRefusesFirstLoginBootstrapWithoutTheFlag`,
+`testProductionBootstrapsWithTheFlagAndAuditsIt`), and admin removals are
+serialized so concurrent removals can't empty the list and re-open it
+(`testConcurrentRemovalsNeverLeaveZeroAdmins`). Production also refuses to
+boot without https `PUBLIC_BASE_URL`/`OIDC_ISSUER`, OIDC credentials and a
+`DATABASE_URL`, or with `DEMO_SEED` set
+(`ProductionConfigTests.testProductionBootFailsClosed`).
+
 ## Adversary: a dashboard viewer (insider with read access)
 
 Authenticated via OIDC against the DB-backed access list; members cannot

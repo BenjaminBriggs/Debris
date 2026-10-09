@@ -149,10 +149,28 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
         }
 
         // Authorization comes from the DB access list; an empty list is a
-        // fresh install, where the first authenticated identity claims admin.
+        // fresh install, where the first authenticated identity claims admin
+        // (in production only with DASHBOARD_BOOTSTRAP=true).
         var role = try await AccessList.role(for: email, on: req.db)
-        if role == nil {
+        if role == nil, try await AccessList.isEmpty(on: req.db) {
+            guard AccessList.bootstrapPermitted(in: req.application.environment) else {
+                req.logger.error(
+                    "Dashboard access list is empty; refusing the first-login admin bootstrap because DASHBOARD_BOOTSTRAP is not set"
+                )
+                return try await authMessage(
+                    req, status: .forbidden, heading: "Access list not initialized",
+                    message: "No one has dashboard access yet. The operator must seed DASHBOARD_ALLOWED_EMAILS, or set DASHBOARD_BOOTSTRAP=true for the first sign-in."
+                )
+            }
             role = try await AccessList.bootstrapFirstAdmin(email: email, on: req.db)
+            if role == .admin {
+                req.logger.warning(
+                    "Dashboard bootstrap: \(email) claimed admin on an empty access list. Unset DASHBOARD_BOOTSTRAP now."
+                )
+                try await AdminEvents.record(
+                    actor: email, action: "access.bootstrap", target: email, on: req.db
+                )
+            }
         }
         guard role != nil else {
             return try await authMessage(

@@ -39,35 +39,49 @@
                 <span class="name">#(app.name)</span>
                 <span class="mono muted">#(app.bundleID)</span>
             </div>
-            <div class="meta">#(app.reportCount) diagnostics · registered #(app.createdOn) · <a href="/dashboard/apps/#(app.id)/versions">Versions</a> · <a href="/dashboard/apps/#(app.id)/metrics">Metrics</a> · <a href="/dashboard?app=#(app.id)">Overview</a></div>
+            <div class="meta">#(app.reportCount) diagnostics · registered #(app.createdOn)</div>
         </div>
-        #if(isAdmin):
-        <div class="app-actions">
-            <form method="post" action="/dashboard/apps/#(app.id)/sample-rate" class="rotate-key">
-                <input type="hidden" name="csrfToken" value="#(csrfToken)">
-                <label class="field">Sampling %
-                    <input type="number" name="samplePercent" min="1" max="100" value="#(app.samplePercent)">
-                </label>
-                <button type="submit" class="btn-secondary">Set</button>
-            </form>
-            <form method="post" action="/dashboard/apps/#(app.id)/rotate-key" class="rotate-key">
-                <input type="hidden" name="csrfToken" value="#(csrfToken)">
-                <button type="submit" class="btn-secondary">Rotate key</button>
-            </form>
-            <form method="post" action="/dashboard/apps/#(app.id)/rotate-symbols-key" class="rotate-key">
-                <input type="hidden" name="csrfToken" value="#(csrfToken)">
-                <button type="submit" class="btn-secondary">Rotate symbols key</button>
-            </form>
-            <form method="post" action="/dashboard/apps/#(app.id)/symbols" enctype="multipart/form-data" class="rotate-key">
-                <input type="hidden" name="csrfToken" value="#(csrfToken)">
-                <label class="field">Symbols JSON
-                    <input type="file" name="payload" accept=".json,application/json">
-                </label>
-                <button type="submit" class="btn-secondary">Upload</button>
-            </form>
+        <div class="app-links">
+            <a href="/dashboard?app=#(app.id)">Overview</a>
+            <a href="/dashboard/apps/#(app.id)/versions">Versions</a>
+            <a href="/dashboard/apps/#(app.id)/metrics">Metrics</a>
         </div>
-        #endif
     </div>
+    #if(isAdmin):
+    <div class="app-toolbar">
+        <form method="post" action="/dashboard/apps/#(app.id)/sample-rate">
+            <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <label class="tool"><span class="tool-label">Sampling %</span>
+                <span class="tool-row">
+                    <input type="number" name="samplePercent" min="1" max="100" value="#(app.samplePercent)">
+                    <button type="submit" class="btn-secondary">Set</button>
+                </span>
+            </label>
+        </form>
+        <div class="tool">
+            <span class="tool-label">Keys</span>
+            <span class="tool-row">
+                <form method="post" action="/dashboard/apps/#(app.id)/rotate-key">
+                    <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                    <button type="submit" class="btn-secondary">Rotate ingest key</button>
+                </form>
+                <form method="post" action="/dashboard/apps/#(app.id)/rotate-symbols-key">
+                    <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                    <button type="submit" class="btn-secondary">Rotate symbols key</button>
+                </form>
+            </span>
+        </div>
+        <form method="post" action="/dashboard/apps/#(app.id)/symbols" enctype="multipart/form-data">
+            <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <label class="tool"><span class="tool-label">Symbols JSON</span>
+                <span class="tool-row">
+                    <input type="file" name="payload" accept=".json,application/json">
+                    <button type="submit" class="btn-secondary">Upload</button>
+                </span>
+            </label>
+        </form>
+    </div>
+    #endif
     <div class="app-body#if(count(app.symbolMaps) == 0): inset#endif">
         #for(rejection in app.schemaRejections):
         <p class="error">#(rejection.count) submission(s) rejected — unsupported wire schema v#(rejection.schemaVersion), last seen #(rejection.lastSeen). Fielded builds are running an incompatible SDK version and their reports are being discarded.</p>

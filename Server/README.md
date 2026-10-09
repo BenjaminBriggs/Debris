@@ -151,8 +151,8 @@ and a day-coarse `updated_on`.
 
 Each app has a Versions page (Dashboard ▸ Versions, or the Versions link on
 the Apps page) aggregating reports per `(app version, build number)`: crash
-counts (memory exceptions count as crashes), hang counts, distinct crash
-groups, groups that first appeared in that
+counts, OOM counts (memory exceptions, always separate from crashes), hang
+counts, distinct crash groups, groups that first appeared in that
 version, and day-coarse first/last received dates. Version rows link to the
 crashes list pre-filtered by that version. Crash-free rate lives on the
 Metrics page — Apple's own daily termination aggregates supply the
@@ -172,8 +172,10 @@ API key's app.
 
 Each app's Metrics page (Dashboard ▸ Apps ▸ Metrics) shows the last 30 days,
 optionally filtered by version: a crash-free session rate headline computed
-from foreground normal-vs-abnormal termination counts, the OOM (memory-limit
-termination) count, merged SVG histograms for hang time / resume time /
+from foreground termination counts — every foreground exit is a session;
+bad-access, abnormal, illegal-instruction, and watchdog exits are crashes;
+memory-limit (OOM) exits count as sessions but not crashes and get their own
+tile — merged SVG histograms for hang time / resume time /
 time to first draw / optimized first draw / extended launch, and termination
 counts by cause split foreground/background. Histogram buckets are merged in
 Swift after fetching the window's payloads; termination counts sum SQL-side

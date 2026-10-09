@@ -110,22 +110,70 @@ final class MetricsQueriesTests: XCTestCase {
 
     func testTerminationSumsAndCrashFreeRate() async throws {
         try await seed(TestFixtures.metricsReport(
-            metrics: TestFixtures.metricsPayload(fgNormal: 90, fgMemoryLimit: 2, fgAbnormal: 6)
+            metrics: TestFixtures.metricsPayload(
+                fgNormal: 90, fgMemoryLimit: 2, fgAbnormal: 6, fgBadAccess: 3, fgWatchdog: 1)
         ))
         try await seed(TestFixtures.metricsReport(
-            metrics: TestFixtures.metricsPayload(fgNormal: 6, fgMemoryLimit: 1, fgAbnormal: 2)
+            metrics: TestFixtures.metricsPayload(
+                fgNormal: 6, fgMemoryLimit: 1, fgAbnormal: 2, fgBadAccess: 1, fgIllegalInstruction: 1)
         ))
 
         let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(sums.foreground.normalTerminationCount, 96)
         XCTAssertEqual(sums.foreground.memoryLimitTerminationCount, 3)
+        XCTAssertEqual(sums.foreground.badAccessTerminationCount, 4)
         XCTAssertEqual(sums.foreground.abnormalTerminationCount, 8)
-        XCTAssertEqual(sums.foreground.watchdogTerminationCount, 2)
+        XCTAssertEqual(sums.foreground.illegalInstructionTerminationCount, 1)
+        XCTAssertEqual(sums.foreground.watchdogTerminationCount, 1)
         XCTAssertEqual(sums.background.normalTerminationCount, 40)
         XCTAssertEqual(sums.background.memoryLimitTerminationCount, 6)
         XCTAssertEqual(sums.background.taskTimeoutTerminationCount, 2)
-        // 96 / (96 + 8): foreground counts only.
-        XCTAssertEqual(sums.crashFreeRate!, 96.0 / 104.0, accuracy: 0.0001)
+        // Foreground only. Crashes = badAccess 4 + abnormal 8 + illegal 1 +
+        // watchdog 1 = 14; sessions = normal 96 + OOM 3 + crashes 14 = 113.
+        XCTAssertEqual(sums.foreground.crashes, 14)
+        XCTAssertEqual(sums.foreground.sessions, 113)
+        XCTAssertEqual(sums.crashFreeRate!, 99.0 / 113.0, accuracy: 0.0001)
+    }
+
+    func testCrashFreeRateCountsEveryForegroundCrashKind() async throws {
+        // An app whose crashes are all SIGSEGV must not read 100%: bad
+        // access, illegal instruction, and watchdog are crashes exactly like
+        // abnormal terminations.
+        try await seed(TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(
+                fgNormal: 90, fgMemoryLimit: 0, fgAbnormal: 0, fgBadAccess: 10)
+        ))
+        let badAccessOnly = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(badAccessOnly.crashFreeRate!, 0.9, accuracy: 0.0001)
+
+        // OOM terminations are sessions but not crashes: they widen the
+        // denominator (adding 10 sessions) without touching the numerator.
+        try await seed(TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(
+                fgNormal: 0, fgMemoryLimit: 10, fgAbnormal: 0)
+        ))
+        let withOOMs = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(withOOMs.crashFreeRate!, 100.0 / 110.0, accuracy: 0.0001)
+    }
+
+    func testChannelSumsAgreeWithTerminationSums() async throws {
+        // The SQL-side sums the overview and digest use must count exactly
+        // what the Swift definition counts, weighted by 1/sample_rate.
+        var sampled = TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(
+                fgNormal: 40, fgMemoryLimit: 2, fgAbnormal: 1, fgBadAccess: 2,
+                fgIllegalInstruction: 1, fgWatchdog: 1)
+        )
+        sampled.sampleRate = 0.5
+        try await seed(sampled)
+        let channel = try await MetricsQueries.channelSums(on: app.db)
+            .first(where: { $0.appID == registeredApp.id! })
+        let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(channel?.sessions, sums.foreground.sessions)
+        XCTAssertEqual(channel?.crashes, sums.foreground.crashes)
+        // (40 + 2 + 5) / 0.5 sessions, 5 / 0.5 crashes.
+        XCTAssertEqual(channel?.sessions, 94)
+        XCTAssertEqual(channel?.crashes, 10)
     }
 
     func testCrashFreeRateNilWhenNoDenominator() async throws {

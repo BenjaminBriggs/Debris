@@ -19,6 +19,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         let appVersion: String
         let buildNumber: String
         let crashes: Int
+        let ooms: Int
         let hangs: Int
         let groups: Int
         let newGroups: Int
@@ -93,6 +94,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
                 appVersion: summary.appVersion,
                 buildNumber: summary.buildNumber,
                 crashes: summary.crashes,
+                ooms: summary.ooms,
                 hangs: summary.hangs,
                 groups: summary.groups,
                 newGroups: newGroupsByVersion["\(summary.appVersion)\u{0}\(summary.buildNumber)"] ?? 0,
@@ -118,7 +120,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
                 // their pill; the rest keep the accent bar.
                 .init(
                     label: "\($0.appVersion) (\($0.buildNumber))",
-                    count: $0.crashes + $0.hangs,
+                    count: $0.crashes + $0.ooms + $0.hangs,
                     barClass: $0.hasTestFlight && $0.hasProduction == false ? "s5" : nil
                 )
             }),

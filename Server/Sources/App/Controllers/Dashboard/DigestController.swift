@@ -70,9 +70,9 @@ struct DigestController: RouteCollection, DashboardHelpers {
             let reportsThisWeek = perDay.filter { $0.day >= weekStart }.reduce(0) { $0 + $1.count }
             let reportsPriorWeek = perDay.filter { $0.day < weekStart }.reduce(0) { $0 + $1.count }
 
-            let this = sums7[appID] ?? (normal: 0, abnormal: 0)
-            let both = sums14[appID] ?? (normal: 0, abnormal: 0)
-            let prior = (normal: both.normal - this.normal, abnormal: both.abnormal - this.abnormal)
+            let this = sums7[appID] ?? (sessions: 0, crashes: 0)
+            let both = sums14[appID] ?? (sessions: 0, crashes: 0)
+            let prior = (sessions: both.sessions - this.sessions, crashes: both.crashes - this.crashes)
 
             let summaries = try await StatsQueries.groups(
                 on: req.db, limit: 10_000, filter: .all, appID: appID)
@@ -84,8 +84,8 @@ struct DigestController: RouteCollection, DashboardHelpers {
                 appName: model.name,
                 reportsThisWeek: reportsThisWeek,
                 reportsPriorWeek: reportsPriorWeek,
-                crashFreeThisWeek: Self.rate(this.normal, this.abnormal),
-                crashFreePriorWeek: Self.rate(prior.normal, prior.abnormal),
+                crashFreeThisWeek: Self.rate(this.sessions, this.crashes),
+                crashFreePriorWeek: Self.rate(prior.sessions, prior.crashes),
                 newGroups: newGroups,
                 regressedGroups: regressed,
                 climbers: try await climbers(for: summaries, appID: appID, weekStart: weekStart, on: req.db)
@@ -166,19 +166,19 @@ struct DigestController: RouteCollection, DashboardHelpers {
 
     private static func productionSums(
         _ sums: [MetricsQueries.ChannelSums]
-    ) -> [UUID: (normal: Int, abnormal: Int)] {
-        var byApp: [UUID: (normal: Int, abnormal: Int)] = [:]
+    ) -> [UUID: (sessions: Int, crashes: Int)] {
+        var byApp: [UUID: (sessions: Int, crashes: Int)] = [:]
         for row in sums where row.isTestFlight == false {
             var entry = byApp[row.appID] ?? (0, 0)
-            entry.normal += row.normal
-            entry.abnormal += row.abnormal
+            entry.sessions += row.sessions
+            entry.crashes += row.crashes
             byApp[row.appID] = entry
         }
         return byApp
     }
 
-    private static func rate(_ normal: Int, _ abnormal: Int) -> String {
-        MetricsQueries.crashFreeRate(normal: normal, abnormal: abnormal)
+    private static func rate(_ sessions: Int, _ crashes: Int) -> String {
+        MetricsQueries.crashFreeRate(sessions: sessions, crashes: crashes)
             .map { String(format: "%.2f%%", $0 * 100) } ?? ""
     }
 }

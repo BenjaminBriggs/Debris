@@ -1298,8 +1298,8 @@ final class DashboardTests: XCTestCase {
                 XCTAssertFalse(html.contains("<script"))
                 XCTAssertTrue(html.contains("Hang time"))
                 XCTAssertTrue(html.contains("0.25–0.5 s"))
-                // Fixture: fg normal 96, abnormal 4 → 96%.
-                XCTAssertTrue(html.contains("96.00%"))
+                // Fixture: fg normal 96, OOM 2, abnormal 4 → 98 / 102 sessions.
+                XCTAssertTrue(html.contains("96.08%"))
                 XCTAssertTrue(html.contains("Crash-free sessions"))
                 // OOM callout: fg 2 + bg 3.
                 XCTAssertTrue(html.contains("OOM terminations"))
@@ -1415,13 +1415,14 @@ final class DashboardTests: XCTestCase {
         let bravo = AppModel(name: "Bravo", bundleID: "com.example.bravo")
         try await bravo.create(on: app.db)
 
-        // Alpha production sessions on 1.2.0: 96/4 → 96.00% (red: < 98%).
+        // Alpha production sessions on 1.2.0: 96 normal, 2 OOM, 4 abnormal →
+        // 98 / 102 = 96.08% (red: < 98%).
         try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
             appBundleID: "com.example.alpha",
             metrics: TestFixtures.metricsPayload(fgNormal: 96, fgMemoryLimit: 2, fgAbnormal: 4)
         ))
         // Alpha TestFlight sessions: 50/50. Blended, the light would read
-        // 73.00% — beta must never move the health signal.
+        // 148 / 202 = 73.27% — beta must never move the health signal.
         try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
             appBundleID: "com.example.alpha", isTestFlight: true,
             metrics: TestFixtures.metricsPayload(fgNormal: 50, fgMemoryLimit: 0, fgAbnormal: 50)
@@ -1451,11 +1452,11 @@ final class DashboardTests: XCTestCase {
             // Latest release pill, and the production rate in red ink.
             XCTAssertTrue(alphaCard.contains("1.2.0 latest"))
             XCTAssertTrue(alphaCard.contains("cf danger"))
-            XCTAssertTrue(alphaCard.contains("96.00%"))
+            XCTAssertTrue(alphaCard.contains("96.08%"))
             // TestFlight shows as its own labeled figure — never blended
             // into the headline production rate.
             XCTAssertTrue(alphaCard.contains("TestFlight <b>50.00%</b>"))
-            XCTAssertFalse(html.contains("73.00%"))
+            XCTAssertFalse(html.contains("73.27%"))
             // Two open groups in the Groups tile.
             XCTAssertTrue(alphaCard.contains(">2</div>"))
 
@@ -1619,7 +1620,8 @@ final class DashboardTests: XCTestCase {
         let alpha = AppModel(name: "Alpha", bundleID: "com.example.alpha")
         try await alpha.create(on: app.db)
 
-        // Production sessions 96/4 → 96.00% crash-free for the hero.
+        // Production sessions: 96 normal, 2 OOM, 4 abnormal → 98 / 102 =
+        // 96.08% crash-free for the hero.
         try await seedMetrics(apiKey: alpha.apiKey, report: TestFixtures.metricsReport(
             appBundleID: "com.example.alpha",
             metrics: TestFixtures.metricsPayload(fgNormal: 96, fgMemoryLimit: 2, fgAbnormal: 4)
@@ -1638,7 +1640,7 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(html.contains("Single-app overview"))
             XCTAssertTrue(html.contains("Alpha"))
             // Hero crash-free (production) at display size.
-            XCTAssertTrue(html.contains("96.00%"))
+            XCTAssertTrue(html.contains("96.08%"))
             // Distribution donuts are emitted (CSP-safe inline SVG, not
             // conic-gradient) and their titles render.
             XCTAssertTrue(html.contains("donut-wrap"))
@@ -2116,7 +2118,8 @@ final class DashboardTests: XCTestCase {
             },
             afterResponse: { res async in
                 XCTAssertEqual(res.status, .ok)
-                XCTAssertTrue(res.body.string.contains("1.2.0,42,1,0,1"))
+                // version, build, crashes, ooms, hangs, groups.
+                XCTAssertTrue(res.body.string.contains("1.2.0,42,1,0,0,1"))
             }
         )
 

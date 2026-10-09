@@ -22,20 +22,30 @@ enum MetricsQueries {
         /// denominator (no termination data in the window).
         var crashFreeRate: Double? {
             MetricsQueries.crashFreeRate(
-                normal: foreground.normalTerminationCount,
-                abnormal: foreground.abnormalTerminationCount
+                sessions: foreground.sessions, crashes: foreground.crashes
             )
         }
     }
 
-    /// The one crash-free-sessions formula, shared by the metrics page and the
-    /// overview: normal / (normal + abnormal) foreground terminations. Nil when
-    /// there is no denominator — callers render an em dash, never 0% or 100%.
-    static func crashFreeRate(normal: Int, abnormal: Int) -> Double? {
-        let denominator = normal + abnormal
-        guard denominator > 0 else { return nil }
-        return Double(normal) / Double(denominator)
+    /// The one crash-free-sessions formula, shared by the metrics page, the
+    /// overview, and the digest: `(sessions - crashes) / sessions` over
+    /// foreground terminations, where every foreground exit is a session and
+    /// a crash is any of `ForegroundTerminationCounts.crashes`. Nil when there
+    /// is no denominator — callers render an em dash, never 0% or 100%.
+    static func crashFreeRate(sessions: Int, crashes: Int) -> Double? {
+        guard sessions > 0 else { return nil }
+        return Double(sessions - crashes) / Double(sessions)
     }
+
+    /// The jsonb paths behind `ForegroundTerminationCounts.crashes` and
+    /// `.sessions`, so SQL-side sums (`channelSums`) agree with the Swift
+    /// definition field for field.
+    static let foregroundCrashFields = [
+        "badAccessTerminationCount", "abnormalTerminationCount",
+        "illegalInstructionTerminationCount", "watchdogTerminationCount",
+    ]
+    static let foregroundSessionFields =
+        ["normalTerminationCount", "memoryLimitTerminationCount"] + foregroundCrashFields
 
     static func terminationSums(
         on db: Database, appID: UUID, days: Int = 30, version: String? = nil
@@ -156,26 +166,40 @@ enum MetricsQueries {
         /// but no version's.
         let appVersion: String?
         let isTestFlight: Bool
-        let normal: Int
-        let abnormal: Int
+        /// Foreground session ends (`ForegroundTerminationCounts.sessions`).
+        let sessions: Int
+        /// Foreground crashes (`ForegroundTerminationCounts.crashes`).
+        let crashes: Int
 
         enum CodingKeys: String, CodingKey {
             case appID = "app_id"
             case appVersion = "app_version"
             case isTestFlight = "is_testflight"
-            case normal, abnormal
+            case sessions, crashes
         }
     }
 
     static func channelSums(on db: Database, days: Int = 30) async throws -> [ChannelSums] {
         guard let sql = db as? SQLDatabase else { return [] }
-        // bigint end to end for the same reason as terminationSums above.
+        // bigint end to end for the same reason as terminationSums above. A
+        // report without the foreground family yields NULL for the whole
+        // term and drops out of the sum, exactly as in terminationSums.
+        func summed(_ fields: [String], as alias: String) -> String {
+            let terms = fields
+                .map { "(payload#>>'{foregroundTermination,\($0)}')::bigint" }
+                .joined(separator: " + ")
+            return "COALESCE(round(sum((\(terms)) / COALESCE(sample_rate, 1))), 0)::bigint AS \(alias)"
+        }
+        // Compile-time field names only, never user input.
+        let columns = [
+            summed(Self.foregroundSessionFields, as: "sessions"),
+            summed(Self.foregroundCrashFields, as: "crashes"),
+        ].joined(separator: ", ")
         return try await sql.raw(
             """
             SELECT app_id, app_version,
                    COALESCE(is_testflight_app, FALSE) AS is_testflight,
-                   COALESCE(round(sum((payload#>>'{foregroundTermination,normalTerminationCount}')::bigint / COALESCE(sample_rate, 1))), 0)::bigint AS normal,
-                   COALESCE(round(sum((payload#>>'{foregroundTermination,abnormalTerminationCount}')::bigint / COALESCE(sample_rate, 1))), 0)::bigint AS abnormal
+                   \(unsafeRaw: columns)
             FROM metrics_reports
             WHERE received_on > CURRENT_DATE - \(literal: days)
             GROUP BY app_id, app_version, COALESCE(is_testflight_app, FALSE)
@@ -257,6 +281,23 @@ enum MetricsQueries {
 }
 
 extension ForegroundTerminationCounts {
+    /// Foreground exits that ended the session in a crash: bad access
+    /// (SIGSEGV/SIGBUS), abnormal (SIGABRT, uncaught exceptions), illegal
+    /// instruction, and watchdog. Memory-limit terminations are sessions but
+    /// not crashes — OOMs get their own tile, matching the convention other
+    /// crash reporters use for "crash-free". Keep in sync with
+    /// `MetricsQueries.foregroundCrashFields`.
+    var crashes: Int {
+        badAccessTerminationCount + abnormalTerminationCount
+            + illegalInstructionTerminationCount + watchdogTerminationCount
+    }
+
+    /// Every foreground exit is one session end — the crash-free denominator.
+    /// Keep in sync with `MetricsQueries.foregroundSessionFields`.
+    var sessions: Int {
+        normalTerminationCount + memoryLimitTerminationCount + crashes
+    }
+
     static let zero = ForegroundTerminationCounts(
         normalTerminationCount: 0, memoryLimitTerminationCount: 0,
         badAccessTerminationCount: 0, abnormalTerminationCount: 0,

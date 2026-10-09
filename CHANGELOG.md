@@ -35,6 +35,13 @@ over them.
   (`purgeLocalData()`).
 - `start()` is a deliberate no-op in app extensions.
 - visionOS 27 support (diagnostics; daily metrics are unavailable there).
+- macOS: Debris's files move from `Application Support/Debris/` to
+  `Application Support/Debris/<bundle identifier>/`, so non-sandboxed apps
+  no longer share one token, opt-out, and queue. One-time reset on
+  upgrade: a Mac app's previously queued reports, upload status, and install
+  token are left behind in the old location (a fresh token is minted), and
+  a user's opt-out must be set again. Delete the old `Debris/` files if
+  desired; nothing reads them.
 - `debris-symbols` uploads authenticate with the server's symbols key
   (`dbrs_…`), not the bundled ingest key.
 

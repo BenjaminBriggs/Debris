@@ -9,14 +9,12 @@ import Foundation
 struct OptOutStore: Sendable {
     static let markerName = "opt-out"
 
-    /// The Debris container (`Application Support/Debris`) — every file the
-    /// SDK writes lives beneath it, which is what makes a one-call purge
-    /// honest.
+    /// The Debris container (`DebrisContainer.base`) — every file the SDK
+    /// writes lives beneath it, which is what makes a one-call purge honest.
     let baseDirectory: URL
 
     init(baseDirectory: URL? = nil) {
-        self.baseDirectory = baseDirectory ?? URL.applicationSupportDirectory
-            .appending(component: "Debris")
+        self.baseDirectory = baseDirectory ?? DebrisContainer.base
     }
 
     private var markerURL: URL {

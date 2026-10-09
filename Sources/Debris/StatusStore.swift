@@ -64,8 +64,7 @@ actor StatusStore {
     private let fileManager = FileManager.default
 
     init(directory: URL? = nil) {
-        self.directory = directory ?? URL.applicationSupportDirectory
-            .appending(components: "Debris", "status")
+        self.directory = directory ?? DebrisContainer.base.appending(component: "status")
     }
 
     /// The upload-throttle clock. Falls back to the success date for state

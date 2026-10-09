@@ -35,13 +35,13 @@ Per report — all sourced from `DiagnosticReport.environment` unless noted:
 | `platformArchitecture` | `platformArchitecture` | Symbolication correctness. |
 | `isTestFlightApp` | `isTestFlightApp` | Production/TestFlight split — beta noise never blends into headlines. |
 | `lowPowerModeEnabled` | `lowPowerModeEnabled` | Triage context (hangs under low power). |
-| `windowStart`, `windowEnd` | `timeRange` | MetricKit's reporting window — already day-coarse. The only time on the wire. |
+| `windowStart`, `windowEnd` | `timeRange` | MetricKit's reporting window, truncated to UTC midnights — MetricKit's values aren't trusted to be day-aligned, and a local day boundary would encode the device's UTC offset. The only time on the wire. |
 
 Per diagnostic, by kind (from `DiagnosticReport.result`):
 
 | Kind | Fields | Source |
 | --- | --- | --- |
-| crash | `terminationReason`, `terminationCategory` (e.g. `badAccess`), `exceptionType`, `exceptionCode`, `signal`, `virtualMemoryRegionInfo`, `objcExceptionName`, `objcExceptionClassName` | `CrashDiagnostic`. Only the exception *identity* strings — never `composedMessage`/`formatString`/`arguments`, which can embed user content. |
+| crash | `terminationReason`, `terminationCategory` (e.g. `badAccess`), `exceptionType`, `exceptionCode`, `signal`, `virtualMemoryRegionInfo`, `objcExceptionName`, `objcExceptionClassName` | `CrashDiagnostic`. Only the exception *identity* strings — never `composedMessage`/`formatString`/`arguments`, which can embed user content. `virtualMemoryRegionInfo` is only its summary line ("0x10 is not in any region."), every number ≥ 1 MiB replaced with `<redacted>`; the region table (shared-cache addresses, path tails) is dropped. |
 | hang | `hangDurationSeconds` | `HangDiagnostic.hangDuration` |
 | cpuException | `totalCPUTimeSeconds`, `totalSampledTimeSeconds` | `CPUExceptionDiagnostic` |
 | diskWriteException | `writesCausedBytes` | `DiskWriteExceptionDiagnostic` |
@@ -49,11 +49,22 @@ Per diagnostic, by kind (from `DiagnosticReport.result`):
 | memoryException | kind + stack only | `MemoryExceptionDiagnostic` has no scalar fields. |
 | nonFatal | `nonFatalMessage`, `nonFatalKey`, `nonFatalContext` | Developer-authored via `capture(_:key:context:)` — **never put user content in them**; server caps sizes. |
 
-Every diagnostic carries `callStackTree`: threads of frames as
-`binaryUUID + address + offsetIntoBinaryTextSegment`, with binary *names*
-deduplicated in a `binaryInfo` map. Stacks are **not symbolicated
-on-device** — no symbol names leave the device; the server resolves frames
-only against symbol maps you upload.
+Non-fatals are built in-process, so their environment fields come from
+`Bundle`/`ProcessInfo`/`sysctl` rather than MetricKit: the same values,
+with `platform` "macOS" and the Mac model (`hw.model`) under Mac Catalyst,
+a window of today's UTC midnight, and `isTestFlightApp` copied from the
+latest MetricKit delivery (nil before the first one — the only offline
+source; nothing is fetched).
+
+Every diagnostic carries `callStackTree`: per thread, a flat list of frames
+as `depth + binaryUUID + offsetIntoBinaryTextSegment (+ sampleCount)`, with
+binary *names* deduplicated in a `binaryInfo` map. No absolute `address` is
+sent: for shared-cache frames, address minus offset is the per-boot
+shared-cache slide, identical in every app on the device until reboot.
+Trees are trimmed to 200 frames deep (innermost kept), 10,000 frames, 256
+threads, and 2,000 binaries. Stacks are **not symbolicated on-device** — no
+symbol names leave the device; the server resolves frames only against
+symbol maps you upload.
 
 Crashes and memory exceptions also carry `breadcrumbs`: developer-authored
 messages (≤200 chars, ≤100/session) with **offsets from session start** —
@@ -75,6 +86,16 @@ from Apple's daily aggregates:
   `peakMemoryBytes`, `suspendedMemoryBytes`, `gpuTimeSeconds`,
   `metalFrameRate` (per developer-named Metal layer).
 
+## Request metadata
+
+Every upload is an HTTPS `POST` to the configured endpoint carrying
+`Content-Type`, `X-API-Key` (the app's ingest key), a fixed
+`User-Agent: Debris/<SDK version>`, and a fixed `Accept-Language: en` —
+replacing CFNetwork's defaults, which name the host app and its build and
+list the user's preferred languages. No cookies are sent or stored, no
+response is cached, and redirects are never followed. Reports from
+different install-token epochs never share a request or a connection.
+
 ## Never collected
 
 Enforced structurally — the wire types have no fields for these and the
@@ -84,8 +105,8 @@ mappers never read the source properties:
   device-storage/disk capacity, network transfer volumes.
 - NSException `composedMessage` / `formatString` / `arguments`.
 - `regionFormat` (locale), `pid`, signpost data, StateReporting.
-- OS build numbers; any wall-clock timestamp beyond the day-coarse window;
-  symbol names.
+- OS build numbers; any time finer than a UTC day; symbol names; absolute
+  memory addresses.
 - Client IP addresses — the server never reads, stores, or logs them, and
   runs no access log.
 

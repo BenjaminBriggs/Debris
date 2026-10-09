@@ -1,6 +1,7 @@
 # ``Debris``
 
-Privacy-first crash and performance reporting for iOS 27+ / macOS 27+,
+Privacy-first crash and performance reporting for iOS 27+, macOS 27+, and
+visionOS 27+ (diagnostics only — MetricKit has no daily metrics there),
 built exclusively on MetricKit, reporting to your own DebrisServer
 (the sibling `DebrisServer` repository).
 
@@ -18,9 +19,9 @@ The privacy properties are structural, not policy:
   install token the SDK rotates every 30 days, destroying the old value —
   reports more than an epoch apart are unlinkable no matter what the server
   stores. See <doc:DataInventory>.
-- **Day-coarse time.** No wall-clock timestamps leave the device beyond
-  MetricKit's day-granular reporting window; breadcrumbs carry offsets from
-  session start.
+- **Day-coarse time.** Every date on the wire is a UTC midnight — even
+  MetricKit's reporting windows are truncated to one; breadcrumbs carry
+  offsets from session start.
 - **Exclusions enforced by types.** The wire structs have no fields for
   location, cellular condition, battery, luminance, disk capacity,
   NSException message strings, or region/locale — they cannot be encoded.

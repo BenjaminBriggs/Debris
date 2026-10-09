@@ -10,7 +10,23 @@ DebrisServer dashboard, bundle the generated plist, and call `start()`.
   tvOS targets compile (the module is empty there); on visionOS diagnostics
   work but MetricKit provides no metric reports.
 - Swift 6. The package has zero dependencies.
-- A running [DebrisServer](https://github.com/BenjaminBriggs/DebrisServer).
+- A running [DebrisServer](https://github.com/BenjaminBriggs/DebrisServer),
+  reachable over https.
+
+## Installation
+
+Add the package in Xcode (File ▸ Add Package Dependencies) or in
+`Package.swift`:
+
+```swift
+.package(url: "https://github.com/BenjaminBriggs/Debris.git", .upToNextMinor(from: "0.2.0"))
+```
+
+and depend on the `Debris` product (plus `DebrisDebugUI` for the debug
+screen, if wanted). Releases follow semver; each release's wire-schema
+compatibility is recorded in the repo's `CHANGELOG.md`. Pin to the minor
+version: before 1.0 a minor release may bump the wire schema, and then the
+server must be upgraded first.
 
 ## 1. Register the app
 
@@ -25,36 +41,26 @@ Add the plist to your app target. Its keys:
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `endpoint_url` | yes | Full reports URL, e.g. `https://host/api/v1/reports`. The metrics URL is derived as its sibling. |
+| `endpoint_url` | yes | Full reports URL, e.g. `https://host/api/v1/reports`. Must be https (http only for localhost). The metrics URL is derived as its sibling. |
 | `api_key` | yes | The app's ingest token (`dbr_…`). Low-privilege: it can only submit reports for its own bundle ID. |
 | `collects` | no | Exactly what to collect. Absent = defaults (`crashes`, `hangs`, `memory_exceptions`, `non_fatals`, plus performance `metrics`). Other values: `cpu_exceptions`, `disk_write_exceptions`, `app_launches`, `resource_metrics` (opt-in CPU/GPU/memory tier). |
 | `upload_interval` | no | Minimum seconds between successful upload drains. Default 86400 — one drain per day; `0` uploads at every opportunity. |
-| `sample_rate` | no | Install-cohort sampling fraction `(0...1]`, default 1. Set from the dashboard for large fleets only — see <doc:DataInventory>. |
+| `sample_rate` | no | Install-cohort sampling fraction `0.001...1`, default 1. Set from the dashboard for large fleets only — see <doc:DataInventory>. |
 
 ## 3. Start the reporter
 
-## Installation
-
-Add the package in Xcode (File ▸ Add Package Dependencies) or in
-`Package.swift`:
-
-```swift
-.package(url: "https://github.com/BenjaminBriggs/Debris.git", from: "0.2.0")
-```
-
-and depend on the `Debris` product (plus `DebrisDebugUI` for the debug
-screen, if wanted). Releases follow semver; each release's wire-schema
-compatibility is recorded in the repo's `CHANGELOG.md` — upgrade the server
-first when a release notes a schema bump.
-
-## Starting the reporter
-
-Call once, early in launch:
+Call once, early in launch, and don't swallow the error — a missing or
+malformed plist is the most common integration failure:
 
 ```swift
 import Debris
 
-try DebrisReporter.shared.start()   // reads DebrisConfig.plist
+do {
+    try DebrisReporter.shared.start()   // reads DebrisConfig.plist
+} catch {
+    // DebrisError.missingOrInvalidConfiguration or .insecureEndpoint
+    logger.error("Debris not started: \(String(describing: error))")
+}
 ```
 
 Manual setups and tests can pass a ``DebrisConfiguration`` directly via
@@ -71,11 +77,13 @@ Debris to the host app only.
 Back a "share diagnostics" toggle with
 ``DebrisReporter/setCollectionEnabled(_:)`` — persisted, callable before or
 after `start()`. Disabling stops new diagnostics, metrics, breadcrumbs, and
-non-fatals from being saved *and* stops reports queued by earlier sessions
-from uploading. For a full "forget me", pair it with
-``DebrisReporter/purgeLocalData()``, which deletes the pending queues,
-breadcrumb logs, upload status, and the install token — a later opt-in
-starts from a fresh token, so nothing links across the purge.
+non-fatals from being saved *and* stops queued reports from uploading, from
+the next request on. It returns false if the choice couldn't be saved (a
+full disk): it then holds only until the app exits. For a full "forget me",
+pair it with ``DebrisReporter/purgeLocalData()``, which deletes the pending
+queues, breadcrumb logs (this session's trail included), upload status, and
+the install token — anything recorded afterwards starts from a fresh token
+and trail, so nothing links across the purge.
 
 ```swift
 DebrisReporter.shared.setCollectionEnabled(false)
@@ -115,10 +123,11 @@ per session. See ``DebrisReporter/capture(_:key:context:)``.
 
 The `DebrisDebugUI` library product ships `DebrisStatusView`, a SwiftUI view
 for your app's debug menu: the latest metric report's histograms, pending
-queue depths, the last successful upload, and the last upload outcome. The
-outcome row is the fastest way to catch a broken setup — a wrong
-`endpoint_url` or `api_key` shows up as a red "Rejected (HTTP 401/404)"
-instead of silently discarding reports. The underlying data is available as
+queue depths, the last successful upload, the last upload outcome, and the
+last local save failure. The outcome row is the fastest way to catch a
+broken setup — a wrong `endpoint_url` or `api_key` shows up as a red
+"Rejected (HTTP 401/404)" while the reports wait in the queue for a fixed
+configuration. The underlying data is available as
 ``DebrisReporter/statusSnapshot()``.
 
 ## Symbolication

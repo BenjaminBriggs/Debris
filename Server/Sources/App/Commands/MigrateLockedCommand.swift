@@ -1,5 +1,5 @@
 import Fluent
-import SQLKit
+import FluentPostgresDriver
 import Vapor
 
 /// `swift run App migrate-locked` — Fluent's migrator with a Postgres
@@ -20,27 +20,34 @@ struct MigrateLockedCommand: AsyncCommand {
 
     func run(using context: CommandContext, signature: Signature) async throws {
         let app = context.application
-        // The advisory lock is session-scoped, so lock and unlock must run on
-        // the same pooled connection — hold one for the duration. The
-        // migrator uses its own connections; the lock only serializes
-        // replicas, it doesn't wrap the DDL.
-        try await app.db.withConnection { connection in
-            guard let sql = connection as? SQLDatabase else {
-                throw Abort(.internalServerError, reason: "Migrations require a SQL database")
-            }
-            context.console.print("Waiting for the migration advisory lock…")
-            _ = try await sql.raw("SELECT pg_advisory_lock(\(bind: Self.lockKey))").all()
-            do {
-                try await app.migrator.setupIfNeeded().get()
-                try await app.migrator.prepareBatch().get()
-            } catch {
-                // Explicit unlock: pooled connections outlive the command's
-                // work, and a session lock survives release to the pool.
-                _ = try? await sql.raw("SELECT pg_advisory_unlock(\(bind: Self.lockKey))").all()
-                throw error
-            }
-            _ = try await sql.raw("SELECT pg_advisory_unlock(\(bind: Self.lockKey))").all()
-            context.console.print("Migrations complete")
+        guard let configuration = app.postgresConfiguration else {
+            throw Abort(.internalServerError, reason: "Migrations require a Postgres database")
         }
+        // The advisory lock is session-scoped, so lock and unlock need one
+        // connection held throughout — a dedicated one, outside the pool.
+        // Holding a *pooled* connection starved the migrator wherever the
+        // pool had a single connection on the migrator's event loop (any
+        // 1-vCPU host): it waited out the pool timeout, the command threw,
+        // and the entrypoint's `set -e` stopped the container. The lock only
+        // serializes replicas; it doesn't wrap the DDL.
+        let connection = try await PostgresConnection.connect(
+            on: app.eventLoopGroup.any(),
+            configuration: configuration.coreConfiguration,
+            id: 0,
+            logger: app.logger
+        )
+        do {
+            context.console.print("Waiting for the migration advisory lock…")
+            try await connection.query("SELECT pg_advisory_lock(\(Self.lockKey))", logger: app.logger)
+            try await app.migrator.setupIfNeeded().get()
+            try await app.migrator.prepareBatch().get()
+        } catch {
+            // Closing the session releases its advisory lock too.
+            try? await connection.close()
+            throw error
+        }
+        _ = try? await connection.query("SELECT pg_advisory_unlock(\(Self.lockKey))", logger: app.logger)
+        try await connection.close()
+        context.console.print("Migrations complete")
     }
 }

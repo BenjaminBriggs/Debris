@@ -21,7 +21,19 @@ func configure(_ app: Application) async throws {
         ? "postgres://admin:admin123@localhost:5433/debris_test"
         : "postgres://admin:admin123@localhost:5433/debris"
     let databaseURL = Environment.get("DATABASE_URL") ?? defaultDatabaseURL
-    try app.databases.use(.postgres(url: databaseURL), as: .psql)
+    let postgres = try DatabaseSettings.postgresConfiguration(
+        url: databaseURL, caFile: Environment.get("DATABASE_CA_FILE")
+    )
+    app.postgresConfiguration = postgres
+    app.databases.use(
+        .postgres(
+            configuration: postgres,
+            maxConnectionsPerEventLoop: DatabaseSettings.maxConnectionsPerEventLoop(
+                Environment.get("DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP")
+            )
+        ),
+        as: .psql
+    )
 
     app.migrations.add(CreateApp())
     app.migrations.add(CreateCrashReport())

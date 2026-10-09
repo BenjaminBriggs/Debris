@@ -158,7 +158,7 @@ enum MetricsMapper {
             #if os(iOS) && !targetEnvironment(macCatalyst)
             case .peakMemory(let metric):
                 if collects.contains(.resource) {
-                    payload.peakMemoryBytes = Int64(metric.value.converted(to: .bytes).value)
+                    payload.peakMemoryBytes = int64(metric.value.converted(to: .bytes).value)
                 }
             case .suspendedMemory(let metric):
                 if collects.contains(.resource) {
@@ -212,6 +212,16 @@ enum MetricsMapper {
                 count: bucket.count
             )
         })
+    }
+
+    /// `Int64(_: Double)` traps on NaN, infinity, or out-of-range values —
+    /// a crash inside the crash reporter. This drops non-finite values and
+    /// clamps the rest.
+    static func int64(_ value: Double) -> Int64? {
+        guard value.isFinite else { return nil }
+        if value >= 0x1p63 { return .max }
+        if value < -0x1p63 { return .min }
+        return Int64(value)
     }
 
     private static func seconds(_ measurement: Measurement<UnitDuration>) -> Double {

@@ -80,4 +80,41 @@ import Testing
         #expect(configuration.sampleRate == 0.25)
     }
 
+
+}
+
+/// Reports and the API key never travel in cleartext: https, or http to
+/// localhost for development.
+@Suite struct EndpointSecurityTests {
+    private func plist(endpoint: String) -> Data {
+        Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0"><dict>
+                <key>endpoint_url</key><string>\(endpoint)</string>
+                <key>api_key</key><string>dbr_x</string>
+            </dict></plist>
+            """.utf8)
+    }
+
+    @Test(arguments: [
+        "https://crash.example.com/api/v1/reports",
+        "http://localhost:8080/api/v1/reports",
+        "http://127.0.0.1:8080/api/v1/reports",
+        "http://[::1]:8080/api/v1/reports",
+    ])
+    func secureOrLocalEndpointsAreAccepted(endpoint: String) throws {
+        let config = try PropertyListDecoder().decode(BootstrapConfig.self, from: plist(endpoint: endpoint))
+        #expect(try config.configuration().endpoint.absoluteString == endpoint)
+    }
+
+    @Test(arguments: [
+        "http://crash.example.com/api/v1/reports",
+        "http://192.168.1.10:8080/api/v1/reports",
+        "ftp://crash.example.com/api/v1/reports",
+    ])
+    func cleartextEndpointsAreRejected(endpoint: String) throws {
+        let config = try PropertyListDecoder().decode(BootstrapConfig.self, from: plist(endpoint: endpoint))
+        #expect(throws: DebrisError.insecureEndpoint) { try config.configuration() }
+    }
 }

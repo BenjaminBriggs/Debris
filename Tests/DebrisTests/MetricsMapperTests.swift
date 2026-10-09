@@ -280,6 +280,18 @@ extension AppleFixture {
         #expect(entries.allSatisfy { $0.layerName.count <= MetricsMapper.maxLayerNameLength })
     }
 
+    /// `Int64(_: Double)` traps on these — a crash inside the crash reporter.
+    @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
+    @Test func doubleToInt64NeverTraps() {
+        #expect(MetricsMapper.int64(.nan) == nil)
+        #expect(MetricsMapper.int64(.infinity) == nil)
+        #expect(MetricsMapper.int64(-.infinity) == nil)
+        #expect(MetricsMapper.int64(1e30) == .max)
+        #expect(MetricsMapper.int64(-1e30) == .min)
+        #expect(MetricsMapper.int64(0x1p63) == .max)
+        #expect(MetricsMapper.int64(1_048_576.7) == 1_048_576)
+    }
+
     @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
     @Test func reportIDsAreUnique() throws {
         let metricReport = try AppleFixture.metricReport("nil-environment-metric-report")

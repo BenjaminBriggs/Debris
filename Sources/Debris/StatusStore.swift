@@ -1,5 +1,6 @@
 import DebrisModels
 import Foundation
+import os
 
 /// The outcome of the most recent upload drain that actually spoke to the
 /// server, for debug surfaces (`DebrisStatusSnapshot`/`DebrisStatusView`).
@@ -9,9 +10,10 @@ public struct DebrisUploadOutcome: Codable, Equatable, Sendable {
     public enum Category: String, Codable, Sendable {
         /// Every batch was accepted by the server.
         case accepted
-        /// At least one batch was rejected outright (non-429 4xx) and its
-        /// reports were deleted — almost always a configuration problem
-        /// (wrong `endpoint_url`, bad `api_key`, wire-schema mismatch).
+        /// The server refused the upload (3xx, 401, 403, other 4xx — the
+        /// reports stay queued) or discarded reports it can never accept
+        /// (400/422/413) — almost always a configuration problem (wrong
+        /// `endpoint_url`, bad `api_key`, wire-schema mismatch).
         case rejected
         /// 429/5xx/network failure; reports stay queued and retry later.
         case transientFailure
@@ -41,6 +43,25 @@ public struct DebrisUploadOutcome: Codable, Equatable, Sendable {
     }
 }
 
+/// A local write Debris could not complete — almost always a full disk.
+/// What it carried (a report, or the opt-out choice) did not persist.
+public struct DebrisSaveFailure: Sendable, Equatable {
+    /// What was being saved, e.g. "diagnostic report", "non-fatal".
+    public var what: String
+    public var reason: String
+    public var date: Date
+
+    public init(what: String, reason: String, date: Date) {
+        self.what = what
+        self.reason = reason
+        self.date = date
+    }
+
+    init(what: String, error: any Error, date: Date = Date()) {
+        self.init(what: what, reason: error.localizedDescription, date: date)
+    }
+}
+
 /// Small persisted status under `Debris/status/`:
 /// - `latest-metrics.json` — the latest wire `MetricsReport`, overwritten per
 ///   delivery (the debug UI's snapshot source).
@@ -50,6 +71,11 @@ public struct DebrisUploadOutcome: Codable, Equatable, Sendable {
 /// Best-effort: reads return nil on missing/corrupt files, writes swallow
 /// errors (status is advisory, never load-bearing for report delivery).
 actor StatusStore {
+    private let logger = Logger(subsystem: "com.debris.reporter", category: "Status")
+    /// In memory only: when the disk is full, writing the failure down
+    /// would fail too.
+    private var latestSaveFailure: DebrisSaveFailure?
+
     private struct UploadState: Codable {
         /// Throttle clock: any drain that emptied the queue, permanent
         /// rejections included (retrying can't help, so the clock advances).
@@ -96,6 +122,18 @@ actor StatusStore {
             state.lastSuccessfulUploadDate = outcome.date
         }
         write(state, to: "upload-state.json")
+    }
+
+    /// Logs a failed local write and keeps it for the debug surface.
+    func recordSaveFailure(_ failure: DebrisSaveFailure) {
+        logger.error("""
+            Could not save \(failure.what, privacy: .public): \(failure.reason, privacy: .public)
+            """)
+        latestSaveFailure = failure
+    }
+
+    func lastSaveFailure() -> DebrisSaveFailure? {
+        latestSaveFailure
     }
 
     func latestMetrics() -> MetricsReport? {

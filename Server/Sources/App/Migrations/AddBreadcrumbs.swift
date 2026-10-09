@@ -5,14 +5,18 @@ import Fluent
 /// matching `call_stack_tree` and `diagnostic_raw`.
 struct AddBreadcrumbs: AsyncMigration {
     func prepare(on database: Database) async throws {
-        try await database.schema("crash_reports")
-            .field("breadcrumbs", .json)
-            .update()
+        try await database.transaction { database in
+            try await database.schema("crash_reports")
+                .field("breadcrumbs", .json)
+                .update()
+        }
     }
 
     func revert(on database: Database) async throws {
-        try await database.schema("crash_reports")
-            .deleteField("breadcrumbs")
-            .update()
+        try await database.transaction { database in
+            try await database.schema("crash_reports")
+                .deleteField("breadcrumbs")
+                .update()
+        }
     }
 }

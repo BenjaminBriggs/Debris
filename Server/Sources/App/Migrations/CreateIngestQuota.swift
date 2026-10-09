@@ -8,16 +8,20 @@ import SQLKit
 /// only newly accepted rows, so idempotent retries stay free.
 struct CreateIngestQuota: AsyncMigration {
     func prepare(on database: Database) async throws {
-        try await database.schema("ingest_quotas")
-            .id()
-            .field("app_id", .uuid, .required, .references("apps", "id", onDelete: .cascade))
-            .field("day", .date, .required)
-            .field("rows", .int64, .required)
-            .unique(on: "app_id", "day")
-            .create()
+        try await database.transaction { database in
+            try await database.schema("ingest_quotas")
+                .id()
+                .field("app_id", .uuid, .required, .references("apps", "id", onDelete: .cascade))
+                .field("day", .date, .required)
+                .field("rows", .int64, .required)
+                .unique(on: "app_id", "day")
+                .create()
+        }
     }
 
     func revert(on database: Database) async throws {
-        try await database.schema("ingest_quotas").delete()
+        try await database.transaction { database in
+            try await database.schema("ingest_quotas").delete()
+        }
     }
 }

@@ -8,18 +8,22 @@ import SQLKit
 /// dashboard. Day-coarse dates only (privacy invariant).
 struct CreateSchemaRejection: AsyncMigration {
     func prepare(on database: Database) async throws {
-        try await database.schema("schema_rejections")
-            .id()
-            .field("app_id", .uuid, .required, .references("apps", "id", onDelete: .cascade))
-            .field("schema_version", .int64, .required)
-            .field("count", .int64, .required)
-            .field("first_seen", .date, .required)
-            .field("last_seen", .date, .required)
-            .unique(on: "app_id", "schema_version")
-            .create()
+        try await database.transaction { database in
+            try await database.schema("schema_rejections")
+                .id()
+                .field("app_id", .uuid, .required, .references("apps", "id", onDelete: .cascade))
+                .field("schema_version", .int64, .required)
+                .field("count", .int64, .required)
+                .field("first_seen", .date, .required)
+                .field("last_seen", .date, .required)
+                .unique(on: "app_id", "schema_version")
+                .create()
+        }
     }
 
     func revert(on database: Database) async throws {
-        try await database.schema("schema_rejections").delete()
+        try await database.transaction { database in
+            try await database.schema("schema_rejections").delete()
+        }
     }
 }

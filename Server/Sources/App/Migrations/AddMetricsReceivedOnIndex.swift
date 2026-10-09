@@ -8,14 +8,18 @@ import SQLKit
 /// `(received_on)`, no `id` column: there is no keyset consumer here.
 struct AddMetricsReceivedOnIndex: AsyncMigration {
     func prepare(on database: Database) async throws {
-        guard let sql = database as? SQLDatabase else { return }
-        try await sql.raw(
-            "CREATE INDEX idx_mr_received_on ON metrics_reports (received_on)"
-        ).run()
+        try await database.transaction { database in
+            guard let sql = database as? SQLDatabase else { return }
+            try await sql.raw(
+                "CREATE INDEX idx_mr_received_on ON metrics_reports (received_on)"
+            ).run()
+        }
     }
 
     func revert(on database: Database) async throws {
-        guard let sql = database as? SQLDatabase else { return }
-        try await sql.raw("DROP INDEX idx_mr_received_on").run()
+        try await database.transaction { database in
+            guard let sql = database as? SQLDatabase else { return }
+            try await sql.raw("DROP INDEX idx_mr_received_on").run()
+        }
     }
 }

@@ -7,23 +7,27 @@ import SQLKit
 /// `updated_on` is deliberately day-coarse (privacy invariant).
 struct CreateGroupState: AsyncMigration {
     func prepare(on database: Database) async throws {
-        try await database.schema("group_states")
-            .id()
-            .field("app_id", .uuid, .required, .references("apps", "id"))
-            .field("signature", .string, .required)
-            .field("state", .string, .required) // 'resolved' | 'ignored' | 'regressed'
-            .field("resolved_in_app_version", .string)
-            .field("notes", .string)
-            .field("updated_on", .date, .required)
-            .unique(on: "app_id", "signature")
-            .create()
-        // The dashboard aggregates per signature across apps.
-        if let sql = database as? SQLDatabase {
-            try await sql.raw("CREATE INDEX idx_gs_signature ON group_states (signature)").run()
+        try await database.transaction { database in
+            try await database.schema("group_states")
+                .id()
+                .field("app_id", .uuid, .required, .references("apps", "id"))
+                .field("signature", .string, .required)
+                .field("state", .string, .required) // 'resolved' | 'ignored' | 'regressed'
+                .field("resolved_in_app_version", .string)
+                .field("notes", .string)
+                .field("updated_on", .date, .required)
+                .unique(on: "app_id", "signature")
+                .create()
+            // The dashboard aggregates per signature across apps.
+            if let sql = database as? SQLDatabase {
+                try await sql.raw("CREATE INDEX idx_gs_signature ON group_states (signature)").run()
+            }
         }
     }
 
     func revert(on database: Database) async throws {
-        try await database.schema("group_states").delete()
+        try await database.transaction { database in
+            try await database.schema("group_states").delete()
+        }
     }
 }

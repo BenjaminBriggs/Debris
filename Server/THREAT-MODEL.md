@@ -48,6 +48,11 @@ default) therefore stores several epochs of *unlinkable* slices, not a
   storage): the wire types have no fields for them — see the Data
   Inventory's never-collected list.
 
+Retention reaches every table that grows with use: reports, metrics,
+sessions, triage rows, quotas, the admin audit trail (actor emails),
+schema-rejection counters, and symbol maps for versions that stopped
+reporting (`RetentionPurgeTests`).
+
 **Operator accountability tooling:** `token-audit <uuid> [--purge]`
 demonstrates a token's full blast radius (`UserCountsTests.testTokenAuditCollectsAndPurgesOnlyTheToken`);
 backup archives rotate on the retention window (`deploy/backup.sh`) because

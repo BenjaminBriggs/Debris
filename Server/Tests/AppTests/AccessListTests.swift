@@ -173,11 +173,15 @@ final class AccessListTests: XCTestCase {
     }
 
     func testFirstLoginBootstrapsAdminViaCallback() async throws {
+        // Outside production the bootstrap needs no flag (local dex, fresh
+        // dev databases); AdminSafetyTests covers production's opt-in.
         try await DashboardAccessModel.query(on: app.db).delete()
         let cookie = try await login(email: "founder@example.com")
         XCTAssertNotNil(cookie)
         let role = try await AccessList.role(for: "founder@example.com", on: app.db)
         XCTAssertEqual(role, .admin)
+        let events = try await AdminEvents.recent(on: app.db)
+        XCTAssertTrue(events.contains { $0.action == "access.bootstrap" })
         // The claim is persisted, so the next unknown identity is denied.
         let denied = try await login(email: "second@example.com")
         XCTAssertNil(denied)

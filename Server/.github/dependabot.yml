@@ -1,0 +1,21 @@
+# Weekly update PRs for the pinned GitHub Actions SHAs and the SwiftPM
+# dependencies (Package.resolved). Docker base-image digests in the
+# Dockerfile and compose files are updated the same way.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly

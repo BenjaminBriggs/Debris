@@ -323,7 +323,7 @@ final class VersionsTests: XCTestCase {
                 XCTAssertTrue(html.contains("/dashboard/crashes?version=1.1.0"))
                 XCTAssertEqual(
                     res.headers.first(name: .contentSecurityPolicy),
-                    "default-src 'self'; img-src 'self' data:; style-src 'self'"
+                    SecurityHeadersMiddleware.contentSecurityPolicy
                 )
             }
         )

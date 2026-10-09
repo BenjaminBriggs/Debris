@@ -4,6 +4,11 @@ import Leaf
 import Vapor
 
 func configure(_ app: Application) async throws {
+    // Fail closed: production never falls back to development defaults.
+    if app.environment == .production {
+        try ProductionConfig.validate()
+    }
+
     // Privacy: no request/access logging anywhere in this app. Client IPs are
     // never read (`req.remoteAddress` is unused) and must not be logged —
     // NoIPLoggingTests fails if either regresses. A fronting proxy must keep
@@ -16,7 +21,19 @@ func configure(_ app: Application) async throws {
         ? "postgres://admin:admin123@localhost:5433/debris_test"
         : "postgres://admin:admin123@localhost:5433/debris"
     let databaseURL = Environment.get("DATABASE_URL") ?? defaultDatabaseURL
-    try app.databases.use(.postgres(url: databaseURL), as: .psql)
+    let postgres = try DatabaseSettings.postgresConfiguration(
+        url: databaseURL, caFile: Environment.get("DATABASE_CA_FILE")
+    )
+    app.postgresConfiguration = postgres
+    app.databases.use(
+        .postgres(
+            configuration: postgres,
+            maxConnectionsPerEventLoop: DatabaseSettings.maxConnectionsPerEventLoop(
+                Environment.get("DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP")
+            )
+        ),
+        as: .psql
+    )
 
     app.migrations.add(CreateApp())
     app.migrations.add(CreateCrashReport())
@@ -44,20 +61,38 @@ func configure(_ app: Application) async throws {
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"
+    // gzip/deflate request bodies (debris-symbols compresses its uploads).
+    // A fixed ceiling on the inflated size bounds a decompression bomb no
+    // matter how well it compresses (a ratio limit would also refuse
+    // legitimately repetitive symbol JSON); the per-route body limits —
+    // 5 MB here, 50 MB for symbols — still cap what any handler collects.
+    app.http.server.configuration.requestDecompression = .enabled(
+        limit: .size(64 * 1024 * 1024)
+    )
 
     app.views.use(.leaf)
+    // Replace Vapor's default stack: RouteLoggingMiddleware logs every
+    // request (method + full URL) at info, and the default ErrorMiddleware
+    // logs URL + User-Agent for every error. Security headers go outermost so
+    // they land on error responses too, not only on handler-built ones.
+    app.middleware = Middlewares()
+    app.middleware.use(SecurityHeadersMiddleware(production: app.environment == .production))
+    app.middleware.use(PrivacyErrorMiddleware.make(environment: app.environment))
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
 
     // Postgres-backed sessions so deploys keep users signed in and multiple
     // instances share session state.
     app.sessions.use(.fluent)
     // Session cookie hardening. Secure only in production so plain-HTTP local
-    // dev still works; a TLS-terminating proxy is assumed in production.
+    // dev still works; a TLS-terminating proxy is assumed in production,
+    // where the `__Host-` prefix also makes browsers refuse the cookie unless
+    // it is Secure, host-only and Path=/ (no subdomain can plant or read it).
     let secureCookies = app.environment == .production
-    app.sessions.configuration.cookieName = "debris_session"
+    app.sessions.configuration.cookieName = secureCookies ? "__Host-debris_session" : "debris_session"
     app.sessions.configuration.cookieFactory = { sessionID in
         .init(
             string: sessionID.string,
+            path: "/",
             isSecure: secureCookies,
             isHTTPOnly: true,
             sameSite: .lax
@@ -71,9 +106,11 @@ func configure(_ app: Application) async throws {
     _ = app.symbolicationCache
 
     // Scheduled retention: purge on boot, then every 24h (RETENTION_MONTHS,
-    // default 6; clamped to 1...24, no disable value). Tests drive the purge
-    // directly, so the scheduler stays off in the test environment.
-    if app.environment != .testing {
+    // default 6; clamped to 1...24, no disable value). Only for `serve`:
+    // lifecycle handlers boot before any command runs, so CLI commands must
+    // not start background passes. Tests drive the purge directly, so the
+    // scheduler stays off in the test environment.
+    if LaunchCommand.runsBackgroundWork(in: app.environment) {
         app.lifecycle.use(RetentionScheduler())
         // Opt-in demo data: seeds once on boot when DEMO_SEED is truthy and the
         // database has no apps yet. Explicit — never runs unless asked for.

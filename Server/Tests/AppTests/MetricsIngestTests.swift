@@ -116,18 +116,21 @@ final class MetricsIngestTests: XCTestCase {
     }
 
     func testUnsupportedSchemaVersionIs422() async throws {
+        // A plausible next version: implausible ones are 422'd but not
+        // counted (SchemaRejectionBoundsTests).
+        let next = CrashReportSchema.current + 1
         var submission = TestFixtures.metricsSubmission(reports: [TestFixtures.metricsReport()])
-        submission.schemaVersion = 99
+        submission.schemaVersion = next
         try await post(submission, apiKey: registeredApp.apiKey) { res in
             XCTAssertEqual(res.status, .unprocessableEntity)
-            XCTAssertContains(res.body.string, "Unsupported schemaVersion 99")
+            XCTAssertContains(res.body.string, "Unsupported schemaVersion \(next)")
         }
         // Metrics rejections feed the same per-app counter as reports.
         let rows = try await SchemaRejections.perApp(on: app.db)
         XCTAssertEqual(rows.count, 1)
-        XCTAssertEqual(rows[0].appID, registeredApp.id)
-        XCTAssertEqual(rows[0].schemaVersion, 99)
-        XCTAssertEqual(rows[0].count, 1)
+        XCTAssertEqual(rows.first?.appID, registeredApp.id)
+        XCTAssertEqual(rows.first?.schemaVersion, next)
+        XCTAssertEqual(rows.first?.count, 1)
     }
 
     func testDailyQuotaSharedShapeAppliesToMetrics() async throws {

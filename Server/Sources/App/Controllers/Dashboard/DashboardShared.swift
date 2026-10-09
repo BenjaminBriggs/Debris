@@ -305,11 +305,14 @@ extension DashboardHelpers {
     }
 
     /// The same floor for signature-scoped breakdown charts (per-group
-    /// device/OS/version bars): buckets under the floor render "<5" and
-    /// draw at floor height, so tiny cohorts aren't enumerable per group.
-    func flooredBars(_ counts: [StatsQueries.LabelCount]) -> [SVGChart.Bar] {
-        counts.map { row in
-            row.count < DashboardController.userCountFloor
+    /// device/OS/version bars): a bucket with fewer distinct users than the
+    /// floor renders "<5" at floor height instead of its report count, so a
+    /// tiny cohort isn't enumerable per group. Users, not reports: one user
+    /// crashing six times used to read as an exact "6". Token-less reports
+    /// add no users, so they never lift a bucket over the floor.
+    func flooredBars(_ rows: [StatsQueries.LabelUsersCount]) -> [SVGChart.Bar] {
+        rows.map { row in
+            row.users < DashboardController.userCountFloor
                 ? SVGChart.Bar(
                     label: row.label,
                     count: DashboardController.userCountFloor,

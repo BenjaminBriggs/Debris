@@ -164,14 +164,14 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             sampleModel = try? await CrashReportModel.find(sample.id, on: req.db)
         }
 
-        let byVersion = try await StatsQueries.countsByColumn(
+        let byVersion = try await StatsQueries.groupBreakdown(
             on: req.db, column: "app_version", signature: signature, appID: appID
         )
-        let byOS = try await StatsQueries.countsByColumn(
+        let byOS = try await StatsQueries.groupBreakdown(
             on: req.db, column: "os_version", signature: signature, appID: appID
         )
         // "Only crashes on iPad" is stored but was never aggregated.
-        let byDevice = try await StatsQueries.countsByColumn(
+        let byDevice = try await StatsQueries.groupBreakdown(
             on: req.db, column: "device_model", signature: signature, appID: appID
         )
         var groupState: StatsQueries.GroupStateRow?

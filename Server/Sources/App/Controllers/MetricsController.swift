@@ -140,7 +140,7 @@ struct MetricsController: RouteCollection {
                     insert = insert.values(try Self.insertRow(for: model))
                 }
                 let inserted = try await insert
-                    .ignoringConflicts(with: ["client_report_id"])
+                    .ignoringConflicts(with: ["app_id", "client_report_id"])
                     .returning("id")
                     .all()
                 newRows += inserted.count

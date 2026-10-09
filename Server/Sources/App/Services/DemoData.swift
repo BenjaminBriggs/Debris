@@ -167,7 +167,7 @@ enum DemoData {
             for model in chunk {
                 insert = insert.values(try IngestController.insertRow(for: model))
             }
-            try await insert.ignoringConflicts(with: ["client_report_id", "diagnostic_index"]).run()
+            try await insert.ignoringConflicts(with: ["app_id", "client_report_id", "diagnostic_index"]).run()
         }
     }
 

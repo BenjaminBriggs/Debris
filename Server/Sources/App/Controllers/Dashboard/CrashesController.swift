@@ -258,11 +258,8 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let rawJSON = String(data: try encoder.encode(raw), encoding: .utf8) ?? "{}"
 
-        // Cached symbolication: computed once per crash, invalidated by any
-        // symbol upload (or the TTL). See Self.symbolicatedStacks.
-        let stacks = try await req.application.symbolicationCache.stacks(for: id) {
-            try await Self.symbolicatedStacks(for: model, on: req.db)
-        }
+        let stacks = try await Self.symbolicatedStacks(
+            for: model, cache: req.application.symbolicationCache, on: req.db)
 
         let context = CrashDetailContext(
             id: model.id?.uuidString ?? "",
@@ -306,22 +303,81 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         return try await req.view.render("crash-detail", context)
     }
 
-    /// One crash's lazily loaded, symbolicated stacks plus its unmapped
-    /// binaries ("Name (UUID)", sorted) — the cacheable unit shared with
-    /// the group page's sample stack.
+    /// Symbol maps loaded per page. A report is attacker-shaped (the public
+    /// ingest key can list every UUID from an app's past builds), and each
+    /// map can be tens of MB decoded; the first 16 mapped binaries, in
+    /// order of appearance with the attributed thread first, cover the
+    /// frames anyone reads.
+    static let maxMapsPerPage = 16
+
+    /// One crash's symbolicated stacks plus the binaries worth flagging as
+    /// missing a map ("Name (UUID)", sorted). Maps come through the
+    /// per-process `SymbolicationCache`.
     static func symbolicatedStacks(
-        for model: CrashReportModel, on db: Database
+        for model: CrashReportModel, cache: SymbolicationCache, on db: Database
     ) async throws -> SymbolicatedStacks {
-        let binaryUUIDs = Set(
-            model.callStackTree.threads
-                .flatMap { $0.flattenedFrames.compactMap(\.binaryUUID) }
-        )
-        let symbolicator = try await Symbolicator.load(
-            appID: model.$app.id, binaryUUIDs: binaryUUIDs, on: db
-        )
-        let threads = CallStackFormatter.threads(
-            from: model.callStackTree,
-            symbolicate: symbolicator.symbol(binaryUUID:offset:)
+        let tree = model.callStackTree
+        let appID = model.$app.id
+        var ordered: [String] = []
+        var seen = Set<String>()
+        for thread in [tree.attributedThread].compactMap({ $0 }) + tree.threads {
+            for frame in thread.flattenedFrames {
+                if let uuid = frame.binaryUUID.flatMap({ UUID(uuidString: $0)?.uuidString }),
+                    seen.insert(uuid).inserted
+                {
+                    ordered.append(uuid)
+                }
+            }
+        }
+        guard ordered.isEmpty == false, let sql = db as? SQLDatabase else {
+            return SymbolicatedStacks(threads: formatted(tree, model: model, symbolicator: nil), missingSymbols: [])
+        }
+
+        struct UUIDRow: Decodable {
+            let binaryUUID: String
+            enum CodingKeys: String, CodingKey { case binaryUUID = "binary_uuid" }
+        }
+        let available = Set(try await sql.raw(
+            """
+            SELECT binary_uuid FROM symbol_maps
+            WHERE app_id = \(bind: appID) AND binary_uuid = ANY(\(bind: ordered))
+            """
+        ).all(decoding: UUIDRow.self).map(\.binaryUUID))
+        let toLoad = Array(ordered.filter(available.contains).prefix(maxMapsPerPage))
+        let maps = try await cache.maps(appID: appID, binaryUUIDs: toLoad) { uuids in
+            try await Symbolicator.loadMaps(appID: appID, binaryUUIDs: uuids, on: db)
+        }
+        let threads = formatted(tree, model: model, symbolicator: Symbolicator(maps: maps))
+
+        // Only binaries this app uploads maps for (a name it has uploaded
+        // under any build) are worth naming as missing — system frameworks
+        // nobody can upload would bury the real gaps.
+        struct NameRow: Decodable {
+            let binaryName: String
+            enum CodingKeys: String, CodingKey { case binaryName = "binary_name" }
+        }
+        let uploadedNames = Set(try await sql.raw(
+            "SELECT DISTINCT binary_name FROM symbol_maps WHERE app_id = \(bind: appID)"
+        ).all(decoding: NameRow.self).map(\.binaryName))
+        let missing = ordered
+            .filter { available.contains($0) == false }
+            .compactMap { uuid -> String? in
+                guard let name = tree.binaryInfo[uuid]?.name, uploadedNames.contains(name) else {
+                    return nil
+                }
+                return "\(name) (\(uuid))"
+            }
+            .sorted()
+        return SymbolicatedStacks(threads: threads, missingSymbols: missing)
+    }
+
+    private static func formatted(
+        _ tree: CallStackTree, model: CrashReportModel, symbolicator: Symbolicator?
+    ) -> [ThreadContext] {
+        CallStackFormatter.threads(
+            from: tree,
+            allReturnAddresses: model.kind == DiagnosticKind.nonFatal.rawValue,
+            symbolicate: { symbolicator?.symbol(binaryUUID: $0, offset: $1) }
         ).map { thread in
             ThreadContext(
                 title: thread.title,
@@ -336,12 +392,5 @@ struct CrashesController: RouteCollection, DashboardHelpers {
                 }
             )
         }
-        let missing = binaryUUIDs
-            .filter { symbolicator.hasMap(binaryUUID: $0) == false }
-            .map { uuid in
-                "\(model.callStackTree.binaryInfo[uuid]?.name ?? "unknown binary") (\(uuid))"
-            }
-            .sorted()
-        return SymbolicatedStacks(threads: threads, missingSymbols: missing)
     }
 }

@@ -180,15 +180,13 @@ struct GroupsController: RouteCollection, DashboardHelpers {
                 on: req.db, appID: appID, signature: signature)
         }
 
-        // The sample's stack through the same cache as crash detail — the
-        // hot group during an incident is the one being reloaded.
+        // The sample's stack through the same map cache as crash detail —
+        // the hot group during an incident is the one being reloaded.
         var sampleThreads: [CrashesController.ThreadContext] = []
-        if let sampleModel, let sampleID = sampleModel.id {
-            sampleThreads = try await req.application.symbolicationCache
-                .stacks(for: sampleID) {
-                    try await CrashesController.symbolicatedStacks(for: sampleModel, on: req.db)
-                }
-                .threads
+        if let sampleModel {
+            sampleThreads = try await CrashesController.symbolicatedStacks(
+                for: sampleModel, cache: req.application.symbolicationCache, on: req.db
+            ).threads
         }
 
         let context = GroupDetailContext(

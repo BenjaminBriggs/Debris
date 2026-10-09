@@ -46,6 +46,7 @@ func configure(_ app: Application) async throws {
     app.migrations.add(AddIngestQuotaBytes())
     app.migrations.add(AddKeysetIndexes())
     app.migrations.add(DropDuplicateCallStack())
+    app.migrations.add(CascadeAppDeletes())
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"
@@ -94,6 +95,7 @@ func configure(_ app: Application) async throws {
     app.asyncCommands.use(TokenAuditCommand(), as: "token-audit")
     app.asyncCommands.use(MigrateLockedCommand(), as: "migrate-locked")
     app.asyncCommands.use(SeedDemoCommand(), as: "seed-demo")
+    app.asyncCommands.use(DeleteAppCommand(), as: "delete-app")
 
     try routes(app)
 }

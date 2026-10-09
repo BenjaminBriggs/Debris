@@ -41,6 +41,12 @@ enum AccessList {
         return DashboardRole(rawValue: match.role)
     }
 
+    /// Whether any `@domain` entry exists — while one does, sign-in demands
+    /// `email_verified == true` (see `validateIDToken`).
+    static func hasDomainEntries(on db: Database) async throws -> Bool {
+        try await DashboardAccessModel.query(on: db).filter(\.$entry =~ "@").count() > 0
+    }
+
     /// Trims, lowercases, and validates the entry (`a@b.com` or `@b.com`),
     /// rejecting duplicates. The unique index on `entry` backstops the
     /// check-then-insert race.

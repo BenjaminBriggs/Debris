@@ -2350,9 +2350,13 @@ final class OIDCValidationTests: XCTestCase {
         XCTAssertEqual(email, "admin@debris.dev")
     }
 
-    func testAudienceArrayAccepted() throws {
+    func testAudienceArrayWithoutAuthorizedPartyRejected() throws {
+        // Several audiences: the token must name this client in azp too
+        // (OIDCHardeningTests covers the azp cases).
         let claims = makeClaims(aud: .multiple(["other", "debris-dashboard"]))
-        XCTAssertNoThrow(try validateIDToken(claims, config: config, expectedNonce: "N"))
+        XCTAssertThrowsError(try validateIDToken(claims, config: config, expectedNonce: "N")) {
+            XCTAssertEqual($0 as? IDTokenValidationError, .authorizedPartyMismatch)
+        }
     }
 
     func testValidationFailures() {
@@ -2369,11 +2373,15 @@ final class OIDCValidationTests: XCTestCase {
         assertThrows(makeClaims(emailVerified: false), .emailNotVerified)
     }
 
-    func testUnverifiedEmailToleratedWhenClaimAbsent() throws {
-        // email_verified absent → allowed (only an explicit false is rejected).
-        XCTAssertNoThrow(
-            try validateIDToken(makeClaims(emailVerified: nil), config: config, expectedNonce: "N")
-        )
+    func testAbsentEmailVerifiedRejectedWhileDomainEntriesExist() throws {
+        // Domain entries make an unverified address spoofable, so absence is
+        // only tolerated when the caller says no @domain entry exists.
+        XCTAssertThrowsError(
+            try validateIDToken(
+                makeClaims(emailVerified: nil), config: config, expectedNonce: "N",
+                requireVerifiedEmail: true
+            )
+        ) { XCTAssertEqual($0 as? IDTokenValidationError, .emailNotVerified) }
     }
 
     func testDecodeIDTokenClaimsFromJWTPayload() throws {

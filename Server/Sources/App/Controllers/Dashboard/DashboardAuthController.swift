@@ -35,7 +35,12 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
                 message: "Dashboard authentication is not configured."
             )
         }
-        let metadata = try await req.application.oidcClient.metadata(req, issuer: config.issuer)
+        guard let metadata = try await discover(req, config: config) else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "The identity provider's configuration failed validation."
+            )
+        }
 
         let state = randomURLSafeToken()
         let nonce = randomURLSafeToken()
@@ -81,9 +86,12 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
                 message: "Dashboard authentication is not configured."
             )
         }
-        if let providerError = try? req.query.get(String.self, at: "error") {
+        // Fixed text, never the IdP's `error` value: reflecting it would let
+        // anyone put words on this origin's sign-in page via a crafted link.
+        if (try? req.query.get(String.self, at: "error")) != nil {
             return try await authMessage(
-                req, status: .unauthorized, heading: "Sign-in failed", message: providerError
+                req, status: .unauthorized, heading: "Sign-in failed",
+                message: "The identity provider reported an error. Please try again."
             )
         }
         guard
@@ -108,7 +116,12 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
             )
         }
 
-        let metadata = try await req.application.oidcClient.metadata(req, issuer: config.issuer)
+        guard let metadata = try await discover(req, config: config) else {
+            return try await authMessage(
+                req, status: .serviceUnavailable, heading: "Sign-in unavailable",
+                message: "The identity provider's configuration failed validation."
+            )
+        }
         let tokenResponse: OIDCTokenResponse
         do {
             tokenResponse = try await req.application.oidcClient.exchange(
@@ -125,7 +138,10 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
         let email: String
         do {
             let claims = try decodeIDTokenClaims(tokenResponse.idToken)
-            email = try validateIDToken(claims, config: config, expectedNonce: nonce)
+            email = try validateIDToken(
+                claims, config: config, expectedNonce: nonce,
+                requireVerifiedEmail: try await AccessList.hasDomainEntries(on: req.db)
+            )
         } catch {
             return try await authMessage(
                 req, status: .unauthorized, heading: "Sign-in failed",
@@ -147,8 +163,12 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
         }
 
         // Session fixation: clearing the ID makes the sessions middleware mint a
-        // fresh session (and cookie) for the authenticated session, discarding
-        // the pre-login one that held the transient state/nonce/verifier.
+        // fresh session (and cookie) for the authenticated session. The
+        // pre-login row is deleted outright — merely abandoning it would leave
+        // it live in `_fluent_sessions` until its own expiry.
+        if let preLoginID = req.session.id {
+            try await req.application.sessions.driver.deleteSession(preLoginID, for: req).get()
+        }
         req.session.id = nil
         req.session.data = .init()
         req.session.data[DashboardAuthMiddleware.sessionKey] = "true"
@@ -170,6 +190,22 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
         }
         req.session.destroy()
         return req.redirect(to: "/dashboard/login")
+    }
+
+    /// Discovery plus `validateMetadata`; nil (logged) when the document is
+    /// refused, so callers render "unavailable" instead of using its URLs.
+    private func discover(_ req: Request, config: OIDCConfig) async throws -> OIDCMetadata? {
+        let metadata = try await req.application.oidcClient.metadata(req, issuer: config.issuer)
+        do {
+            try validateMetadata(
+                metadata, config: config,
+                requireHTTPS: req.application.environment == .production
+            )
+            return metadata
+        } catch {
+            req.logger.error("OIDC discovery document rejected: \(error)")
+            return nil
+        }
     }
 
     private func authMessage(

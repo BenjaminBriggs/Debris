@@ -1,6 +1,11 @@
 import DebrisModels
 import Foundation
 import Testing
+#if canImport(UIKit) && !os(macOS)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 @testable import Debris
 
@@ -438,6 +443,29 @@ final class CoordinatorURLProtocolStub: URLProtocol {
             category: .accepted, statusCode: nil,
             date: Date(timeIntervalSince1970: 1_752_000_000)))
         #expect(await harness.status.lastSuccessfulUploadDate() != nil)
+    }
+
+    /// Returning to the foreground triggers a (throttled) drain.
+    @Test func foregroundingTriggersADrain() async throws {
+        let harness = makeHarness(interval: 0)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202])
+        try await seedDiagnostic(harness.diagnosticsStore)
+
+        let observer = ForegroundObserver(coordinator: harness.coordinator)
+        #if canImport(UIKit) && !os(macOS)
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #elseif canImport(AppKit)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        #endif
+
+        let deadline = Date().addingTimeInterval(10)
+        while await harness.diagnosticsStore.count() > 0 {
+            try #require(Date() < deadline, "foregrounding never drained the queue")
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+        withExtendedLifetime(observer) {}
     }
 
     @Test func emptyDrainRecordsNoOutcome() async throws {

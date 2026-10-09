@@ -79,7 +79,6 @@ enum AppleFixture {
         let frames = attributed.flattenedFrames
         #expect(frames.count == 4)
         #expect(frames[0].binaryUUID == "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A")
-        #expect(frames[0].address == 9_223_372_036_854_775_793)  // > 2^53, exact
         #expect(frames[0].offsetIntoBinaryTextSegment == 123)
         #expect(frames[0].sampleCount == 1)
         #expect(frames[3].binaryUUID == "D6E7F8A9-1122-3344-5566-77889900AABB")

@@ -21,7 +21,6 @@ struct StackCaptureTests {
             #expect(uuid == uuid.uppercased())
             #expect(tree.binaryInfo[uuid] != nil)
             #expect(frame.offsetIntoBinaryTextSegment != nil)
-            #expect(frame.offsetIntoBinaryTextSegment! < frame.address!)
         }
         // MetricKit nesting: one root frame, single sub-frame chain.
         #expect(thread.rootFrames.count == 1)

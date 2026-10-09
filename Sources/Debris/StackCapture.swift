@@ -25,7 +25,7 @@ enum StackCapture {
                 dladdr(UnsafeRawPointer(bitPattern: UInt(number.uintValue)), &info) != 0,
                 let base = info.dli_fbase
             else {
-                resolved.append(.init(address: address, sampleCount: 1))
+                resolved.append(.init(sampleCount: 1))
                 continue
             }
             let uuid = imageUUID(at: base)
@@ -36,7 +36,6 @@ enum StackCapture {
             }
             resolved.append(.init(
                 binaryUUID: uuid,
-                address: address,
                 offsetIntoBinaryTextSegment: address - UInt64(UInt(bitPattern: base)),
                 sampleCount: 1
             ))

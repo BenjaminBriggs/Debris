@@ -150,7 +150,6 @@ enum DiagnosticMapper {
     private static func frame(from frame: CallStackFrame) -> DebrisModels.CallStackTree.Frame {
         DebrisModels.CallStackTree.Frame(
             binaryUUID: frame.binaryUUID?.uuidString,
-            address: frame.address,
             offsetIntoBinaryTextSegment: frame.offsetIntoBinaryTextSegment,
             sampleCount: frame.sampleCount,
             subFrames: frame.subFrames.isEmpty ? nil : frame.subFrames.map(Self.frame(from:))

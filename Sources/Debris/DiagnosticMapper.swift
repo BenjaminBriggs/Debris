@@ -10,8 +10,8 @@ import MetricKit
 /// applicationVersion, applicationBuildVersion, bundleIdentifier,
 /// isTestFlightApp, and lowPowerModeEnabled are read — `regionFormat`, `pid`,
 /// `signpostData`, and `states` are deliberately never touched (privacy). No
-/// identifier of any kind is attached; no wall-clock time beyond MetricKit's
-/// day-coarse `timeRange` is collected.
+/// identifier of any kind is attached; the only time is MetricKit's
+/// `timeRange`, truncated to UTC midnights.
 @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
 @available(tvOS, unavailable) // The diagnostic types are unavailable in the tvOS SDK.
 enum DiagnosticMapper {
@@ -57,8 +57,8 @@ enum DiagnosticMapper {
             platformArchitecture: environment.platformArchitecture,
             isTestFlightApp: environment.isTestFlightApp,
             lowPowerModeEnabled: environment.lowPowerModeEnabled,
-            windowStart: diagnosticReport.timeRange.start,
-            windowEnd: diagnosticReport.timeRange.end,
+            windowStart: DayCoarse.startOfDay(diagnosticReport.timeRange.start),
+            windowEnd: DayCoarse.startOfDay(diagnosticReport.timeRange.end),
             diagnostics: [diagnostic]
         )
     }

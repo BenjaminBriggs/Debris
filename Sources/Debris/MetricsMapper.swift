@@ -47,8 +47,8 @@ enum MetricsMapper {
         // environment.regionFormat and .hasExceededStateLimit are
         // deliberately unread (privacy / StateReporting out of scope).
         return MetricsReport(
-            windowStart: metricReport.timeRange.start,
-            windowEnd: metricReport.timeRange.end,
+            windowStart: DayCoarse.startOfDay(metricReport.timeRange.start),
+            windowEnd: DayCoarse.startOfDay(metricReport.timeRange.end),
             appBundleID: environment?.bundleIdentifier,
             // The metric environment has no plain applicationVersion.
             appVersion: environment?.latestApplicationVersion,

@@ -4,8 +4,8 @@ import Foundation
 /// Builds the wire report for a developer-recorded non-fatal. Every other
 /// report kind gets its environment from MetricKit; a non-fatal is recorded
 /// in-process, so the equivalent fields come from Bundle/ProcessInfo/sysctl —
-/// the same information, one source earlier. The reporting window is today,
-/// day-coarse, matching the privacy contract.
+/// the same information, one source earlier. The reporting window is today's
+/// UTC midnight, matching the privacy contract.
 enum NonFatalReport {
     static func report(diagnostic: Diagnostic, now: Date = Date()) -> CrashReport {
         let bundle = Bundle.main
@@ -14,7 +14,7 @@ enum NonFatalReport {
         let osVersion = os.patchVersion == 0
             ? "\(os.majorVersion).\(os.minorVersion)"
             : "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
-        let day = Calendar(identifier: .gregorian).startOfDay(for: now)
+        let day = DayCoarse.startOfDay(now)
 
         return CrashReport(
             appBundleID: bundle.bundleIdentifier ?? "",

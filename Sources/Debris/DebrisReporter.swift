@@ -88,17 +88,25 @@ public final class DebrisReporter: Sendable {
     /// Sets the persisted "share diagnostics" toggle. Callable before or
     /// after `start()`. Disabling does not delete already-queued data —
     /// pair with `purgeLocalData()` for a full "forget me".
-    public func setCollectionEnabled(_ enabled: Bool) {
-        optOut.setOptedOut(enabled == false)
+    ///
+    /// The choice takes effect immediately either way. Returns false when it
+    /// could not be saved (disk full): it then lasts only until the app
+    /// exits, and the failure is logged — surface it if the toggle matters.
+    @discardableResult
+    public func setCollectionEnabled(_ enabled: Bool) -> Bool {
+        let persisted = optOut.setOptedOut(enabled == false)
         if enabled == false {
             logger.notice("Debris collection disabled by user opt-out")
         }
+        return persisted
     }
 
     /// Deletes everything Debris stored on this device: pending report
-    /// queues, breadcrumb session logs, upload status, and the install
-    /// token. The opt-out preference survives. A later opt-in starts from a
-    /// fresh install token — nothing links across the purge.
+    /// queues, breadcrumb session logs (including this session's trail so
+    /// far), upload status, and the install token. The opt-out preference
+    /// survives. Anything recorded afterwards starts from a fresh install
+    /// token and a fresh breadcrumb trail, so no report sent after the
+    /// purge carries anything recorded before it.
     public func purgeLocalData() {
         optOut.purgeLocalData()
         logger.notice("Debris local data purged")

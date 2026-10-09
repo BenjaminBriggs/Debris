@@ -96,9 +96,10 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let sampleThreads: [CrashesController.ThreadContext]
         let sampleID: String
         let crashes: [CrashRow]
-        let page: Int
-        let hasNext: Bool
-        let hasPrevious: Bool
+        /// Full query strings (leading "?") for the keyset pagination links;
+        /// empty means the link is not shown.
+        let newerQuery: String
+        let olderQuery: String
         let activeTab: String
         let navApps: [NavApp]
         let selectedAppID: String
@@ -111,7 +112,6 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard let signature = req.parameters.get("signature") else {
             throw Abort(.notFound)
         }
-        let page = pageNumber(req)
         let navApps = try await navAppList(on: req.db)
 
         // App-first display scope: the ?app= carried from the groups list,
@@ -137,14 +137,43 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard count > 0 else {
             throw Abort(.notFound)
         }
-        let members = try await scoped(CrashReportModel.query(on: req.db))
-            .sort(\.$receivedOn, .descending)
-            .sort(\.$id)
-            .range(((page - 1) * DashboardController.pageSize)..<(page * DashboardController.pageSize + 1))
-            .all()
-        // A stable title across pages: the most recent occurrence in the group.
+        // Keyset pagination on (received_on, id), as on the crashes list:
+        // `after` pages toward older occurrences, `before` back toward newer
+        // ones (fetched nearest-first, flipped for display). An OFFSET walk
+        // rescanned every earlier page of a hot group.
+        let after = CrashCursor(try? req.query.get(String.self, at: "after"))
+        let before = after == nil
+            ? CrashCursor(try? req.query.get(String.self, at: "before")) : nil
+        var membersQuery = scoped(CrashReportModel.query(on: req.db))
+        if let after {
+            membersQuery = membersQuery
+                .filter(.sql(embed: "(received_on, id) < (\(bind: after.receivedOn), \(bind: after.id))"))
+                .sort(\.$receivedOn, .descending).sort(\.$id, .descending)
+        } else if let before {
+            membersQuery = membersQuery
+                .filter(.sql(embed: "(received_on, id) > (\(bind: before.receivedOn), \(bind: before.id))"))
+                .sort(\.$receivedOn, .ascending).sort(\.$id, .ascending)
+        } else {
+            membersQuery = membersQuery.sort(\.$receivedOn, .descending).sort(\.$id, .descending)
+        }
+        let fetched = try await membersQuery.range(0..<(DashboardController.pageSize + 1)).all()
+        let hasMore = fetched.count > DashboardController.pageSize
+        var members = Array(fetched.prefix(DashboardController.pageSize))
+        if before != nil { members.reverse() }
+        let hasOlder = before != nil ? true : hasMore
+        let hasNewer = before != nil ? hasMore : after != nil
+        let scopeQuery = appID.map { "&app=\($0.uuidString)" } ?? ""
+        func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
+            guard let model, let id = model.id else { return "" }
+            let cursor = CrashCursor(receivedOn: model.receivedOn, id: id)
+            return "?\(direction)=\(cursor.encoded)\(scopeQuery)"
+        }
+
+        // A stable title across pages: the most recent occurrence in the
+        // group, id breaking same-day ties.
         let sample = try await scoped(CrashReportModel.query(on: req.db))
             .sort(\.$receivedOn, .descending)
+            .sort(\.$id, .descending)
             .first()
 
         let byVersion = try await StatsQueries.countsByColumn(
@@ -191,10 +220,9 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             deviceChart: SVGChart.rows(flooredBars(byDevice)),
             sampleThreads: sampleThreads,
             sampleID: sample?.id?.uuidString ?? "",
-            crashes: members.prefix(DashboardController.pageSize).map(crashRow),
-            page: page,
-            hasNext: members.count > DashboardController.pageSize,
-            hasPrevious: page > 1,
+            crashes: members.map(crashRow),
+            newerQuery: hasNewer ? cursorQuery("before", members.first) : "",
+            olderQuery: hasOlder ? cursorQuery("after", members.last) : "",
             activeTab: "groups",
             navApps: navApps,
             selectedAppID: appID?.uuidString ?? "",

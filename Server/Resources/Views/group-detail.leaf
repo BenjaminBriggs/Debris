@@ -124,13 +124,12 @@
         </tbody>
     </table>
     <nav class="pagination in-card">
-        #if(hasPrevious):
-        <a href="/dashboard/groups/#(signature)?page=#(page - 1)&app=#(selectedAppID)">← Newer</a>
-                #endif
-        <span>Page #(page)</span>
-        #if(hasNext):
-        <a href="/dashboard/groups/#(signature)?page=#(page + 1)&app=#(selectedAppID)">Older →</a>
-                #endif
+        #if(newerQuery != ""):
+        <a href="/dashboard/groups/#(signature)#(newerQuery)">← Newer</a>
+        #endif
+        #if(olderQuery != ""):
+        <a href="/dashboard/groups/#(signature)#(olderQuery)">Older →</a>
+        #endif
     </nav>
 </div>
 #endexport

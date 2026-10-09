@@ -187,7 +187,6 @@ struct DigestController: RouteCollection, DashboardHelpers {
     }
 
     private static func rate(_ sessions: Int, _ crashes: Int) -> String {
-        MetricsQueries.crashFreeRate(sessions: sessions, crashes: crashes)
-            .map { String(format: "%.2f%%", $0 * 100) } ?? ""
+        MetricsQueries.crashFreePercent(sessions: sessions, crashes: crashes) ?? ""
     }
 }

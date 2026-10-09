@@ -555,15 +555,19 @@ enum StatsQueries {
         }
     }
 
-    /// Uploaded symbol maps grouped per app build, newest upload first.
-    static func symbolMapSummaries(on db: Database) async throws -> [SymbolMapSummary] {
+    /// Uploaded symbol maps grouped per app build, newest upload first;
+    /// one app's when `appID` is given (filtered in SQL, not after loading
+    /// every app's summaries).
+    static func symbolMapSummaries(on db: Database, appID: UUID? = nil) async throws -> [SymbolMapSummary] {
         guard let sql = db as? SQLDatabase else { return [] }
+        let scope: SQLQueryString = appID.map { "WHERE app_id = \(bind: $0)" } ?? ""
         return try await sql.raw(
             """
             SELECT app_id, app_version, build_number,
                    count(*)::int AS binaries,
                    max(created_on) AS uploaded_on
             FROM symbol_maps
+            \(scope)
             GROUP BY app_id, app_version, build_number
             ORDER BY uploaded_on DESC, app_version, build_number
             """
@@ -677,15 +681,18 @@ enum StatsQueries {
     }
 
     /// Per-(app_version, build_number) aggregates for one app, newest last-seen
-    /// first. `count(DISTINCT signature)` ignores NULL signatures, matching the
-    /// groups page's notion of a group. Memory exceptions (OOM terminations)
-    /// are counted separately from crashes, as everywhere else on the
-    /// dashboard.
+    /// first, then newest version and build by `AppVersion.compare` — text
+    /// collation put 9.9 above 10.0 among same-day versions. The sort and the
+    /// page slice run in Swift over the app's (version, build) rows, a set
+    /// bounded by how many builds the app has shipped. `count(DISTINCT
+    /// signature)` ignores NULL signatures, matching the groups page's notion
+    /// of a group. Memory exceptions (OOM terminations) are counted
+    /// separately from crashes, as everywhere else on the dashboard.
     static func versionStats(
         on db: Database, appID: UUID, limit: Int = 100, offset: Int = 0
     ) async throws -> [VersionSummary] {
         guard let sql = db as? SQLDatabase else { return [] }
-        return try await sql.raw(
+        let rows = try await sql.raw(
             """
             SELECT app_version, build_number,
                    COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::bigint AS crashes,
@@ -699,10 +706,15 @@ enum StatsQueries {
             FROM crash_reports
             WHERE app_id = \(bind: appID)
             GROUP BY app_version, build_number
-            ORDER BY last_seen DESC, app_version DESC, build_number DESC
-            LIMIT \(literal: limit) OFFSET \(literal: offset)
             """
         ).all(decoding: VersionSummary.self)
+        let sorted = rows.sorted { lhs, rhs in
+            if lhs.lastSeen != rhs.lastSeen { return lhs.lastSeen > rhs.lastSeen }
+            let version = AppVersion.compare(lhs.appVersion, rhs.appVersion)
+            if version != .orderedSame { return version == .orderedDescending }
+            return AppVersion.compare(lhs.buildNumber, rhs.buildNumber) == .orderedDescending
+        }
+        return Array(sorted.dropFirst(max(offset, 0)).prefix(max(limit, 0)))
     }
 
     struct VersionNewGroups: Codable {
@@ -721,23 +733,52 @@ enum StatsQueries {
     /// attributed to the single version holding its earliest occurrence
     /// app-wide, then counted per version. `received_on` is day-coarse (privacy
     /// invariant), so a signature can first appear in two versions on the same
-    /// day; the `app_version ASC, build_number ASC, id ASC` ordering attributes
-    /// it to exactly one version, stably. The sum of `new_groups` across all
-    /// versions equals the app's total distinct signature count.
+    /// day; it goes to the lowest by `AppVersion.compare` (version, then
+    /// build) — text order attributed a 9.9/10.0 tie to 10.0. The sum of
+    /// `new_groups` across all versions equals the app's distinct signature
+    /// count.
     static func newGroupCounts(on db: Database, appID: UUID) async throws -> [VersionNewGroups] {
         guard let sql = db as? SQLDatabase else { return [] }
-        return try await sql.raw(
+        struct FirstDayRow: Codable {
+            let signature: String
+            let appVersion: String
+            let buildNumber: String
+
+            enum CodingKeys: String, CodingKey {
+                case signature
+                case appVersion = "app_version"
+                case buildNumber = "build_number"
+            }
+        }
+        // Every (version, build) seen on each signature's first day.
+        let rows = try await sql.raw(
             """
-            SELECT app_version, build_number, count(*)::int AS new_groups
-            FROM (
-                SELECT DISTINCT ON (signature) signature, app_version, build_number
+            SELECT DISTINCT signature, app_version, build_number FROM (
+                SELECT signature, app_version, build_number, received_on,
+                       min(received_on) OVER (PARTITION BY signature) AS first_day
                 FROM crash_reports
                 WHERE app_id = \(bind: appID) AND signature IS NOT NULL
-                ORDER BY signature, received_on ASC, app_version ASC, build_number ASC, id ASC
-            ) firsts
-            GROUP BY app_version, build_number
+            ) seen
+            WHERE received_on = first_day
             """
-        ).all(decoding: VersionNewGroups.self)
+        ).all(decoding: FirstDayRow.self)
+
+        func earlier(_ lhs: FirstDayRow, _ rhs: FirstDayRow) -> Bool {
+            let version = AppVersion.compare(lhs.appVersion, rhs.appVersion)
+            if version != .orderedSame { return version == .orderedAscending }
+            let build = AppVersion.compare(lhs.buildNumber, rhs.buildNumber)
+            if build != .orderedSame { return build == .orderedAscending }
+            return (lhs.appVersion, lhs.buildNumber) < (rhs.appVersion, rhs.buildNumber)
+        }
+        var counts: [String: (appVersion: String, buildNumber: String, count: Int)] = [:]
+        for (_, candidates) in Dictionary(grouping: rows, by: \.signature) {
+            guard let first = candidates.min(by: earlier) else { continue }
+            let key = "\(first.appVersion)\u{0}\(first.buildNumber)"
+            counts[key, default: (first.appVersion, first.buildNumber, 0)].count += 1
+        }
+        return counts.values.map {
+            VersionNewGroups(appVersion: $0.appVersion, buildNumber: $0.buildNumber, newGroups: $0.count)
+        }
     }
 
     struct GroupStateRow: Codable {

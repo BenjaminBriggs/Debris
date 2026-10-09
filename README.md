@@ -20,9 +20,12 @@ termination counts), converts them to a compact typed JSON wire format
   enforced in this SDK's code, verifiably, not by server policy. Never
   hardware-derived; resets on reinstall.
 - **Offline-safe.** MetricKit persists diagnostics on-device until the next
-  launch; Debris then queues reports on disk and retries upload until the
-  server accepts them (capped at 100 pending diagnostic reports and 30 pending
-  metric reports).
+  launch; Debris then queues reports on disk (capped at 100 diagnostic reports
+  / 20 MB and 30 metric reports / 2 MB, oldest evicted first) and keeps them
+  through network failures, server errors, and server refusals such as a
+  wrong API key. A report is deleted only when the server acknowledges it, or
+  when the server rejects that one report as malformed or oversized (400,
+  422, 413) — never its batch-mates.
 
 ## Documentation
 
@@ -45,24 +48,33 @@ Xcode, and readable as plain markdown) covers three things, kept distinct:
 1. Add the package and link the `Debris` product into your app target:
 
 ```swift
-.package(url: "https://github.com/BenjaminBriggs/Debris.git", from: "0.2.0")
+.package(url: "https://github.com/BenjaminBriggs/Debris.git", .upToNextMinor(from: "0.2.0"))
 ```
 
    Releases follow semver; [CHANGELOG.md](CHANGELOG.md) records which wire
-   schema each release speaks — when a release notes a schema bump, upgrade
-   DebrisServer first (the server 422s unknown schema versions and the SDK
-   discards rejected reports).
+   schema each release speaks. Pin to the minor version (as above): before
+   1.0 a minor release may bump the wire schema, and when it does, upgrade
+   DebrisServer first — the server 422s unknown schema versions and the SDK
+   discards reports the server can never accept.
 2. In the Debris dashboard, open your app's page and download
    `DebrisConfig.plist`; add it to your app target.
 3. Start the reporter early in launch:
 
 ```swift
 import Debris
+import os
 
 @main
 struct DemoApp: App {
     init() {
-        try? DebrisReporter.shared.start()
+        do {
+            try DebrisReporter.shared.start()
+        } catch {
+            // A missing or malformed DebrisConfig.plist is the most common
+            // integration failure — never swallow it with try?.
+            Logger(subsystem: "com.example.demo", category: "Debris")
+                .error("Debris not started: \(String(describing: error))")
+        }
     }
     ...
 }
@@ -70,11 +82,13 @@ struct DemoApp: App {
 
 `start()` reads `DebrisConfig.plist` (`endpoint_url`, `api_key`, optional
 `collects` array: `crashes`, `hangs`, `memory_exceptions` (iOS-only OOM
-terminations), `cpu_exceptions`, `disk_write_exceptions`, `app_launches`,
-`metrics`, `resource_metrics`). When `collects` is absent the default is
-crashes + hangs + memory exceptions + performance metrics; when present,
-exactly what's listed is collected. Use `start(configuration:)` to configure
-in code instead.
+terminations), `non_fatals`, `cpu_exceptions`, `disk_write_exceptions`,
+`app_launches`, `metrics`, `resource_metrics`). When `collects` is absent the
+default is crashes + hangs + memory exceptions + non-fatals + performance
+metrics; when present, exactly what's listed is collected. `endpoint_url`
+must be https (plain http is accepted only for localhost); anything else
+throws `DebrisError.insecureEndpoint`. Use `start(configuration:)` to
+configure in code instead.
 
 ## Performance metrics
 
@@ -100,20 +114,31 @@ fields for them.
 
 Uploads are throttled: pending diagnostics and metrics drain together at
 `start()`, when the app returns to the foreground, and after each MetricKit
-delivery — but only when the last *successful* upload is older than
+delivery — but only when the last completed drain is older than
 `upload_interval` seconds (plist key; default 86400 — one drain per day, at
 the first opportunity past the interval; `0` uploads at every opportunity).
-Transient failures keep reports queued with retry/backoff and do not advance
-the throttle clock. MetricKit delivery is already day/launch delayed and the
-dashboard resolves nothing finer than a day, so daily draining adds no
-visible latency.
+A drain completes when everything pending left the queue, or when the server
+refused the upload outright (a configuration problem retrying sooner can't
+fix — the reports stay queued). Transient failures (network errors, 408,
+429, 5xx, or a success response that isn't the server's acknowledgement,
+such as a captive portal's page) keep reports queued with retry/backoff and
+do not advance the clock. MetricKit delivery is already day/launch delayed
+and the dashboard resolves nothing finer than a day, so daily draining adds
+no visible latency.
+
+Each request carries at most 50 reports and 4 MB, and never mixes install
+tokens: reports from adjacent 30-day epochs travel in separate requests over
+separate connections. Requests carry a fixed `User-Agent: Debris/<version>`,
+no cookies, and never follow redirects.
 
 ## Debug status view (`DebrisDebugUI`)
 
 The `DebrisDebugUI` product (a separate library so the reporter stays UI-free)
 ships `DebrisStatusView`, a SwiftUI readout for your app's debug menu: the
 latest metric report's hang/resume histograms and termination counts, pending
-upload queue depths, and the last successful upload.
+upload queue depths, the last successful upload, the last upload outcome
+(a red "Rejected (HTTP 401)" is the fastest way to catch a broken setup), and
+the last local save failure (a full disk losing reports).
 
 ```swift
 import DebrisDebugUI
@@ -165,7 +190,7 @@ field uploads verbatim.
 
 ## Sampling
 
-For large fleets, `sample_rate` in DebrisConfig.plist (0–1, default 1, set
+For large fleets, `sample_rate` in DebrisConfig.plist (0.001–1, default 1, set
 from the dashboard's app page) puts each install in or out of the reporting
 cohort wholesale: the install rolls once per token epoch, out-of-cohort
 installs collect and send nothing, and the roll re-happens at each 30-day
@@ -244,18 +269,22 @@ the `__text` section's end offset, symbol names) — nothing user-identifying.
 
 | Product | Use |
 |---|---|
-| `Debris` | The iOS/macOS reporter (imports MetricKit). |
+| `Debris` | The iOS/macOS/visionOS reporter (imports MetricKit). |
+| `DebrisDebugUI` | `DebrisStatusView`, a SwiftUI status screen for debug menus. |
 | `DebrisModels` | Platform-agnostic wire models shared with DebrisServer. |
 | `debris-symbols` | macOS CLI that extracts and uploads symbol maps. |
 
 ## What gets collected
 
 Per diagnostic: exception type/code/signal, termination reason and category
-(e.g. `badAccess`, `watchdog`), hang/launch durations, the typed
-unsymbolicated call stack tree (frames as binary UUID + offset, with binary
-names deduplicated in a `binaryInfo` map), app version/build, OS version and
-platform (e.g. `iOS 27.0` — no OS build number), hardware family (e.g.
-`iPhone15,3`), architecture, a TestFlight flag, and Low Power Mode state.
+(e.g. `badAccess`, `watchdog`), the first line of the VM region description
+with large addresses redacted, hang/launch durations, the typed
+unsymbolicated call stack tree (frames as binary UUID + offset into
+`__TEXT` — no absolute addresses — with binary names deduplicated in a
+`binaryInfo` map; trimmed to 200 frames deep and 10,000 frames in all),
+app version/build, OS version and platform (e.g. `iOS 27.0` — no OS build
+number), hardware family (e.g. `iPhone15,3`), architecture, a TestFlight
+flag, and Low Power Mode state.
 Call stacks are **not symbolicated** on-device — upload symbol maps with
 `debris-symbols` (see [Symbolication](#symbolication)) or symbolicate offline
 with your dSYMs using the stored binary UUIDs and offsets.
@@ -263,12 +292,14 @@ with your dSYMs using the stored binary UUIDs and offsets.
 Per report: the 30-day rotating install token described above (for distinct-
 device counts on the dashboard), nothing else identifying.
 
-Deliberately not collected: MetricKit metric reports (battery, location
-activity, cellular), NSException message strings (`composedMessage`/
-`formatString`/`arguments` can embed user content — only the exception name
-and class are kept), region/locale, pid, signpost data, reported app states,
-any permanent identifier, and any wall-clock time beyond MetricKit's
-day-coarse reporting window.
+Deliberately not collected: the behavioral and environmental metric
+families (battery, location activity, cellular conditions, luminance,
+storage — see [Performance metrics](#performance-metrics)), NSException
+message strings (`composedMessage`/`formatString`/`arguments` can embed user
+content — only the exception name and class are kept), region/locale,
+pid, signpost data, reported app states, absolute memory addresses, any
+permanent identifier, and any time finer than a UTC day — every date on the
+wire is a UTC midnight.
 
 ## Testing
 

@@ -45,6 +45,58 @@ over them.
 - `debris-symbols` uploads authenticate with the server's symbols key
   (`dbrs_…`), not the bundled ingest key.
 
+Upload and storage:
+
+- Uploads use a session with no cookie jar, cache, or credential store,
+  refuse every redirect, and send a fixed `User-Agent: Debris/0.2.0` and
+  `Accept-Language: en`.
+- A report is deleted only on the server's `{accepted, duplicates}`
+  acknowledgement. 413 halves the batch; 400/422 bisect it so only the
+  unacceptable report is deleted; 408/429/5xx (and a 2xx without the
+  acknowledgement) are transient; 3xx/401/403/other 4xx keep the reports
+  queued and record a rejection. **Server requirement:** ingest 2xx
+  responses must carry the `{accepted, duplicates}` JSON body.
+- Batches are capped at 4 MB as well as 50 reports and never mix install
+  tokens (separate requests and connections per token). Opt-out is
+  re-checked before every request.
+- Queues are capped by bytes (20 MB diagnostics, 2 MB metrics) as well as
+  count. Unreadable queue and token files (before the first unlock) are
+  left alone instead of deleted or re-minted. A clock that ran ahead no
+  longer pins the token or the upload throttle.
+- `purgeLocalData()` also drops the in-memory breadcrumb trail and never
+  removes the opt-out marker. `setCollectionEnabled(_:)` returns whether
+  the choice was persisted; failed saves are logged and shown in
+  `DebrisStatusSnapshot.lastSaveFailure` and `DebrisStatusView`.
+
+Collection:
+
+- Every wire date is a UTC midnight (non-fatal days, and MetricKit windows,
+  which are truncated).
+- `virtualMemoryRegionInfo` keeps only its summary line, with large
+  addresses redacted.
+- Non-fatals carry the TestFlight flag from the latest MetricKit delivery,
+  and report platform macOS and the Mac model under Mac Catalyst.
+- `sampleRate` is clamped into 0.001...1 whenever it is set; the server
+  rejects rates outside that range.
+- `endpoint_url` must be https (http only for localhost):
+  `DebrisError.insecureEndpoint`.
+
+`debris-symbols`:
+
+- Rejects stripped binaries, prefers a dSYM over a binary with the same
+  UUID, and sends each map's `textSectionEnd`.
+- Splits uploads into gzip-compressed requests of at most 64 maps and
+  8 MB of JSON, retries transient failures, and truncates over-long names.
+- Reads the key from `DEBRIS_SYMBOLS_KEY`; `--upload` must be https unless
+  `--allow-insecure`; `--soft-fail` for build phases. **Server
+  requirement:** accept `Content-Encoding: gzip` on `/api/v1/symbols`, the
+  optional per-map `textSectionEnd`, and respond `{accepted, updated, kept}`
+  (`kept` optional).
+
+Before 1.0, public enums (`DebrisError`, `DebrisUploadOutcome.Category`,
+`DiagnosticKind`) may gain cases in a minor release; don't rely on
+exhaustive switches over them without a `default`.
+
 ## 0.1.0
 
 Wire schema **1**: initial MetricKit collection (crashes, hangs, memory

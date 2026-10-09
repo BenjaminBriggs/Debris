@@ -34,12 +34,21 @@ Breadcrumbs attach here: crashes and OOMs get the *previous* session's
 trail (the delivery is a launch late); non-fatals get the *current*
 session's (they happen mid-session).
 
+Mapping also trims every call-stack tree to the limits shared with the
+server (`CallStackTree.Limits`: 200 frames deep, keeping the innermost; 10,000
+frames; 256 threads), drops MetricKit's absolute frame addresses (only the
+binary UUID and offset into `__TEXT` are kept), keeps only the summary line
+of the VM region description with large addresses redacted, and truncates
+the reporting window to UTC midnights.
+
 ## 3. Identity and sampling (queue time)
 
 Each queued report is stamped with the install token and, when sampling is
 on, the sampling rate. The token is a random, app-scoped UUID rotated every
 30 days with the old value destroyed — the linkability cap lives in this
-SDK's code, where it is verifiable, not in server policy.
+SDK's code, where it is verifiable, not in server policy. While the token
+file can't be read (data protection before the first unlock), stamping
+waits rather than minting a throwaway token.
 
 Sampling (`sample_rate` in the plist) is decided per install per epoch:
 the install rolls once, and while `roll < rate` it reports everything;
@@ -50,23 +59,38 @@ across rate changes.
 
 ## 4. Queueing (disk)
 
-Reports persist as one JSON file each under Application Support —
-diagnostics capped at 100 pending, metrics at 30 (~a month offline). The
-client-generated `reportID` is stored with the file, so retries reuse it and
-the server can deduplicate.
+Reports persist as one JSON file each under Application Support (in a
+per-app `Debris/<bundle id>/` directory on macOS) — diagnostics capped at
+100 pending and 20 MB, metrics at 30 (~a month offline) and 2 MB, oldest
+evicted first. The client-generated `reportID` is stored with the file, so
+retries reuse it and the server can deduplicate. A file that can't be read
+is left alone (it may just be locked until the first unlock); only one that
+reads but fails to decode is deleted.
 
 ## 5. Upload (batched, throttled)
 
 A drain is attempted at `start()`, on foreground, and after each MetricKit
-delivery — but runs only when the last *successful* upload is older than
-`upload_interval` (default: daily). A drain sends everything pending in
-batches of up to 50 reports per request, diagnostics and metrics to their
-own endpoints. The outcome contract:
+delivery — but runs only when the last completed drain is older than
+`upload_interval` (default: daily). A drain sends everything pending,
+diagnostics and metrics to their own endpoints, in batches of at most 50
+reports and 4 MB that never mix install tokens (each token's requests also
+get their own connection). Requests use a session with no cookie jar or
+cache, never follow redirects, and carry a fixed `User-Agent` and
+`Accept-Language`. Opting out stops the drain before its next request. The
+outcome contract:
 
-- 2xx — accepted (duplicates count as accepted): pending files deleted.
-- 429 / 5xx / network error — transient: files kept, retried on a later
-  drain (up to 3 attempts per drain).
-- other 4xx — permanently rejected: files deleted; retrying can't help.
+- 2xx with the server's `{accepted, duplicates}` body — accepted
+  (duplicates count as accepted): pending files deleted. A 2xx without
+  that body (a captive portal) is transient.
+- 408 / 429 / 5xx / network error — transient: files kept, retried on a
+  later drain (up to 3 attempts per drain).
+- 413 — the batch is halved and retried; a single report still too large
+  is deleted.
+- 400 / 422 — the batch is bisected so only the report(s) the server can
+  never accept are deleted.
+- 3xx / 401 / 403 / other 4xx — refused, a configuration problem: files
+  kept for a fixed configuration, the rejection recorded for the debug UI,
+  and the next attempt waits a full interval.
 
 ## 6. Ingest (server)
 

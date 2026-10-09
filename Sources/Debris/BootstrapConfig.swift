@@ -109,6 +109,19 @@ public struct DebrisConfiguration: Sendable {
         return max(rate, SampleRateLimits.range.lowerBound)
     }
 
+    /// https, or http to localhost (127.0.0.1, ::1) for local development
+    /// only — anything else would send reports and the API key in cleartext.
+    static func isAllowedEndpoint(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "https":
+            return true
+        case "http":
+            return ["localhost", "127.0.0.1", "::1"].contains(url.host(percentEncoded: false) ?? "")
+        default:
+            return false
+        }
+    }
+
     /// The metrics ingest URL, derived as a sibling of `endpoint`:
     /// `https://host/api/v1/metrics`.
     public var metricsEndpoint: URL {
@@ -136,6 +149,9 @@ public enum DebrisError: Error {
     /// DebrisConfig.plist is missing from the main bundle or malformed.
     /// Download it from the Debris dashboard (app page) and add it to the target.
     case missingOrInvalidConfiguration
+    /// `endpoint_url` is not https. Reports and the API key would travel in
+    /// cleartext; plain http is accepted only for localhost development.
+    case insecureEndpoint
 }
 
 /// Bootstrap configuration loaded from DebrisConfig.plist:
@@ -169,6 +185,9 @@ struct BootstrapConfig: Codable {
     func configuration() throws -> DebrisConfiguration {
         guard let endpoint = URL(string: endpointURL), apiKey.isEmpty == false else {
             throw DebrisError.missingOrInvalidConfiguration
+        }
+        guard DebrisConfiguration.isAllowedEndpoint(endpoint) else {
+            throw DebrisError.insecureEndpoint
         }
         // `collects` absent → all defaults; present → exactly what's listed.
         return DebrisConfiguration(

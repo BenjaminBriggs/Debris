@@ -176,6 +176,21 @@ final class ReporterURLProtocolStub: URLProtocol {
         #expect(try uploadedReports().map(\.isTestFlightApp) == [nil, true])
     }
 
+    /// `start(configuration:)` can't throw, so a cleartext endpoint is a
+    /// logged refusal to start.
+    @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
+    @Test func cleartextEndpointNeverStarts() async throws {
+        let (reporter, base) = makeReporter()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let insecure = DebrisConfiguration(
+            endpoint: URL(string: "http://crash.example.com/api/v1/reports")!,
+            apiKey: "dbr_test", uploadInterval: 0)
+
+        #expect(reporter.startTask(configuration: insecure) == nil)
+        #expect(reporter.captureTask("never sent") == nil)
+        #expect(await reporter.statusSnapshot() == nil)
+    }
+
     @available(iOS 27.0, macOS 27.0, macCatalyst 27.0, *)
     @Test func saveFailureIsSurfacedNotSwallowed() async throws {
         let (reporter, base) = makeReporter()

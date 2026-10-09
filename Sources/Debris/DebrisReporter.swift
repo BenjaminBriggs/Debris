@@ -169,6 +169,13 @@ public final class DebrisReporter: Sendable {
                 "DebrisReporter.start() is a no-op in app extensions — add Debris to the host app instead")
             return nil
         }
+        guard DebrisConfiguration.isAllowedEndpoint(configuration.endpoint) else {
+            logger.fault("""
+                DebrisReporter not started: endpoint must be https (http only for localhost), \
+                got \(configuration.endpoint.absoluteString, privacy: .public)
+                """)
+            return nil
+        }
         let launch: Task<Void, Never>? = state.withLock { current in
             guard current == nil else { return nil }
             let base = environment.baseDirectory

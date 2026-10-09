@@ -82,6 +82,14 @@ struct NonFatalReportTests {
         #expect(report.osVersion.isEmpty == false)
         #expect(report.diagnostics == [diagnostic])
         #expect(report.installToken == nil, "token attaches at capture, not build")
+        #expect(report.isTestFlightApp == nil)
+        #if os(macOS) || targetEnvironment(macCatalyst)
+        #expect(report.platform == "macOS")
+        // hw.model ("Mac15,6"), not hw.machine ("arm64").
+        #expect(report.deviceModel.hasPrefix("Mac") || report.deviceModel.contains(","))
+        #endif
+        let flagged = NonFatalReport.report(diagnostic: diagnostic, isTestFlightApp: true, now: now)
+        #expect(flagged.isTestFlightApp == true)
     }
 }
 

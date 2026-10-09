@@ -67,6 +67,8 @@ public struct DebrisSaveFailure: Sendable, Equatable {
 ///   delivery (the debug UI's snapshot source).
 /// - `upload-state.json` — the upload-throttle clock, the last genuinely
 ///   accepted upload, and the last drain outcome.
+/// - `environment.json` — the TestFlight flag from the latest MetricKit
+///   delivery, for non-fatals.
 ///
 /// Best-effort: reads return nil on missing/corrupt files, writes swallow
 /// errors (status is advisory, never load-bearing for report delivery).
@@ -134,6 +136,23 @@ actor StatusStore {
 
     func lastSaveFailure() -> DebrisSaveFailure? {
         latestSaveFailure
+    }
+
+    /// The TestFlight flag from the latest MetricKit delivery — the only
+    /// offline source for it. Non-fatals are built in-process, where the
+    /// alternatives (the deprecated receipt URL, StoreKit's
+    /// AppTransaction) are unreliable or would contact Apple.
+    func isTestFlightApp() -> Bool? {
+        read(EnvironmentState.self, from: "environment.json")?.isTestFlightApp
+    }
+
+    func recordTestFlightFlag(_ isTestFlightApp: Bool) {
+        guard self.isTestFlightApp() != isTestFlightApp else { return }
+        write(EnvironmentState(isTestFlightApp: isTestFlightApp), to: "environment.json")
+    }
+
+    private struct EnvironmentState: Codable {
+        var isTestFlightApp: Bool?
     }
 
     func latestMetrics() -> MetricsReport? {

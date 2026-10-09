@@ -4,10 +4,14 @@ import Foundation
 /// Builds the wire report for a developer-recorded non-fatal. Every other
 /// report kind gets its environment from MetricKit; a non-fatal is recorded
 /// in-process, so the equivalent fields come from Bundle/ProcessInfo/sysctl —
-/// the same information, one source earlier. The reporting window is today's
+/// the same information, one source earlier — except the TestFlight flag,
+/// which only MetricKit knows offline: it is the flag from the latest
+/// MetricKit delivery (nil before the first one). The reporting window is today's
 /// UTC midnight, matching the privacy contract.
 enum NonFatalReport {
-    static func report(diagnostic: Diagnostic, now: Date = Date()) -> CrashReport {
+    static func report(
+        diagnostic: Diagnostic, isTestFlightApp: Bool? = nil, now: Date = Date()
+    ) -> CrashReport {
         let bundle = Bundle.main
         let info = bundle.infoDictionary ?? [:]
         let os = ProcessInfo.processInfo.operatingSystemVersion
@@ -24,6 +28,7 @@ enum NonFatalReport {
             platform: platform,
             deviceModel: hardwareModel(),
             platformArchitecture: architecture,
+            isTestFlightApp: isTestFlightApp,
             lowPowerModeEnabled: ProcessInfo.processInfo.isLowPowerModeEnabled,
             windowStart: day,
             windowEnd: day,
@@ -77,8 +82,10 @@ enum NonFatalReport {
         )
     }
 
+    /// What MetricKit reports for the same process: a Mac Catalyst app is
+    /// a macOS process.
     private static var platform: String {
-        #if os(macOS)
+        #if os(macOS) || targetEnvironment(macCatalyst)
         "macOS"
         #elseif os(visionOS)
         "visionOS"
@@ -98,9 +105,10 @@ enum NonFatalReport {
     }
 
     /// Hardware family, e.g. "iPhone15,3" / "Mac15,6" — the value MetricKit
-    /// reports as `deviceType`.
+    /// reports as `deviceType`. On a Mac (Catalyst included) `hw.machine` is
+    /// just "arm64"; the model is `hw.model`.
     private static func hardwareModel() -> String {
-        #if os(macOS)
+        #if os(macOS) || targetEnvironment(macCatalyst)
         let key = "hw.model"
         #else
         let key = "hw.machine"

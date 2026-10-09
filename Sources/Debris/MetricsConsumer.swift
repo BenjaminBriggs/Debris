@@ -34,6 +34,9 @@ final class MetricsConsumer: Sendable {
                 guard optOut.isOptedOut == false else { continue }
                 guard var wire = MetricsMapper.report(
                     from: report, collects: configuration.metricsCollects) else { continue }
+                if let isTestFlightApp = wire.isTestFlightApp {
+                    await statusStore.recordTestFlightFlag(isTestFlightApp)
+                }
                 // Out-of-cohort installs queue nothing (see the diagnostics
                 // consumer); the debug UI still sees the latest report.
                 // Waits out an unreadable token file (before first unlock)

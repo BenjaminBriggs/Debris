@@ -29,45 +29,39 @@
             "threads": [
               {
                 "threadAttributed": true,
-                "rootFrames": [
+                "frames": [
                   {
+                    "depth": 0,
                     "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
-                    "address": 9223372036854775793,
                     "offsetIntoBinaryTextSegment": 123,
-                    "sampleCount": 1,
-                    "subFrames": [
-                      {
-                        "binaryUUID": "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77",
-                        "address": 74896,
-                        "offsetIntoBinaryTextSegment": 456,
-                        "sampleCount": 1,
-                        "subFrames": [
-                          {
-                            "binaryUUID": "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44",
-                            "address": 6091840,
-                            "offsetIntoBinaryTextSegment": 789,
-                            "sampleCount": 1,
-                            "subFrames": [
-                              {
-                                "binaryUUID": "D6E7F8A9-1122-3344-5566-77889900AABB",
-                                "address": 7000000,
-                                "offsetIntoBinaryTextSegment": 1024,
-                                "sampleCount": 1
-                              }
-                            ]
-                          }
-                        ]
-                      }
-                    ]
+                    "sampleCount": 1
+                  },
+                  {
+                    "depth": 1,
+                    "binaryUUID": "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77",
+                    "offsetIntoBinaryTextSegment": 456,
+                    "sampleCount": 1
+                  },
+                  {
+                    "depth": 2,
+                    "binaryUUID": "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44",
+                    "offsetIntoBinaryTextSegment": 789,
+                    "sampleCount": 1
+                  },
+                  {
+                    "depth": 3,
+                    "binaryUUID": "D6E7F8A9-1122-3344-5566-77889900AABB",
+                    "offsetIntoBinaryTextSegment": 1024,
+                    "sampleCount": 1
                   }
                 ]
               },
               {
                 "threadAttributed": false,
-                "rootFrames": [
+                "frames": [
                   {
+                    "depth": 0,
                     "binaryUUID": "AA11BB22-CC33-4455-6677-8899AABBCCDD",
-                    "address": 9007199254740993,
                     "offsetIntoBinaryTextSegment": 2048,
                     "sampleCount": 1
                   }
@@ -75,11 +69,21 @@
               }
             ],
             "binaryInfo": {
-              "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A": { "name": "DemoApp" },
-              "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77": { "name": "DemoApp" },
-              "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44": { "name": "UIKitCore" },
-              "D6E7F8A9-1122-3344-5566-77889900AABB": { "name": "libdyld.dylib" },
-              "AA11BB22-CC33-4455-6677-8899AABBCCDD": { "name": "libsystem_pthread.dylib" }
+              "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A": {
+                "name": "DemoApp"
+              },
+              "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77": {
+                "name": "DemoApp"
+              },
+              "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44": {
+                "name": "UIKitCore"
+              },
+              "D6E7F8A9-1122-3344-5566-77889900AABB": {
+                "name": "libdyld.dylib"
+              },
+              "AA11BB22-CC33-4455-6677-8899AABBCCDD": {
+                "name": "libsystem_pthread.dylib"
+              }
             }
           }
         }

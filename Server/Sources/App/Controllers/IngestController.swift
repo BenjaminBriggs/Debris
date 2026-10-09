@@ -123,11 +123,12 @@ struct IngestController: RouteCollection {
                     + "\(Self.maxNonFatalContextPairs) pairs)"
             )
         }
-        // Rate 0 or negative would divide by zero in the scaled aggregates.
-        guard submission.reports.allSatisfy(Self.sampleRateValid) else {
+        // Counts weight by 1/sampleRate: 0 divides by zero and a tiny rate
+        // overflows the aggregates on every dashboard page.
+        guard submission.reports.allSatisfy({ Self.sampleRateValid($0.sampleRate) }) else {
             throw Abort(
                 .unprocessableEntity,
-                reason: "sampleRate must be in (0...1]"
+                reason: "sampleRate must be in \(SampleRateLimits.range)"
             )
         }
         // The key only permits submitting reports for its own bundle ID.
@@ -290,9 +291,10 @@ struct IngestController: RouteCollection {
         }
     }
 
-    private static func sampleRateValid(_ report: CrashReport) -> Bool {
-        guard let rate = report.sampleRate else { return true }
-        return rate > 0 && rate <= 1
+    /// Absent = unsampled. Shared with /metrics; NaN fails `contains`.
+    static func sampleRateValid(_ rate: Double?) -> Bool {
+        guard let rate else { return true }
+        return SampleRateLimits.range.contains(rate)
     }
 
     // MARK: - Raw insert

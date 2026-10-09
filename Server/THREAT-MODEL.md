@@ -31,8 +31,15 @@ default) therefore stores several epochs of *unlinkable* slices, not a
   (`deploy/`) keep access logs off in front of the app.
 - No wall-clock times: reports carry day-coarse dates only, enforced by
   DATE column types, not client good behavior
-  (`IngestTests.testCrashWindowsAreDayCoarsedServerSide`); breadcrumbs are
+  (`IngestTests.testCrashWindowsAreDayCoarsedServerSide`), and every day is
+  a UTC day whatever the host's time zone
+  (`UTCBucketingTests.testIngestStampsPostgresCurrentDate`); breadcrumbs are
   offsets from session start (`onlyWallClockValuesAreTheDayCoarseWindowDates` *(SDK)*).
+- No absolute frame addresses: for shared-cache frames they expose the
+  per-boot shared-cache slide, which would link installs across apps and
+  token epochs. The wire has no field for them, and a client that still
+  sends one stores none
+  (`NegativePersistenceTests.testAbsoluteFrameAddressesNeverPersist`).
 - No smuggled fields: a hostile/buggy client sending latitude or an email
   in the payload cannot get it stored — ingest re-encodes typed structs,
   and `NegativePersistenceTests` asserts the stored jsonb key sets are
@@ -44,7 +51,10 @@ default) therefore stores several epochs of *unlinkable* slices, not a
   Inventory's never-collected list.
 
 **Operator accountability tooling:** `token-audit <uuid> [--purge]`
-demonstrates a token's full blast radius (`UserCountsTests.testTokenAuditCollectsAndPurgesOnlyTheToken`);
+demonstrates a token's full blast radius, and its purge counts exactly what
+it deletes (`UserCountsTests.testTokenAuditCollectsAndPurgesOnlyTheToken`);
+`delete-app --bundle-id <id> --yes` erases one app and everything stored
+for it (`AppDeletionTests.testDeleteAppErasesEveryOwnedRowAndNothingElse`);
 backup archives rotate on the retention window (`deploy/backup.sh`) because
 a dump taken before a purge is the retention leak.
 
@@ -100,17 +110,43 @@ The `dbr_…` key ships in every app bundle: **assume it is public.**
 
 - It can submit reports **for its own bundle ID only**
   (`IngestTests.testBundleIDMismatchIs403`), so the blast radius is junk
-  data in the key's own app.
-- Junk volume is capped by the per-app daily row quota with idempotent
-  retries staying free
-  (`IngestTests.testDailyQuotaRejectsOverBudgetBatchesAndKeepsRetriesFree`);
-  count-valued fields are range-checked so aggregates can't be corrupted or
-  overflowed (`MetricsIngestTests`).
+  data in the key's own app. That includes triage: a group is (app,
+  signature), so minting another app's signature (a non-fatal's is just a
+  hash of its key) neither regresses nor reopens that app's group
+  (`CrossAppTriageTests.testAnotherAppsKeyCannotRegressAResolvedGroup`,
+  `testResolveAndReopenTouchOnlyTheScopedApp`), and reusing another app's
+  report IDs can't suppress its reports as "duplicates"
+  (`DedupScopeTests`).
+- Junk volume is capped per app per day in rows **and stored bytes**, with
+  idempotent retries staying free
+  (`IngestTests.testDailyQuotaRejectsOverBudgetBatchesAndKeepsRetriesFree`,
+  `IngestLimitsTests.testByteVolumeIsRejectedOnceTheDailyBudgetIsSpent`,
+  `testOnlyNewRowsAreChargedBytes`, `testMetricsPayloadsAreChargedBytes`).
+  Each tree is held to the shared `CallStackTree.Limits` — threads, frames
+  and binaries 422, depth is refused at decode
+  (`IngestLimitsTests.testTreeOverTheThreadOrFrameLimitIs422`,
+  `testTreeOverTheDepthLimitIsRefusedAtDecode`) — and identity strings to
+  `WireLimits` (`testOverlongIdentityStringsAre422`).
+- It can't break the dashboard through the numbers: count-valued fields are
+  range-checked (`MetricsIngestTests`), and `sampleRate` must sit in
+  0.001…1 on both endpoints and in the schema — a 0 used to divide every
+  session aggregate by zero and a 1e-300 overflowed the crash counts
+  (`SampleRateValidationTests.testOutOfRangeRatesAreRejectedOnBothEndpoints`,
+  `testDatabaseRefusesOutOfRangeRates`,
+  `testDashboardRendersAfterRejectedAndFloorRateIngest`). A row the
+  dashboard can't decode can't take list pages down with it
+  (`LenientListTests.testUndecodableRowsDoNotBreakListPages`).
 - It **cannot** rewrite the symbol names the team reads during triage,
   stamp bogus release dates, or grow symbol storage: symbol upload requires
   the separate CI-side `dbrs_…` key
   (`SymbolsTests.testBundledIngestKeyCannotUploadSymbols`), and that key in
-  turn cannot ingest reports (`testSymbolsKeyCannotIngestReports`).
+  turn cannot ingest reports (`testSymbolsKeyCannotIngestReports`). Even a
+  leaked symbols key can't degrade a stored map with a sparser one
+  (`SymbolicationTests.testSparserReuploadIsKeptOut`), and every replacement
+  it makes is audited (`testAPIReplacementIsAudited`).
+- A report listing every binary UUID of an app's past builds loads at most
+  16 symbol maps per crash page
+  (`SymbolicationTests.testCrashDetailLoadsAtMostSixteenMaps`).
 - Rotation invalidates a leaked key immediately
   (`DashboardTests.testRotateKeyInvalidatesOldKeyAndShowsNewOnce`); keys are
   stored as SHA-256 digests, so a database read yields no usable keys.

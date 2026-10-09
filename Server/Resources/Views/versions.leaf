@@ -22,14 +22,14 @@
                 <th>Version</th><th>Build</th><th>Channel</th>
                 <th class="num">Adoption</th><th class="num">Released</th>
                 <th class="num">Symbols</th>
-                <th class="num">Crashes</th><th class="num">Hangs</th>
+                <th class="num">Crashes</th><th class="num">OOMs</th><th class="num">Hangs</th>
                 <th class="num">Groups</th><th class="num">New</th>
                 <th class="num">First seen</th><th class="num">Last seen</th>
             </tr>
         </thead>
         <tbody>
             #if(count(versions) == 0):
-            <tr><td colspan="12"><p class="empty">No reports yet.</p></td></tr>
+            <tr><td colspan="13"><p class="empty">No reports yet.</p></td></tr>
             #else:
             #for(v in versions):
             <tr>
@@ -40,6 +40,7 @@
                 <td class="num">#if(v.released != ""):#(v.released)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#if(v.symbolBinaries > 0):#(v.symbolBinaries)#else:<span class="badge">no maps</span>#endif</td>
                 <td>#(v.crashes)</td>
+                <td>#(v.ooms)</td>
                 <td>#(v.hangs)</td>
                 <td>#(v.groups)</td>
                 <td>#(v.newGroups)</td>

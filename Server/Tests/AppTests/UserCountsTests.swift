@@ -155,14 +155,18 @@ final class UserCountsTests: XCTestCase {
     }
 
     func testCrashFreeUserCountsAreProductionOnly() async throws {
-        let healthy = UUID(), crasher = UUID(), betaDevice = UUID()
-        // Three active production devices (NULL channel counts as production)…
+        let healthy = UUID(), crasher = UUID(), oomOnly = UUID(), betaDevice = UUID()
+        // Four active production devices (NULL channel counts as production)…
         try await makeMetrics(receivedOn: daysAgo(1), token: healthy, testFlight: false)
         try await makeMetrics(receivedOn: daysAgo(1), token: crasher, testFlight: nil)
         try await makeMetrics(receivedOn: daysAgo(2), token: UUID(), testFlight: false)
+        try await makeMetrics(receivedOn: daysAgo(2), token: oomOnly, testFlight: false)
         // …one of which crashed twice (still one crashed device).
         try await makeReport(receivedOn: daysAgo(1), token: crasher, testFlight: false)
-        try await makeReport(kind: .memoryException, receivedOn: daysAgo(2), token: crasher, testFlight: nil)
+        try await makeReport(receivedOn: daysAgo(2), token: crasher, testFlight: nil)
+        // OOMs are counted separately from crashes: a device that was only
+        // jetsam-killed is still crash-free.
+        try await makeReport(kind: .memoryException, receivedOn: daysAgo(2), token: oomOnly, testFlight: false)
         // TestFlight activity and crashes stay out of both sides.
         try await makeMetrics(receivedOn: daysAgo(1), token: betaDevice, testFlight: true)
         try await makeReport(receivedOn: daysAgo(1), token: betaDevice, testFlight: true)
@@ -171,7 +175,7 @@ final class UserCountsTests: XCTestCase {
 
         let counts = try await StatsQueries.userCounts(on: app.db)
         let mine = try XCTUnwrap(counts[registeredApp.id!])
-        XCTAssertEqual(mine.active, 3)
+        XCTAssertEqual(mine.active, 4)
         XCTAssertEqual(mine.crashed, 1)
     }
 

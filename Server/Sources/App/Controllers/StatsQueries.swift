@@ -163,7 +163,9 @@ enum StatsQueries {
 
     /// Distinct production install tokens per app over the last `days` days:
     /// active devices from metric reports (the denominator) and crashed
-    /// devices from crash/OOM reports (the numerator) for crash-free users.
+    /// devices from crash reports (the numerator) for crash-free users. OOM
+    /// terminations are counted separately everywhere and do not make a
+    /// device "crashed" here either.
     /// Production-only (NULL channel counts as production), matching the
     /// session-rate rule that beta never blends into a headline.
     static func userCounts(on db: Database, days: Int = 30) async throws -> [UUID: (active: Int, crashed: Int)] {
@@ -200,7 +202,7 @@ enum StatsQueries {
                 FROM crash_reports
                 WHERE install_token IS NOT NULL
                   AND COALESCE(is_testflight_app, false) = false
-                  AND kind IN (\(bind: DiagnosticKind.crash.rawValue), \(bind: DiagnosticKind.memoryException.rawValue))
+                  AND kind = \(bind: DiagnosticKind.crash.rawValue)
                   AND received_on > CURRENT_DATE - \(literal: days)
                 GROUP BY app_id, install_token
             ) tokens GROUP BY app_id
@@ -643,6 +645,8 @@ enum StatsQueries {
         let appVersion: String
         let buildNumber: String
         let crashes: Int
+        /// Memory exceptions (OOM terminations), counted separately from crashes.
+        let ooms: Int
         let hangs: Int
         let groups: Int
         /// Channel presence from the SDK flag on each report: a version shows
@@ -656,7 +660,7 @@ enum StatsQueries {
         enum CodingKeys: String, CodingKey {
             case appVersion = "app_version"
             case buildNumber = "build_number"
-            case crashes, hangs, groups
+            case crashes, ooms, hangs, groups
             case hasProduction = "has_production"
             case hasTestFlight = "has_testflight"
             case firstSeen = "first_seen"
@@ -667,7 +671,8 @@ enum StatsQueries {
     /// Per-(app_version, build_number) aggregates for one app, newest last-seen
     /// first. `count(DISTINCT signature)` ignores NULL signatures, matching the
     /// groups page's notion of a group. Memory exceptions (OOM terminations)
-    /// count as crashes for version health.
+    /// are counted separately from crashes, as everywhere else on the
+    /// dashboard.
     static func versionStats(
         on db: Database, appID: UUID, limit: Int = 100, offset: Int = 0
     ) async throws -> [VersionSummary] {
@@ -675,7 +680,8 @@ enum StatsQueries {
         return try await sql.raw(
             """
             SELECT app_version, build_number,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind IN (\(bind: DiagnosticKind.crash.rawValue), \(bind: DiagnosticKind.memoryException.rawValue)))), 0)::int AS crashes,
+                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::int AS crashes,
+                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::int AS ooms,
                    COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.hang.rawValue))), 0)::int AS hangs,
                    count(DISTINCT signature)::int AS groups,
                    bool_or(COALESCE(is_testflight_app, false) = false) AS has_production,

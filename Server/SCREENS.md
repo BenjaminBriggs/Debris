@@ -177,7 +177,7 @@ table, paginated, app scope carried.
 The nav's "Releases" destination. Per `(version, build)` rows, newest
 last-seen first, paginated: a **channel** column from the SDK flag on each
 report (a version shows only TestFlight while it's beta-only and gains Prod
-once App Store builds report in), crashes (OOMs count as crashes), hangs,
+once App Store builds report in), crashes, OOMs (counted separately), hangs,
 distinct groups, groups that first appeared in that version, adoption
 (device share of distinct production tokens), release date (stamped by the
 first `debris-symbols` upload or set manually — admin form), and **symbols

@@ -25,7 +25,8 @@ enum TestFixtures {
     /// A maximal metrics payload: every collected family present, so ingest
     /// and query tests exercise the full wire surface.
     static func metricsPayload(
-        fgNormal: Int = 96, fgMemoryLimit: Int = 2, fgAbnormal: Int = 4
+        fgNormal: Int = 96, fgMemoryLimit: Int = 2, fgAbnormal: Int = 4,
+        fgBadAccess: Int = 0, fgIllegalInstruction: Int = 0, fgWatchdog: Int = 0
     ) -> MetricsPayload {
         MetricsPayload(
             hangTime: HistogramPayload(buckets: [
@@ -54,10 +55,10 @@ enum TestFixtures {
             foregroundTermination: ForegroundTerminationCounts(
                 normalTerminationCount: fgNormal,
                 memoryLimitTerminationCount: fgMemoryLimit,
-                badAccessTerminationCount: 1,
+                badAccessTerminationCount: fgBadAccess,
                 abnormalTerminationCount: fgAbnormal,
-                illegalInstructionTerminationCount: 0,
-                watchdogTerminationCount: 1
+                illegalInstructionTerminationCount: fgIllegalInstruction,
+                watchdogTerminationCount: fgWatchdog
             ),
             backgroundTermination: BackgroundTerminationCounts(
                 normalTerminationCount: 20,

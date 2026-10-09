@@ -82,8 +82,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let appID: String
         let prodRate: String
         /// Crash-free *users*: distinct production install tokens with no
-        /// crash/OOM ÷ distinct active tokens, last 30 days. Em dash until
-        /// token-carrying clients report.
+        /// crash (OOMs count separately) ÷ distinct active tokens, last 30
+        /// days. Em dash until token-carrying clients report.
         let usersRate: String
         let prodSessions: Int
         let betaRate: String
@@ -173,12 +173,12 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         )
         // Per-app session and crash sums, split by channel — beta never
         // blends into a headline figure.
-        var prodSessions: [UUID: (normal: Int, abnormal: Int)] = [:]
-        var betaSessions: [UUID: (normal: Int, abnormal: Int)] = [:]
+        var prodSessions: [UUID: (sessions: Int, crashes: Int)] = [:]
+        var betaSessions: [UUID: (sessions: Int, crashes: Int)] = [:]
         for row in channelSums {
             var entry = (row.isTestFlight ? betaSessions[row.appID] : prodSessions[row.appID]) ?? (0, 0)
-            entry.normal += row.normal
-            entry.abnormal += row.abnormal
+            entry.sessions += row.sessions
+            entry.crashes += row.crashes
             if row.isTestFlight { betaSessions[row.appID] = entry }
             else { prodSessions[row.appID] = entry }
         }
@@ -197,13 +197,13 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             let regressed = id.flatMap { regressedByVersion[versionKey($0, latest)] } ?? 0
             let prod = id.flatMap { prodSessions[$0] }
             let prodRateValue = prod.flatMap {
-                MetricsQueries.crashFreeRate(normal: $0.normal, abnormal: $0.abnormal)
+                MetricsQueries.crashFreeRate(sessions: $0.sessions, crashes: $0.crashes)
             }
             let prodRate = prodRateValue.map { String(format: "%.2f%%", $0 * 100) } ?? ""
             let betaRateValue = id.flatMap { betaSessions[$0] }.flatMap {
-                MetricsQueries.crashFreeRate(normal: $0.normal, abnormal: $0.abnormal)
+                MetricsQueries.crashFreeRate(sessions: $0.sessions, crashes: $0.crashes)
             }
-            let sessionCount = (prod?.normal ?? 0) + (prod?.abnormal ?? 0)
+            let sessionCount = prod?.sessions ?? 0
 
             let series = paddedDays(
                 (id.flatMap { dailyByApp[$0] } ?? [])
@@ -255,12 +255,12 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         // Fleet crash-free sessions, weighted: production session sums across
         // every app. Em dash until metric-carrying clients report — never a
         // fabricated number.
-        var fleetNormal = 0, fleetAbnormal = 0
+        var fleetSessions = 0, fleetCrashes = 0
         for row in channelSums where row.isTestFlight == false {
-            fleetNormal += row.normal
-            fleetAbnormal += row.abnormal
+            fleetSessions += row.sessions
+            fleetCrashes += row.crashes
         }
-        let fleetRateValue = MetricsQueries.crashFreeRate(normal: fleetNormal, abnormal: fleetAbnormal)
+        let fleetRateValue = MetricsQueries.crashFreeRate(sessions: fleetSessions, crashes: fleetCrashes)
 
         let padded60 = paddedDays(perDay60, days: 60).map(\.count)
         let recentSeries = Array(padded60.suffix(30))
@@ -328,14 +328,16 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let byVersion = try await StatsQueries.countsByColumn(on: req.db, column: "app_version", appID: appID)
         let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10, appID: appID)
 
-        func rate(normal: Int, abnormal: Int) -> String {
-            MetricsQueries.crashFreeRate(normal: normal, abnormal: abnormal)
+        func rate(sessions: Int, crashes: Int) -> String {
+            MetricsQueries.crashFreeRate(sessions: sessions, crashes: crashes)
                 .map { String(format: "%.2f%%", $0 * 100) } ?? ""
         }
-        var prodNormal = 0, prodAbnormal = 0, betaNormal = 0, betaAbnormal = 0
+        // Session-metric sums (termination counts), distinct from the
+        // crash-report counts below.
+        var prodSessions = 0, prodSessionCrashes = 0, betaSessions = 0, betaSessionCrashes = 0
         for row in channelSums where row.appID == appID {
-            if row.isTestFlight { betaNormal += row.normal; betaAbnormal += row.abnormal }
-            else { prodNormal += row.normal; prodAbnormal += row.abnormal }
+            if row.isTestFlight { betaSessions += row.sessions; betaSessionCrashes += row.crashes }
+            else { prodSessions += row.sessions; prodSessionCrashes += row.crashes }
         }
         var crashes = 0, ooms = 0, betaCrashes = 0, betaOOMs = 0
         for row in crashCounts where row.appID == appID {
@@ -374,11 +376,11 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let context = SingleAppOverviewContext(
             appName: app.name,
             appID: appID.uuidString,
-            prodRate: rate(normal: prodNormal, abnormal: prodAbnormal),
+            prodRate: rate(sessions: prodSessions, crashes: prodSessionCrashes),
             usersRate: usersRate,
-            prodSessions: prodNormal + prodAbnormal,
-            betaRate: rate(normal: betaNormal, abnormal: betaAbnormal),
-            betaSessions: betaNormal + betaAbnormal,
+            prodSessions: prodSessions,
+            betaRate: rate(sessions: betaSessions, crashes: betaSessionCrashes),
+            betaSessions: betaSessions,
             totalReports: reportsByApp[appID] ?? 0,
             crashes: crashes,
             ooms: ooms,

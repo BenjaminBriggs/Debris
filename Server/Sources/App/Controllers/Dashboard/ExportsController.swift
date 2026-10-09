@@ -61,11 +61,11 @@ struct ExportsController: RouteCollection, DashboardHelpers {
         let summaries = try await StatsQueries.versionStats(
             on: req.db, appID: id, limit: 10_000, offset: 0
         )
-        var rows = [["app_version", "build_number", "crashes", "hangs", "groups", "first_seen", "last_seen"]]
+        var rows = [["app_version", "build_number", "crashes", "ooms", "hangs", "groups", "first_seen", "last_seen"]]
         for summary in summaries {
             rows.append([
                 summary.appVersion, summary.buildNumber,
-                "\(summary.crashes)", "\(summary.hangs)", "\(summary.groups)",
+                "\(summary.crashes)", "\(summary.ooms)", "\(summary.hangs)", "\(summary.groups)",
                 dayString(summary.firstSeen), dayString(summary.lastSeen),
             ])
         }

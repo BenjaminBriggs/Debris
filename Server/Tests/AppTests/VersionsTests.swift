@@ -230,6 +230,7 @@ final class VersionsTests: XCTestCase {
         XCTAssertEqual(stats[0].appVersion, "1.1.0")
         XCTAssertEqual(stats[0].buildNumber, "2")
         XCTAssertEqual(stats[0].crashes, 2)
+        XCTAssertEqual(stats[0].ooms, 0)
         XCTAssertEqual(stats[0].hangs, 1)
         XCTAssertEqual(stats[0].groups, 2)
         XCTAssertEqual(stats[0].firstSeen, day("2026-07-05"))
@@ -244,9 +245,10 @@ final class VersionsTests: XCTestCase {
         XCTAssertEqual(stats[1].lastSeen, day("2026-07-01"))
     }
 
-    func testMemoryExceptionCountsAsCrashInVersionHealth() async throws {
+    func testMemoryExceptionCountsSeparatelyInVersionHealth() async throws {
         try await seedTwoVersions()
-        // An OOM in 1.1.0 (2): the crashes column includes it; hangs don't.
+        // An OOM in 1.1.0 (2): its own column, never folded into crashes or
+        // hangs; it still forms a group.
         try await makeReport(
             app: registeredApp, version: "1.1.0", build: "2",
             kind: .memoryException, signature: "M", receivedOn: day("2026-07-05")
@@ -254,7 +256,8 @@ final class VersionsTests: XCTestCase {
 
         let stats = try await StatsQueries.versionStats(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(stats[0].appVersion, "1.1.0")
-        XCTAssertEqual(stats[0].crashes, 3)
+        XCTAssertEqual(stats[0].crashes, 2)
+        XCTAssertEqual(stats[0].ooms, 1)
         XCTAssertEqual(stats[0].hangs, 1)
         XCTAssertEqual(stats[0].groups, 3)
     }
@@ -300,7 +303,7 @@ final class VersionsTests: XCTestCase {
                 // Build, channel (no TestFlight flag seeded → Prod),
                 // adoption/released placeholders (no tokens or markers
                 // seeded), symbols coverage ("no maps" — nothing uploaded),
-                // crashes, hangs, groups, new groups, first/last seen.
+                // crashes, OOMs, hangs, groups, new groups, first/last seen.
                 let channel = "<td class=\"chan-cell\"><span class=\"badge chan-prod\">Prod</span></td>"
                 let placeholders = "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
                     + "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
@@ -309,12 +312,12 @@ final class VersionsTests: XCTestCase {
                 XCTAssertTrue(html.contains(
                     ">1.1.0</a> <span class=\"badge pill-latest\">latest</span></td>"
                         + "<td>2</td>" + channel + placeholders
-                        + "<td>2</td><td>1</td><td>2</td><td>1</td>"
+                        + "<td>2</td><td>0</td><td>1</td><td>2</td><td>1</td>"
                         + "<td>2026-07-05</td><td>2026-07-05</td>"
                 ))
                 XCTAssertTrue(html.contains(
                     ">1.0.0</a></td><td>1</td>" + channel + placeholders
-                        + "<td>2</td><td>0</td><td>1</td><td>1</td>"
+                        + "<td>2</td><td>0</td><td>0</td><td>1</td><td>1</td>"
                         + "<td>2026-07-01</td><td>2026-07-01</td>"
                 ))
                 XCTAssertTrue(html.contains("/dashboard/crashes?version=1.1.0"))

@@ -30,25 +30,21 @@ enum Fixture {
                     rootFrames: [
                         CallStackTree.Frame(
                             binaryUUID: demoAppUUID,
-                            address: 74565,
                             offsetIntoBinaryTextSegment: 123,
                             sampleCount: 1,
                             subFrames: [
                                 CallStackTree.Frame(
                                     binaryUUID: demoAppUUID,
-                                    address: 74896,
                                     offsetIntoBinaryTextSegment: 456,
                                     sampleCount: 1,
                                     subFrames: [
                                         CallStackTree.Frame(
                                             binaryUUID: uiKitUUID,
-                                            address: 6_091_840,
                                             offsetIntoBinaryTextSegment: 789,
                                             sampleCount: 1,
                                             subFrames: [
                                                 CallStackTree.Frame(
                                                     binaryUUID: dyldUUID,
-                                                    address: 7_000_000,
                                                     offsetIntoBinaryTextSegment: 1024,
                                                     sampleCount: 1
                                                 )
@@ -134,7 +130,7 @@ enum Fixture {
         #expect(attributed.threadAttributed == true)
         let frames = attributed.flattenedFrames
         #expect(frames.count == 4)
-        #expect(frames.first?.address == 9_223_372_036_854_775_793)
+        #expect(frames.first?.offsetIntoBinaryTextSegment == 123)
         #expect(crash.callStackTree.binaryInfo[frames.first?.binaryUUID ?? ""]?.name == "DemoApp")
         #expect(crash.callStackTree.binaryInfo[frames.last?.binaryUUID ?? ""]?.name == "libdyld.dylib")
 
@@ -147,7 +143,6 @@ enum Fixture {
     @Test func integersAbove2To53SurviveExactly() throws {
         var report = Fixture.crashReport()
         report.diagnostics[0].exceptionCode = UInt64.max
-        report.diagnostics[0].callStackTree.threads[0].rootFrames[0].address = 0x7FFF_FFFF_FFFF_FFF1
         report.diagnostics[0].callStackTree.threads[0].rootFrames[0]
             .offsetIntoBinaryTextSegment = 0x7FFF_FFFF_FFFF_FFF1
 
@@ -161,7 +156,6 @@ enum Fixture {
         #expect(decoded == submission)
         #expect(decoded.reports[0].diagnostics[0].exceptionCode == UInt64.max)
         let frame = decoded.reports[0].diagnostics[0].callStackTree.threads[0].rootFrames[0]
-        #expect(frame.address == 0x7FFF_FFFF_FFFF_FFF1)
         #expect(frame.offsetIntoBinaryTextSegment == 0x7FFF_FFFF_FFFF_FFF1)
     }
 
@@ -229,6 +223,7 @@ enum Fixture {
             "states",
             "\"pid\"",
             "bundleIdentifier",  // only appBundleID is carried
+            "\"address\"",  // absolute addresses expose the shared-cache slide
         ] {
             #expect(json.contains(excluded) == false, "wire must never carry \(excluded)")
         }
@@ -257,10 +252,10 @@ enum Fixture {
     @Test func attributedThreadFallsBackToFirst() {
         let tree = CallStackTree(
             callStackPerThread: true,
-            threads: [CallStackTree.Thread(rootFrames: [CallStackTree.Frame(address: 1)])],
+            threads: [CallStackTree.Thread(rootFrames: [CallStackTree.Frame(offsetIntoBinaryTextSegment: 1)])],
             binaryInfo: [:]
         )
-        #expect(tree.attributedThread?.rootFrames.first?.address == 1)
+        #expect(tree.attributedThread?.rootFrames.first?.offsetIntoBinaryTextSegment == 1)
     }
 
     @Test func emptyTreeHasNoAttributedThread() {
@@ -270,20 +265,43 @@ enum Fixture {
 
     @Test func flattenedFramesAreDepthFirst() {
         let thread = CallStackTree.Thread(rootFrames: [
-            CallStackTree.Frame(address: 1, subFrames: [
-                CallStackTree.Frame(address: 2, subFrames: [CallStackTree.Frame(address: 3)]),
-                CallStackTree.Frame(address: 4),
+            CallStackTree.Frame(offsetIntoBinaryTextSegment: 1, subFrames: [
+                CallStackTree.Frame(offsetIntoBinaryTextSegment: 2, subFrames: [CallStackTree.Frame(offsetIntoBinaryTextSegment: 3)]),
+                CallStackTree.Frame(offsetIntoBinaryTextSegment: 4),
             ]),
-            CallStackTree.Frame(address: 5),
+            CallStackTree.Frame(offsetIntoBinaryTextSegment: 5),
         ])
-        #expect(thread.flattenedFrames.map(\.address) == [1, 2, 3, 4, 5])
+        #expect(thread.flattenedFrames.map(\.offsetIntoBinaryTextSegment) == [1, 2, 3, 4, 5])
     }
 
-    @Test func emptySubFramesAreOmittedFromTheWire() throws {
-        let frame = CallStackTree.Frame(address: 1, subFrames: nil)
-        let json = try #require(String(data: JSONEncoder().encode(frame), encoding: .utf8))
+    @Test func threadsEncodeFramesAsAFlatDepthList() throws {
+        let thread = CallStackTree.Thread(rootFrames: [
+            CallStackTree.Frame(offsetIntoBinaryTextSegment: 1, subFrames: [
+                CallStackTree.Frame(offsetIntoBinaryTextSegment: 2),
+            ]),
+            CallStackTree.Frame(offsetIntoBinaryTextSegment: 3),
+        ])
+        let data = try JSONEncoder().encode(thread)
+        let json = try #require(String(data: data, encoding: .utf8))
         #expect(json.contains("subFrames") == false)
+        #expect(json.contains("rootFrames") == false)
+
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let frames = try #require(object["frames"] as? [[String: Any]])
+        #expect(frames.map { $0["depth"] as? Int } == [0, 1, 0])
+        #expect(try JSONDecoder().decode(CallStackTree.Thread.self, from: data) == thread)
     }
+
+    @Test func malformedDepthsAreRejected() {
+        for depths in [[1], [0, 2], [-1], Array(0...CallStackTree.Limits.maxDepth)] {
+            let frames = depths.map { #"{"depth":\#($0)}"# }.joined(separator: ",")
+            let json = #"{"frames":[\#(frames)]}"#
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(CallStackTree.Thread.self, from: Data(json.utf8))
+            }
+        }
+    }
+
 }
 
 @Suite struct CrashSignatureTests {

@@ -19,6 +19,13 @@ Wire schema **2**: typed call-stack tree with deduplicated `binaryInfo`,
 environment fields (platform, TestFlight flag, low-power mode), breadcrumbs,
 non-fatal events with keys and context, install token + sampling rate.
 
+Each thread's frames travel as a flat pre-order list with a `depth` per
+frame, not nested `subFrames` objects — nesting failed to encode past ~250
+frames and silently dropped deep crashes. Frames carry no absolute
+`address` (only binary UUID + offset into __TEXT). Trees are trimmed to the
+shared `CallStackTree.Limits` before queueing, and the server rejects trees
+over them.
+
 - Install-cohort sampling (`sample_rate`) and non-fatal `capture(_:key:context:)`.
 - 30-day rotating install token for distinct-device counts; rotation is
   client-enforced.

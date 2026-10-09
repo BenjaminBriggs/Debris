@@ -346,7 +346,6 @@ enum DemoData {
             let sub = build(index + 1)
             return [CallStackTree.Frame(
                 binaryUUID: binaryUUID(frame.binary),
-                address: 0x1_0000_0000 + frame.offset,
                 offsetIntoBinaryTextSegment: frame.offset,
                 sampleCount: nil,
                 subFrames: sub.isEmpty ? nil : sub

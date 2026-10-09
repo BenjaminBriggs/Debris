@@ -299,12 +299,11 @@ final class IngestTests: XCTestCase {
     }
 
     func testHugeFrameValuesSurviveJSONB() async throws {
-        // Offsets/addresses past 2^53 (and near Int64.max) must survive the
+        // Offsets past 2^53 (and near Int64.max) must survive the
         // jsonb round trip exactly — jsonb numerics are arbitrary-precision.
         var submission = try fixtureSubmission()
         let huge: UInt64 = 0x7FFF_FFFF_FFFF_FFF1
         var tree = submission.reports[0].diagnostics[0].callStackTree
-        tree.threads[0].rootFrames[0].address = huge
         tree.threads[0].rootFrames[0].offsetIntoBinaryTextSegment = huge
         submission.reports[0].diagnostics[0].callStackTree = tree
 
@@ -312,11 +311,8 @@ final class IngestTests: XCTestCase {
             XCTAssertEqual(res.status, .accepted)
         }
         let model = try await CrashReportModel.query(on: app.db).first()!
-        XCTAssertEqual(model.callStackTree.threads[0].rootFrames[0].address, huge)
         XCTAssertEqual(model.callStackTree.threads[0].rootFrames[0].offsetIntoBinaryTextSegment, huge)
         XCTAssertEqual(model.callStackTree, tree)
-        // The background thread's 2^53 + 1 fixture values survive too.
-        XCTAssertEqual(model.callStackTree.threads[1].rootFrames[0].address, 9_007_199_254_740_993)
     }
 
     func testMemoryExceptionIngests() async throws {

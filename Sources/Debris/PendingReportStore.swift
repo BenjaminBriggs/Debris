@@ -152,8 +152,7 @@ extension PendingStore where Report == CrashReport {
 
     init(directory: URL? = nil) {
         self.init(
-            directory: directory ?? URL.applicationSupportDirectory
-                .appending(components: "Debris", "pending"),
+            directory: directory ?? DebrisContainer.base.appending(component: "pending"),
             id: { $0.reportID },
             maxPending: Self.maxPendingReports,
             maxBytes: Self.maxPendingReportBytes
@@ -168,8 +167,7 @@ extension PendingStore where Report == MetricsReport {
 
     init(directory: URL? = nil) {
         self.init(
-            directory: directory ?? URL.applicationSupportDirectory
-                .appending(components: "Debris", "metrics-pending"),
+            directory: directory ?? DebrisContainer.base.appending(component: "metrics-pending"),
             id: { $0.reportID },
             maxPending: Self.maxPendingMetrics,
             maxBytes: Self.maxPendingMetricsBytes

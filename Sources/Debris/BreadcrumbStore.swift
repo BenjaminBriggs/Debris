@@ -23,8 +23,7 @@ actor BreadcrumbStore {
     private var crumbs: [Breadcrumb] = []
 
     init(directory: URL? = nil, sessionStart: Date = Date()) {
-        self.directory = directory ?? URL.applicationSupportDirectory
-            .appending(components: "Debris", "breadcrumbs")
+        self.directory = directory ?? DebrisContainer.base.appending(component: "breadcrumbs")
         self.sessionStart = sessionStart
     }
 

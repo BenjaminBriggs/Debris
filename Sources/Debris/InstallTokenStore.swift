@@ -47,8 +47,7 @@ actor InstallTokenStore {
         now: @escaping @Sendable () -> Date = Date.init,
         randomRoll: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) }
     ) {
-        self.directory = directory ?? URL.applicationSupportDirectory
-            .appending(components: "Debris", "status")
+        self.directory = directory ?? DebrisContainer.base.appending(component: "status")
         self.now = now
         self.randomRoll = randomRoll
     }

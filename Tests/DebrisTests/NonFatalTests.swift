@@ -27,6 +27,47 @@ struct StackCaptureTests {
     }
 }
 
+struct StackCaptureLimitTests {
+    @inline(never)
+    static func capture(atDepth depth: Int) -> CallStackTree {
+        depth == 0 ? StackCapture.currentTree(droppingFirst: 0) : capture(atDepth: depth - 1)
+    }
+
+    @Test func deepCallSitesAreCappedAtTheWireDepth() {
+        let tree = Self.capture(atDepth: CallStackTree.Limits.maxDepth + 50)
+        #expect(tree.depth == CallStackTree.Limits.maxDepth)
+        #expect(tree.exceedsLimits == false)
+    }
+}
+
+struct VMRegionInfoTests {
+    @Test func keepsOnlyTheSummaryLine() {
+        let info = """
+            0 is not in any region.  Bytes before following region: 4000000000
+                  REGION TYPE                      START - END             [ VSIZE] PRT/MAX SHRMOD  REGION DETAIL
+                  UNUSED SPACE AT START
+            --->
+                  __TEXT                      0000000100000000-0000000100008000 [   32K] r-x/r-x SM=COW  ...pp/DemoApp
+            """
+        #expect(VMRegionInfo.redacted(info)
+            == "0 is not in any region.  Bytes before following region: <redacted>")
+    }
+
+    /// Shared-cache addresses are the per-boot slide; small null-pointer
+    /// offsets are what triage needs.
+    @Test func redactsLargeAddressesAndKeepsSmallOffsets() {
+        #expect(VMRegionInfo.redacted("0x10 is not in any region.") == "0x10 is not in any region.")
+        #expect(VMRegionInfo.redacted("0x1a2b3c4d5 is in 0x1a2b30000-0x1a2b40000;  bytes after start: 52437")
+            == "<redacted> is in <redacted>-<redacted>;  bytes after start: 52437")
+    }
+
+    @Test func emptyOrMissingBecomesNil() {
+        #expect(VMRegionInfo.redacted(nil) == nil)
+        #expect(VMRegionInfo.redacted("") == nil)
+        #expect(VMRegionInfo.redacted("\n  \n") == nil)
+    }
+}
+
 struct NonFatalReportTests {
     @Test func reportCarriesDayCoarseWindowAndEnvironment() {
         let diagnostic = Diagnostic(

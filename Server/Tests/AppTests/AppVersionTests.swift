@@ -25,8 +25,16 @@ final class AppVersionTests: XCTestCase {
         // "2b" vs "2": non-numeric pair, "2" < "2b".
         XCTAssertEqual(AppVersion.compare("1.2b", "1.2"), .orderedDescending)
         XCTAssertEqual(AppVersion.compare("abc", "abd"), .orderedAscending)
-        // Documented quirk: pre-release suffixes sort after release.
-        XCTAssertEqual(AppVersion.compare("2.0-beta", "2.0"), .orderedDescending)
+    }
+
+    func testHyphenatedPrereleaseSortsBeforeItsRelease() {
+        XCTAssertEqual(AppVersion.compare("2.0-beta", "2.0"), .orderedAscending)
+        XCTAssertEqual(AppVersion.compare("2.0-beta", "2.0.1"), .orderedAscending)
+        XCTAssertEqual(AppVersion.compare("2.0-beta.1", "2.0-beta.2"), .orderedAscending)
+        XCTAssertEqual(AppVersion.compare("2.0-alpha", "2.0-beta"), .orderedAscending)
+        // The numeric part still leads: a 1.10 pre-release is newer than 1.9.
+        XCTAssertEqual(AppVersion.compare("1.10-beta", "1.9"), .orderedDescending)
+        XCTAssertTrue(AppVersion.isNewer("2.0", than: "2.0-rc1"))
     }
 
     func testIsNewerIsStrict() {

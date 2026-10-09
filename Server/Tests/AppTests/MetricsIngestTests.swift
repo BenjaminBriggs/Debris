@@ -353,8 +353,7 @@ final class MetricsIngestTests: XCTestCase {
     func testPurgeDeletesOldMetricsReportsPastCutoff() async throws {
         func seed(daysAgo: Int) async throws {
             let model = MetricsReportModel(report: TestFixtures.metricsReport(), appID: registeredApp.id!)
-            model.receivedOn = Calendar(identifier: .gregorian)
-                .date(byAdding: .day, value: -daysAgo, to: Date())!
+            model.receivedOn = TestFixtures.utcDay(daysAgo: daysAgo)
             try await model.create(on: app.db)
         }
         // 180 days = the default 6-month window (Retention.daysPerMonth = 30).

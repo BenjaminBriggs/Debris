@@ -15,16 +15,23 @@ enum MetricsQueries {
     struct TerminationSums {
         let foreground: ForegroundTerminationCounts
         let background: BackgroundTerminationCounts
+        /// Foreground sessions and crashes summed SQL-side exactly as
+        /// `channelSums` sums them (weighted terms added before rounding), so
+        /// the metrics page and the overview can never disagree by rounding.
+        /// The per-field counts above round each field and are for the table.
+        let sessions: Int
+        let crashes: Int
 
         /// Crash-free session rate from **foreground counts only** — a
         /// "session" is foreground use; background terminations are shown in
         /// the table but never in the headline rate. Nil when there is no
         /// denominator (no termination data in the window).
         var crashFreeRate: Double? {
-            MetricsQueries.crashFreeRate(
-                sessions: foreground.sessions, crashes: foreground.crashes
-            )
+            MetricsQueries.crashFreeRate(sessions: sessions, crashes: crashes)
         }
+
+        static let zero = TerminationSums(
+            foreground: .zero, background: .zero, sessions: 0, crashes: 0)
     }
 
     /// The one crash-free-sessions formula, shared by the metrics page, the
@@ -37,6 +44,16 @@ enum MetricsQueries {
         return Double(sessions - crashes) / Double(sessions)
     }
 
+    /// The rate as displayed, "99.95%": truncated, never rounded, so
+    /// "100.00%" means there were no crashes at all (rounding showed one
+    /// crash in 30,000 sessions as 100.00%). Integer math, so thresholds like
+    /// 99.50% land exactly. Nil without a denominator.
+    static func crashFreePercent(sessions: Int, crashes: Int) -> String? {
+        guard sessions > 0 else { return nil }
+        let basisPoints = max(sessions - crashes, 0) * 10_000 / sessions
+        return String(format: "%d.%02d%%", basisPoints / 100, basisPoints % 100)
+    }
+
     /// The jsonb paths behind `ForegroundTerminationCounts.crashes` and
     /// `.sessions`, so SQL-side sums (`channelSums`) agree with the Swift
     /// definition field for field.
@@ -47,11 +64,27 @@ enum MetricsQueries {
     static let foregroundSessionFields =
         ["normalTerminationCount", "memoryLimitTerminationCount"] + foregroundCrashFields
 
+    /// One weighted foreground sum: the fields add per row, weight by
+    /// 1/sample_rate, and round once on the total. A report without the
+    /// foreground family yields NULL for the whole term and drops out of the
+    /// sum. bigint end to end (see `terminationSums`). Field names are
+    /// compile-time constants, never user input.
+    static func foregroundSum(_ fields: [String], as alias: String) -> String {
+        let terms = fields
+            .map { "(payload#>>'{foregroundTermination,\($0)}')::bigint" }
+            .joined(separator: " + ")
+        return "COALESCE(round(sum((\(terms)) / COALESCE(sample_rate, 1))), 0)::bigint AS \(alias)"
+    }
+
+    /// Production-only by default (a NULL channel counts as production), the
+    /// same rule as the overview and digest: beta never blends into a
+    /// headline rate. `testFlight: true` reads the beta channel instead.
     static func terminationSums(
-        on db: Database, appID: UUID, days: Int = 30, version: String? = nil
+        on db: Database, appID: UUID, days: Int = 30, version: String? = nil,
+        testFlight: Bool = false
     ) async throws -> TerminationSums {
         guard let sql = db as? SQLDatabase else {
-            return TerminationSums(foreground: .zero, background: .zero)
+            return .zero
         }
         struct Row: Codable {
             let fgNormal: Int, fgMemoryLimit: Int, fgBadAccess: Int
@@ -59,6 +92,7 @@ enum MetricsQueries {
             let bgNormal: Int, bgMemoryLimit: Int, bgHighCPU: Int, bgSystemPressure: Int
             let bgBadAccess: Int, bgAbnormal: Int, bgIllegalInstruction: Int
             let bgWatchdog: Int, bgFileLock: Int, bgTaskTimeout: Int
+            let sessions: Int, crashes: Int
 
             enum CodingKeys: String, CodingKey {
                 case fgNormal = "fg_normal"
@@ -77,6 +111,7 @@ enum MetricsQueries {
                 case bgWatchdog = "bg_watchdog"
                 case bgFileLock = "bg_file_lock"
                 case bgTaskTimeout = "bg_task_timeout"
+                case sessions, crashes
             }
         }
         // `sum(... IS NULL)` families contribute 0 via COALESCE — a report
@@ -108,6 +143,8 @@ enum MetricsQueries {
             bg("watchdogTerminationCount", as: "bg_watchdog"),
             bg("fileLockTerminationCount", as: "bg_file_lock"),
             bg("taskTimeoutTerminationCount", as: "bg_task_timeout"),
+            foregroundSum(Self.foregroundSessionFields, as: "sessions"),
+            foregroundSum(Self.foregroundCrashFields, as: "crashes"),
         ].joined(separator: ", ")
 
         // `columns` is a compile-time constant (field names above), never user
@@ -118,13 +155,14 @@ enum MetricsQueries {
             SELECT \(unsafeRaw: columns)
             FROM metrics_reports
             WHERE app_id = \(bind: appID)
+              AND COALESCE(is_testflight_app, FALSE) = \(bind: testFlight)
               AND received_on > CURRENT_DATE - \(literal: days)
               \(versionFilter)
             """
         ).first(decoding: Row.self)
 
         guard let row else {
-            return TerminationSums(foreground: .zero, background: .zero)
+            return .zero
         }
         return TerminationSums(
             foreground: ForegroundTerminationCounts(
@@ -146,7 +184,9 @@ enum MetricsQueries {
                 watchdogTerminationCount: row.bgWatchdog,
                 fileLockTerminationCount: row.bgFileLock,
                 taskTimeoutTerminationCount: row.bgTaskTimeout
-            )
+            ),
+            sessions: row.sessions,
+            crashes: row.crashes
         )
     }
 
@@ -181,19 +221,10 @@ enum MetricsQueries {
 
     static func channelSums(on db: Database, days: Int = 30) async throws -> [ChannelSums] {
         guard let sql = db as? SQLDatabase else { return [] }
-        // bigint end to end for the same reason as terminationSums above. A
-        // report without the foreground family yields NULL for the whole
-        // term and drops out of the sum, exactly as in terminationSums.
-        func summed(_ fields: [String], as alias: String) -> String {
-            let terms = fields
-                .map { "(payload#>>'{foregroundTermination,\($0)}')::bigint" }
-                .joined(separator: " + ")
-            return "COALESCE(round(sum((\(terms)) / COALESCE(sample_rate, 1))), 0)::bigint AS \(alias)"
-        }
-        // Compile-time field names only, never user input.
+        // The same weighted sums terminationSums selects.
         let columns = [
-            summed(Self.foregroundSessionFields, as: "sessions"),
-            summed(Self.foregroundCrashFields, as: "crashes"),
+            foregroundSum(Self.foregroundSessionFields, as: "sessions"),
+            foregroundSum(Self.foregroundCrashFields, as: "crashes"),
         ].joined(separator: ", ")
         return try await sql.raw(
             """
@@ -222,8 +253,7 @@ enum MetricsQueries {
     static func mergedHistograms(
         on db: Database, appID: UUID, days: Int = 30, version: String? = nil
     ) async throws -> MergedHistograms {
-        let calendar = Calendar(identifier: .gregorian)
-        let cutoff = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: Date()))!
+        let cutoff = UTCDay.adding(days: -days, to: UTCDay.today())
         var query = MetricsReportModel.query(on: db)
             .filter(\.$app.$id == appID)
             .filter(\.$receivedOn > cutoff)

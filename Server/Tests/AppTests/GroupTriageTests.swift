@@ -159,7 +159,7 @@ final class GroupTriageTests: XCTestCase {
             .POST, "/dashboard/groups/\(signature)/state",
             beforeRequest: { req in
                 req.headers.replaceOrAdd(name: .cookie, value: cookie)
-                var form = ["action": action]
+                var form = ["action": action, "app": registeredApp.id!.uuidString]
                 if let token { form["csrfToken"] = token }
                 if let version { form["version"] = version }
                 if let notes { form["notes"] = notes }
@@ -171,7 +171,8 @@ final class GroupTriageTests: XCTestCase {
                 XCTAssertEqual(res.status, expectedStatus)
                 if expectedStatus == .seeOther {
                     XCTAssertEqual(
-                        res.headers.first(name: .location), "/dashboard/groups/\(signature)"
+                        res.headers.first(name: .location),
+                        "/dashboard/groups/\(signature)?app=\(self.registeredApp.id!.uuidString)"
                     )
                 }
             }

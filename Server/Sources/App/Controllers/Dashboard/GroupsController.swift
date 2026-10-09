@@ -96,9 +96,10 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let sampleThreads: [CrashesController.ThreadContext]
         let sampleID: String
         let crashes: [CrashRow]
-        let page: Int
-        let hasNext: Bool
-        let hasPrevious: Bool
+        /// Full query strings (leading "?") for the keyset pagination links;
+        /// empty means the link is not shown.
+        let newerQuery: String
+        let olderQuery: String
         let activeTab: String
         let navApps: [NavApp]
         let selectedAppID: String
@@ -111,14 +112,12 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard let signature = req.parameters.get("signature") else {
             throw Abort(.notFound)
         }
-        let page = pageNumber(req)
         let navApps = try await navAppList(on: req.db)
 
         // App-first display scope: the ?app= carried from the groups list,
         // else the signature's only app (the common case). A shared-signature
-        // deep link with no scope falls back to the global view so old
-        // bookmarks keep working; triage always writes per-app rows either
-        // way.
+        // deep link with no scope falls back to a read-only global view so
+        // old bookmarks keep working; triage is per app and needs a scope.
         var appID = resolvedAppScope(req, navApps: navApps)
         if appID == nil {
             let owners = try await Self.appIDs(for: signature, on: req.db)
@@ -138,44 +137,65 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard count > 0 else {
             throw Abort(.notFound)
         }
-        let members = try await scoped(CrashReportModel.query(on: req.db))
-            .sort(\.$receivedOn, .descending)
-            .sort(\.$id)
-            .range(((page - 1) * DashboardController.pageSize)..<(page * DashboardController.pageSize + 1))
-            .all()
-        // A stable title across pages: the most recent occurrence in the group.
-        let sample = try await scoped(CrashReportModel.query(on: req.db))
-            .sort(\.$receivedOn, .descending)
-            .first()
+        // Keyset pagination on (received_on, id), as on the crashes list
+        // (an OFFSET walk rescanned every earlier page of a hot group), over
+        // summary columns so an undecodable row can't 500 the page.
+        let after = CrashCursor(try? req.query.get(String.self, at: "after"))
+        let before = after == nil
+            ? CrashCursor(try? req.query.get(String.self, at: "before")) : nil
+        var conditions: [SQLQueryString] = ["cr.signature = \(bind: signature)"]
+        if let appID {
+            conditions.append("cr.app_id = \(bind: appID)")
+        }
+        let memberPage = try await CrashSummaryPage.fetch(
+            where: conditions, after: after, before: before,
+            size: DashboardController.pageSize, on: req.db
+        )
+        let links = memberPage.links(filterQuery: appID.map { "&app=\($0.uuidString)" } ?? "")
 
-        let byVersion = try await StatsQueries.countsByColumn(
+        // A stable title across pages: the most recent occurrence in the
+        // group, id breaking same-day ties. Its full model loads only for the
+        // sample stack, and a row that no longer decodes just shows none.
+        let sample = try await CrashSummaryPage.fetch(
+            where: conditions, after: nil, before: nil, size: 1, on: req.db
+        ).rows.first
+        var sampleModel: CrashReportModel?
+        if let sample {
+            sampleModel = try? await CrashReportModel.find(sample.id, on: req.db)
+        }
+
+        let byVersion = try await StatsQueries.groupBreakdown(
             on: req.db, column: "app_version", signature: signature, appID: appID
         )
-        let byOS = try await StatsQueries.countsByColumn(
+        let byOS = try await StatsQueries.groupBreakdown(
             on: req.db, column: "os_version", signature: signature, appID: appID
         )
         // "Only crashes on iPad" is stored but was never aggregated.
-        let byDevice = try await StatsQueries.countsByColumn(
+        let byDevice = try await StatsQueries.groupBreakdown(
             on: req.db, column: "device_model", signature: signature, appID: appID
         )
-        let groupState = try await StatsQueries.groupState(on: req.db, signature: signature)
+        var groupState: StatsQueries.GroupStateRow?
+        if let appID {
+            groupState = try await StatsQueries.groupState(
+                on: req.db, appID: appID, signature: signature)
+        }
 
-        // The sample's stack through the same cache as crash detail — the
-        // hot group during an incident is the one being reloaded.
+        // The sample's stack through the same map cache as crash detail —
+        // the hot group during an incident is the one being reloaded.
         var sampleThreads: [CrashesController.ThreadContext] = []
-        if let sample, let sampleID = sample.id {
-            sampleThreads = try await req.application.symbolicationCache
-                .stacks(for: sampleID) {
-                    try await CrashesController.symbolicatedStacks(for: sample, on: req.db)
-                }
-                .threads
+        if let sampleModel {
+            sampleThreads = try await CrashesController.symbolicatedStacks(
+                for: sampleModel, cache: req.application.symbolicationCache, on: req.db
+            ).threads
         }
 
         let context = GroupDetailContext(
             title: sample.map(summary(for:)) ?? signature,
             signature: signature,
             count: count,
-            state: groupState?.state ?? "open",
+            // No state for the unscoped global view: it spans several apps'
+            // separate triage rows.
+            state: appID == nil ? "" : groupState?.state ?? "open",
             notes: groupState?.notes ?? "",
             assignee: groupState?.assignee ?? "",
             issueURL: groupState?.issueURL ?? "",
@@ -185,11 +205,10 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             osChart: SVGChart.rows(flooredBars(byOS)),
             deviceChart: SVGChart.rows(flooredBars(byDevice)),
             sampleThreads: sampleThreads,
-            sampleID: sample?.id?.uuidString ?? "",
-            crashes: members.prefix(DashboardController.pageSize).map(crashRow),
-            page: page,
-            hasNext: members.count > DashboardController.pageSize,
-            hasPrevious: page > 1,
+            sampleID: sample?.id.uuidString ?? "",
+            crashes: memberPage.rows.map(crashRow),
+            newerQuery: links.newer,
+            olderQuery: links.older,
             activeTab: "groups",
             navApps: navApps,
             selectedAppID: appID?.uuidString ?? "",
@@ -200,23 +219,20 @@ struct GroupsController: RouteCollection, DashboardHelpers {
     }
 
     /// Triage a group: resolve (optionally "in version X"), ignore, or reopen.
-    /// The dashboard is not app-scoped while group_states is, so resolve and
-    /// ignore write one row per app that has reports with this signature.
+    /// A group is (app, signature): the action names its app (`app` form
+    /// field or `?app=`) and touches only that app's row, so one app's
+    /// ingest key — which can mint any non-fatal signature — can never
+    /// reach another app's triage.
     @Sendable
     func groupTriage(_ req: Request) async throws -> Response {
         guard let signature = req.parameters.get("signature") else {
-            throw Abort(.notFound)
-        }
-        let count = try await CrashReportModel.query(on: req.db)
-            .filter(\.$signature == signature)
-            .count()
-        guard count > 0 else {
             throw Abort(.notFound)
         }
 
         struct Form: Content {
             let csrfToken: String?
             let action: String
+            let app: String?
             let version: String?
             let notes: String?
             let assignee: String?
@@ -226,17 +242,24 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard req.isValidCSRF(form.csrfToken) else {
             throw Abort(.forbidden, reason: "Invalid CSRF token")
         }
-
-        guard let sql = req.db as? SQLDatabase else {
-            throw Abort(.internalServerError)
+        let rawApp = form.app ?? (try? req.query.get(String.self, at: "app")) ?? ""
+        guard let appID = UUID(uuidString: rawApp) else {
+            throw Abort(.badRequest, reason: "Triage needs the group's app")
         }
-        let appIDs = try await Self.appIDs(for: signature, on: req.db)
+        let count = try await CrashReportModel.query(on: req.db)
+            .filter(\.$signature == signature)
+            .filter(\.$app.$id == appID)
+            .count()
+        guard count > 0 else {
+            throw Abort(.notFound)
+        }
 
         func trimmedOrNil(_ value: String?) -> String? {
             let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed
         }
 
+        let statement: SQLQueryString
         switch form.action {
         case "resolve", "ignore":
             let state: GroupState = form.action == "resolve" ? .resolved : .ignored
@@ -262,43 +285,48 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             let notesExpr: any SQLExpression = notes.map { SQLBind($0) } ?? SQLLiteral.null
             let assigneeExpr: any SQLExpression = assignee.map { SQLBind($0) } ?? SQLLiteral.null
             let issueExpr: any SQLExpression = issueURL.map { SQLBind($0) } ?? SQLLiteral.null
-            for appID in appIDs {
-                try await sql.raw(
-                    """
-                    INSERT INTO group_states
-                        (id, app_id, signature, state, resolved_in_app_version, notes,
-                         assignee, issue_url, updated_on)
-                    VALUES (\(bind: UUID()), \(bind: appID), \(bind: signature),
-                            \(bind: state.rawValue), \(versionExpr), \(notesExpr),
-                            \(assigneeExpr), \(issueExpr), CURRENT_DATE)
-                    ON CONFLICT (app_id, signature) DO UPDATE SET
-                        state = EXCLUDED.state,
-                        resolved_in_app_version = EXCLUDED.resolved_in_app_version,
-                        notes = EXCLUDED.notes,
-                        assignee = EXCLUDED.assignee,
-                        issue_url = EXCLUDED.issue_url,
-                        updated_on = EXCLUDED.updated_on
-                    """
-                ).run()
-            }
+            statement = """
+                INSERT INTO group_states
+                    (id, app_id, signature, state, resolved_in_app_version, notes,
+                     assignee, issue_url, updated_on)
+                VALUES (\(bind: UUID()), \(bind: appID), \(bind: signature),
+                        \(bind: state.rawValue), \(versionExpr), \(notesExpr),
+                        \(assigneeExpr), \(issueExpr), CURRENT_DATE)
+                ON CONFLICT (app_id, signature) DO UPDATE SET
+                    state = EXCLUDED.state,
+                    resolved_in_app_version = EXCLUDED.resolved_in_app_version,
+                    notes = EXCLUDED.notes,
+                    assignee = EXCLUDED.assignee,
+                    issue_url = EXCLUDED.issue_url,
+                    updated_on = EXCLUDED.updated_on
+                """
         case "reopen":
             // Absence of a row = open.
-            try await sql.raw(
-                "DELETE FROM group_states WHERE signature = \(bind: signature)"
-            ).run()
+            statement = """
+                DELETE FROM group_states
+                WHERE app_id = \(bind: appID) AND signature = \(bind: signature)
+                """
         default:
             throw Abort(.badRequest)
         }
 
-        try await AdminEvents.record(
-            actor: req.dashboardEmail, action: "group.\(form.action)",
-            target: String(signature.prefix(12)), on: req.db
-        )
-        return req.redirect(to: "/dashboard/groups/\(signature)")
+        // The state change and its audit row commit together or not at all.
+        let actor = req.dashboardEmail
+        try await req.db.transaction { database in
+            guard let sql = database as? SQLDatabase else {
+                throw Abort(.internalServerError)
+            }
+            try await sql.raw(statement).run()
+            try await AdminEvents.record(
+                actor: actor, action: "group.\(form.action)",
+                target: String(signature.prefix(12)), on: database
+            )
+        }
+        return req.redirect(to: "/dashboard/groups/\(signature)?app=\(appID.uuidString)")
     }
 
     /// The apps that have reports carrying this signature — the display
-    /// scope fallback for group detail and the write set for triage.
+    /// scope fallback for group detail.
     static func appIDs(for signature: String, on db: Database) async throws -> [UUID] {
         guard let sql = db as? SQLDatabase else {
             throw Abort(.internalServerError)

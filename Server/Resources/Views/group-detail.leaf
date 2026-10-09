@@ -7,12 +7,18 @@
     <div>
         <div class="name-row">
             <h1>#(title)</h1>
-            <span class="badge badge-#(state)">#(state)</span>
+            #if(state != ""):<span class="badge badge-#(state)">#(state)</span>#endif
         </div>
         <div class="sub"><span class="mono">#(signature)</span> · #(count) occurrences#if(resolvedInVersion != ""):  · Resolved in #(resolvedInVersion)#endif</div>
     </div>
 </div>
 
+#if(selectedAppID == ""):
+<div class="card">
+    <h2>Triage</h2>
+    <div class="callout">This signature occurs in more than one app, and each app triages its own group. Open it from an app's Groups list to resolve, ignore or reopen it there.</div>
+</div>
+#else:
 <div class="card">
     <h2>Triage</h2>
     #if(state == "regressed"):
@@ -34,6 +40,7 @@
     <div class="triage-actions">
         <form method="post" action="/dashboard/groups/#(signature)/state">
             <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <input type="hidden" name="app" value="#(selectedAppID)">
             <input type="hidden" name="action" value="resolve">
             <label>Fixed in version
                 <input type="text" name="version" value="#(latestVersion)">
@@ -51,18 +58,21 @@
         </form>
         <form method="post" action="/dashboard/groups/#(signature)/state">
             <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <input type="hidden" name="app" value="#(selectedAppID)">
             <input type="hidden" name="action" value="ignore">
             <button type="submit" class="btn-secondary">Ignore</button>
         </form>
         #if(state != "open"):
         <form method="post" action="/dashboard/groups/#(signature)/state">
             <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <input type="hidden" name="app" value="#(selectedAppID)">
             <input type="hidden" name="action" value="reopen">
             <button type="submit" class="btn-ghost">Reopen</button>
         </form>
         #endif
     </div>
 </div>
+#endif
 
 <div class="grid-2">
     <div class="card">
@@ -114,13 +124,12 @@
         </tbody>
     </table>
     <nav class="pagination in-card">
-        #if(hasPrevious):
-        <a href="/dashboard/groups/#(signature)?page=#(page - 1)&app=#(selectedAppID)">← Newer</a>
-                #endif
-        <span>Page #(page)</span>
-        #if(hasNext):
-        <a href="/dashboard/groups/#(signature)?page=#(page + 1)&app=#(selectedAppID)">Older →</a>
-                #endif
+        #if(newerQuery != ""):
+        <a href="/dashboard/groups/#(signature)#(newerQuery)">← Newer</a>
+        #endif
+        #if(olderQuery != ""):
+        <a href="/dashboard/groups/#(signature)#(olderQuery)">Older →</a>
+        #endif
     </nav>
 </div>
 #endexport

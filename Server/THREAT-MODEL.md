@@ -40,8 +40,15 @@ default) therefore stores several epochs of *unlinkable* slices, not a
   (`ProductionConfigTests.testPlainHTTPDemoSeedAndTraceLoggingAreRefused`).
 - No wall-clock times: reports carry day-coarse dates only, enforced by
   DATE column types, not client good behavior
-  (`IngestTests.testCrashWindowsAreDayCoarsedServerSide`); breadcrumbs are
+  (`IngestTests.testCrashWindowsAreDayCoarsedServerSide`), and every day is
+  a UTC day whatever the host's time zone
+  (`UTCBucketingTests.testIngestStampsPostgresCurrentDate`); breadcrumbs are
   offsets from session start (`onlyWallClockValuesAreTheDayCoarseWindowDates` *(SDK)*).
+- No absolute frame addresses: for shared-cache frames they expose the
+  per-boot shared-cache slide, which would link installs across apps and
+  token epochs. The wire has no field for them, and a client that still
+  sends one stores none
+  (`NegativePersistenceTests.testAbsoluteFrameAddressesNeverPersist`).
 - No smuggled fields: a hostile/buggy client sending latitude or an email
   in the payload cannot get it stored — ingest re-encodes typed structs,
   and `NegativePersistenceTests` asserts the stored jsonb key sets are
@@ -58,7 +65,10 @@ schema-rejection counters, and symbol maps for versions that stopped
 reporting (`RetentionPurgeTests`).
 
 **Operator accountability tooling:** `token-audit <uuid> [--purge]`
-demonstrates a token's full blast radius (`UserCountsTests.testTokenAuditCollectsAndPurgesOnlyTheToken`);
+demonstrates a token's full blast radius, and its purge counts exactly what
+it deletes (`UserCountsTests.testTokenAuditCollectsAndPurgesOnlyTheToken`);
+`delete-app --bundle-id <id> --yes` erases one app and everything stored
+for it (`AppDeletionTests.testDeleteAppErasesEveryOwnedRowAndNothingElse`);
 backup archives rotate on the retention window (`deploy/backup.sh`) because
 a dump taken before a purge is the retention leak — pruning continues even
 while dumps fail, and dumps can be written encrypted to an off-host public
@@ -84,13 +94,27 @@ touch admin surfaces (`AccessListTests.testMemberCannotManageAccessOrApps`).
 
 - **Small-cohort identification** is the real risk: "1 user" plus an
   `iPhone15,3 / iOS 27.1 / v3.2` breakdown identifies a person to a viewer
-  with out-of-band knowledge. Distinct-user counts and signature-scoped
-  breakdown buckets render `<5` below the floor
-  (`GroupTriageTests.testSmallUserCountsRenderFloored`,
-  `testGroupDetailBreakdownsAreFloored`). Differential-privacy noise was
-  considered and rejected: it falsifies counts developers must trust while
-  the raw rows remain server-side; the display floor is honest about what
-  it hides.
+  with out-of-band knowledge. The display floor covers **aggregates**:
+  - distinct-user counts render `<5` below the floor
+    (`GroupTriageTests.testSmallUserCountsRenderFloored`);
+  - a crash group's version/OS/device breakdown bars render `<5` when the
+    bucket holds fewer than 5 distinct users — users, not reports, so one
+    person crashing six times stays floored, and token-less reports never
+    lift a bucket over it (`GroupTriageTests.testGroupDetailBreakdownsAreFloored`,
+    `KFloorTests.testOneUserCrashingRepeatedlyStaysFloored`,
+    `testFiveUsersShowTheExactReportCount`, `testTokenlessReportsStayFloored`).
+- **What members see by design:** individual reports. The crashes list,
+  its version/device/kind filters, a group's "Recent occurrences" table and
+  crash detail show each report's app version, OS, device model and
+  day-coarse date, whatever the group's size
+  (`KFloorTests.testOccurrenceRowsStayVisibleUnderTheFloor`). Members are
+  the developers debugging the crash; a report they can't read is a report
+  they can't fix. So the floor stops a *glance* at a chart from singling
+  out a cohort; it does not stop a member who sets out to enumerate one.
+  Who is a member is the access list's job.
+- Differential-privacy noise was considered and rejected: it falsifies
+  counts developers must trust while the raw rows remain server-side; the
+  display floor is honest about what it hides.
 - CSV exports carry day-coarse aggregates only — no tokens, no row-level
   payloads (`DashboardTests.testCSVExportsCarryAggregatesOnly`).
 - Admin actions are audited (who rotated which key, who resolved which
@@ -135,17 +159,43 @@ The `dbr_…` key ships in every app bundle: **assume it is public.**
 
 - It can submit reports **for its own bundle ID only**
   (`IngestTests.testBundleIDMismatchIs403`), so the blast radius is junk
-  data in the key's own app.
-- Junk volume is capped by the per-app daily row quota with idempotent
-  retries staying free
-  (`IngestTests.testDailyQuotaRejectsOverBudgetBatchesAndKeepsRetriesFree`);
-  count-valued fields are range-checked so aggregates can't be corrupted or
-  overflowed (`MetricsIngestTests`).
+  data in the key's own app. That includes triage: a group is (app,
+  signature), so minting another app's signature (a non-fatal's is just a
+  hash of its key) neither regresses nor reopens that app's group
+  (`CrossAppTriageTests.testAnotherAppsKeyCannotRegressAResolvedGroup`,
+  `testResolveAndReopenTouchOnlyTheScopedApp`), and reusing another app's
+  report IDs can't suppress its reports as "duplicates"
+  (`DedupScopeTests`).
+- Junk volume is capped per app per day in rows **and stored bytes**, with
+  idempotent retries staying free
+  (`IngestTests.testDailyQuotaRejectsOverBudgetBatchesAndKeepsRetriesFree`,
+  `IngestLimitsTests.testByteVolumeIsRejectedOnceTheDailyBudgetIsSpent`,
+  `testOnlyNewRowsAreChargedBytes`, `testMetricsPayloadsAreChargedBytes`).
+  Each tree is held to the shared `CallStackTree.Limits` — threads, frames
+  and binaries 422, depth is refused at decode
+  (`IngestLimitsTests.testTreeOverTheThreadOrFrameLimitIs422`,
+  `testTreeOverTheDepthLimitIsRefusedAtDecode`) — and identity strings to
+  `WireLimits` (`testOverlongIdentityStringsAre422`).
+- It can't break the dashboard through the numbers: count-valued fields are
+  range-checked (`MetricsIngestTests`), and `sampleRate` must sit in
+  0.001…1 on both endpoints and in the schema — a 0 used to divide every
+  session aggregate by zero and a 1e-300 overflowed the crash counts
+  (`SampleRateValidationTests.testOutOfRangeRatesAreRejectedOnBothEndpoints`,
+  `testDatabaseRefusesOutOfRangeRates`,
+  `testDashboardRendersAfterRejectedAndFloorRateIngest`). A row the
+  dashboard can't decode can't take list pages down with it
+  (`LenientListTests.testUndecodableRowsDoNotBreakListPages`).
 - It **cannot** rewrite the symbol names the team reads during triage,
   stamp bogus release dates, or grow symbol storage: symbol upload requires
   the separate CI-side `dbrs_…` key
   (`SymbolsTests.testBundledIngestKeyCannotUploadSymbols`), and that key in
-  turn cannot ingest reports (`testSymbolsKeyCannotIngestReports`).
+  turn cannot ingest reports (`testSymbolsKeyCannotIngestReports`). Even a
+  leaked symbols key can't degrade a stored map with a sparser one
+  (`SymbolicationTests.testSparserReuploadIsKeptOut`), and every replacement
+  it makes is audited (`testAPIReplacementIsAudited`).
+- A report listing every binary UUID of an app's past builds loads at most
+  16 symbol maps per crash page
+  (`SymbolicationTests.testCrashDetailLoadsAtMostSixteenMaps`).
 - It cannot grow the schema-rejection counters without bound: only
   versions an SDK could plausibly send are counted, so cycling
   `schemaVersion` integers still gets 422s but stores nothing
@@ -174,10 +224,12 @@ The `dbr_…` key ships in every app bundle: **assume it is public.**
   verbatim. A developer who writes user content into them defeats the
   inventory — the docs say so at every call site, but no machine check can
   read intent. Sizes and counts are capped at ingest.
-- **Operator with out-of-band knowledge** can sometimes attribute a small
-  cohort despite the display floor, because raw rows exist server-side for
-  triage. The floor protects against casual viewers, not the database
-  owner; the token-rotation cap is what bounds the database owner.
+- **Insider with out-of-band knowledge** can sometimes attribute a small
+  cohort despite the display floor: members read per-report rows by design
+  and the operator holds the database. The floor protects aggregate views
+  from casual identification, not against a member or operator who sets
+  out to enumerate; the token-rotation cap is what bounds what any of them
+  can link.
 - **In-window linkability:** within one 30-day epoch, one install's reports
   are linkable to each other by design — that is what distinct-user counts
   cost. The cap is the mitigation, and it is client-enforced.

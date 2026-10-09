@@ -54,9 +54,7 @@ final class TrendStatsTests: XCTestCase {
     }
 
     func daysAgo(_ offset: Int) -> Date {
-        let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: Date())
-        return calendar.date(byAdding: .day, value: -offset, to: today)!
+        TestFixtures.utcDay(daysAgo: offset)
     }
 
     @discardableResult
@@ -78,7 +76,6 @@ final class TrendStatsTests: XCTestCase {
         model.windowStart = receivedOn
         model.windowEnd = receivedOn
         model.receivedOn = receivedOn
-        model.callStackTree = TestFixtures.emptyTree
         model.diagnosticRaw = Diagnostic(kind: kind, callStackTree: TestFixtures.emptyTree)
         try await model.create(on: app.db)
         return model

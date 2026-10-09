@@ -5,16 +5,20 @@ import Fluent
 /// "who resolved this group" at month six.
 struct CreateAdminEvent: AsyncMigration {
     func prepare(on database: Database) async throws {
-        try await database.schema("admin_events")
-            .id()
-            .field("actor", .string, .required)
-            .field("action", .string, .required)
-            .field("target", .string, .required)
-            .field("day", .date, .required)
-            .create()
+        try await database.transaction { database in
+            try await database.schema("admin_events")
+                .id()
+                .field("actor", .string, .required)
+                .field("action", .string, .required)
+                .field("target", .string, .required)
+                .field("day", .date, .required)
+                .create()
+        }
     }
 
     func revert(on database: Database) async throws {
-        try await database.schema("admin_events").delete()
+        try await database.transaction { database in
+            try await database.schema("admin_events").delete()
+        }
     }
 }

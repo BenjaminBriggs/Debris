@@ -23,7 +23,7 @@
 <div class="grid-2">
     <div class="card metric-tile">
         <div class="value good">#if(crashFreeRate != ""):#(crashFreeRate)#else:&mdash;#endif</div>
-        <div class="caption">Crash-free sessions · 30 days, foreground</div>
+        <div class="caption">Crash-free sessions · 30 days, foreground, production builds</div>
     </div>
     <div class="card metric-tile">
         <div class="value">#(oomCount)</div>

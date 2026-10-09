@@ -48,9 +48,9 @@ enum DemoData {
         }
 
         var rng = SystemRandomNumberGenerator()
-        let today = Calendar(identifier: .gregorian).startOfDay(for: Date())
+        let today = UTCDay.today()
         func day(_ agoDays: Int) -> Date {
-            Calendar(identifier: .gregorian).date(byAdding: .day, value: -agoDays, to: today) ?? today
+            UTCDay.adding(days: -agoDays, to: today)
         }
 
         for spec in appSpecs {
@@ -167,7 +167,7 @@ enum DemoData {
             for model in chunk {
                 insert = insert.values(try IngestController.insertRow(for: model))
             }
-            try await insert.ignoringConflicts(with: ["client_report_id", "diagnostic_index"]).run()
+            try await insert.ignoringConflicts(with: ["app_id", "client_report_id", "diagnostic_index"]).run()
         }
     }
 

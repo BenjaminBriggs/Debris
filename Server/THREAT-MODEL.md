@@ -126,6 +126,9 @@ The `dbr_…` key ships in every app bundle: **assume it is public.**
   the separate CI-side `dbrs_…` key
   (`SymbolsTests.testBundledIngestKeyCannotUploadSymbols`), and that key in
   turn cannot ingest reports (`testSymbolsKeyCannotIngestReports`).
+- It cannot grow the sessions table: only dashboard routes run the
+  sessions middleware, so a forged session cookie on the API inserts nothing
+  (`SessionScopeTests.testNonDashboardRoutesNeverCreateSessionRows`).
 - Rotation invalidates a leaked key immediately
   (`DashboardTests.testRotateKeyInvalidatesOldKeyAndShowsNewOnce`); keys are
   stored as SHA-256 digests, so a database read yields no usable keys.

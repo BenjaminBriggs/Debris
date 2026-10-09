@@ -106,7 +106,12 @@ with the provider.
 
 Dashboard sessions are stored in Postgres (the `_fluent_sessions` table,
 created by the migrations), so restarts and deploys keep users signed in and
-multiple instances behind one database share sessions.
+multiple instances behind one database share sessions. Only `/dashboard`
+routes run the sessions middleware — an API request carrying a session
+cookie never creates a row — and expired sessions are purged hourly. The
+cookie is HttpOnly and SameSite=Lax; in production it is named
+`__Host-debris_session`, which browsers only accept Secure, host-only, and
+`Path=/`. The pre-login session is deleted at sign-in.
 
 Local dev uses the bundled `dex` service (see `dex/config.yaml`): log in as
 `admin@debris.dev` / `password`. Note: `*.localhost` resolves to 127.0.0.1 in

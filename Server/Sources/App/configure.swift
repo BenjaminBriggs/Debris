@@ -61,6 +61,14 @@ func configure(_ app: Application) async throws {
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"
+    // gzip/deflate request bodies (debris-symbols compresses its uploads).
+    // A fixed ceiling on the inflated size bounds a decompression bomb no
+    // matter how well it compresses (a ratio limit would also refuse
+    // legitimately repetitive symbol JSON); the per-route body limits —
+    // 5 MB here, 50 MB for symbols — still cap what any handler collects.
+    app.http.server.configuration.requestDecompression = .enabled(
+        limit: .size(64 * 1024 * 1024)
+    )
 
     app.views.use(.leaf)
     // Replace Vapor's default stack: RouteLoggingMiddleware logs every

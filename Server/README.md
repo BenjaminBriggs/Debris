@@ -250,7 +250,9 @@ and `symbols` as two-element `[offsetIntoTextSegment, symbolName]` arrays,
 strictly ascending by offset. Offsets are exact integers end-to-end (jsonb
 numerics are arbitrary-precision, so offsets above 2^53 survive). Caps: 64
 maps per upload, 500k symbols per map, 4096-char symbol names, 50 MB body.
-Re-uploading a binary UUID replaces its stored map; each response reports
+Bodies may be sent `Content-Encoding: gzip` (or `deflate`); inflated bodies
+are capped at 64 MB before the per-route limits apply
+(`RequestDecompressionTests`). Re-uploading a binary UUID replaces its stored map; each response reports
 `accepted` (new) vs `updated` (replaced). Uploaded maps are listed per app on
 Dashboard ▸ Apps.
 

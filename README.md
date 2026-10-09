@@ -80,10 +80,12 @@ in code instead.
 
 With `metrics` enabled (the default), Debris consumes MetricKit's daily metric
 reports and uploads the performance/stability families only: hang time,
-hitch/scroll-hitch time, application resume time, time to first draw
+hitch time, application resume time, time to first draw
 (plus the optimized and extended-launch variants), and foreground/background
-termination counts (`memoryLimitTerminationCount` ≈ OOM count; normal vs
-abnormal counts feed the dashboard's crash-free rate). `resource_metrics`
+termination counts (`memoryLimitTerminationCount` ≈ OOM count; the
+foreground counts feed the dashboard's crash-free rate — bad-access,
+abnormal, illegal-instruction, and watchdog exits are crashes, every exit is
+a session). `resource_metrics`
 opts into the CPU/GPU/memory tier: CPU time and instruction count, peak and
 suspended memory, GPU time, and per-layer Metal frame rates.
 

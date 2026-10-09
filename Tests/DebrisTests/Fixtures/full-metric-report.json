@@ -24,13 +24,6 @@
           }
         },
         {
-          "scrollHitchTimeMetric": {
-            "ratio": { "value": 1.25, "unit": "ms per s" },
-            "totalHitchTime": { "value": 0.25, "unit": "s" },
-            "totalScrollTime": { "value": 200, "unit": "s" }
-          }
-        },
-        {
           "applicationResumeTimeMetric": {
             "histogram": {
               "buckets": [

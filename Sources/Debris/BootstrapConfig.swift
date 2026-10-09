@@ -45,7 +45,7 @@ public struct MetricsCollection: OptionSet, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
 
-    /// Performance/stability families: hangTime, hitchTime, scrollHitchTime,
+    /// Performance/stability families: hangTime, hitchTime,
     /// applicationResumeTime, timeToFirstDraw, optimizedTimeToFirstDraw,
     /// extendedLaunch, foreground/backgroundTermination.
     public static let performance = MetricsCollection(rawValue: 1 << 0)

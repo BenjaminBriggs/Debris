@@ -82,7 +82,7 @@ final class OptOutURLProtocolStub: URLProtocol {
             )]
         ))
         let tokens = InstallTokenStore(directory: base.appending(component: "status"))
-        let tokenBefore = await tokens.current()
+        let tokenBefore = try #require(await tokens.current())
 
         let store = OptOutStore(baseDirectory: base)
         store.setOptedOut(true)

@@ -275,6 +275,24 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         #expect(await relaunched.diagnosticsStore.count() == 1)
     }
 
+    /// A last drain recorded while the clock ran ahead would otherwise make
+    /// nothing due until the clock caught up.
+    @Test func lastDrainInTheFutureIsDue() async throws {
+        let start = Date(timeIntervalSince1970: 1_752_000_000)
+        let harness = makeHarness(interval: 3600, now: { start })
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202])
+
+        await harness.status.recordDrainOutcome(
+            DebrisUploadOutcome(category: .accepted, date: start.addingTimeInterval(30 * 86_400)),
+            advancingClock: true)
+        try await seedDiagnostic(harness.diagnosticsStore)
+        await harness.coordinator.drainIfDue()
+
+        #expect(CoordinatorURLProtocolStub.receivedURLs.count == 1)
+        #expect(await harness.status.lastDrainDate() == start)
+    }
+
     @Test func zeroIntervalAlwaysDrains() async throws {
         let start = Date(timeIntervalSince1970: 1_752_000_000)
         let harness = makeHarness(interval: 0, now: { start })

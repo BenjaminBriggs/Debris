@@ -267,8 +267,8 @@ public final class DebrisReporter: Sendable {
         let trimmed = NonFatalReport.trimmed(message: message, key: key, context: context)
         Task {
             // Out-of-cohort installs record nothing (see the consumers).
-            let identity = await started.installToken.identity()
-            guard identity.roll < started.configuration.sampleRate else { return }
+            guard let identity = await started.installToken.readyIdentity(),
+                  identity.roll < started.configuration.sampleRate else { return }
             var diagnostic = Diagnostic(
                 kind: .nonFatal,
                 nonFatalMessage: trimmed.message,

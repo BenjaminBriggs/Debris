@@ -59,6 +59,49 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: corrupt.path) == false)
     }
 
+    /// With protection-until-first-unlock, a launch before the first unlock
+    /// can't read the queue; deleting what it can't read wiped it.
+    @Test func unreadableFilesAreSkippedNotDeleted() async throws {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let readable = makeReport()
+        try await store.save(makeReport())
+        try await store.save(readable)
+        let locked = try #require(
+            try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .first
+        )
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path) }
+
+        #expect(await store.pendingReports() == [readable])
+        #expect(FileManager.default.fileExists(atPath: locked.path))
+        #expect(await store.count() == 2)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path)
+        #expect(await store.pendingReports().count == 2)
+    }
+
+    @Test func overflowByBytesEvictsOldest() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(component: "debris-tests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let probe = try CrashReportCoding.encoder().encode(makeReport()).count
+        // Room for three reports' bytes, far under the count cap.
+        let store = PendingStore<CrashReport>(
+            directory: directory, id: { $0.reportID }, maxPending: 100, maxBytes: probe * 3 + probe / 2
+        )
+        var saved: [CrashReport] = []
+        for _ in 0..<5 {
+            let report = makeReport()
+            saved.append(report)
+            try await store.save(report)
+        }
+        #expect(await store.pendingReports().map(\.reportID) == saved.suffix(3).map(\.reportID))
+    }
+
     @Test func overflowEvictsOldest() async throws {
         let (store, directory) = makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }

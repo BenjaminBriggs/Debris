@@ -181,27 +181,64 @@ extracted from your dSYMs and the dashboard resolves each frame to a symbol
 name (symbol-level only; file/line stays offline).
 
 1. Archive your app (Product ▸ Archive, or `xcodebuild archive`). dSYMs land
-   in `MyApp.xcarchive/dSYMs/`.
+   in `MyApp.xcarchive/dSYMs/` — one per binary: the app, each embedded
+   framework, and each extension.
 2. Run the `debris-symbols` CLI (built from this package, macOS only) over
-   the dSYMs — or the binaries themselves — and upload with your app's
-   symbols key (`dbrs_…`, a CI-side secret separate from the bundled ingest
-   key, which cannot upload symbols):
+   **all** of them, with your app's symbols key (`dbrs_…`, a CI-side secret
+   separate from the bundled ingest key, which cannot upload symbols) in the
+   environment:
 
 ```sh
-swift run debris-symbols MyApp.xcarchive/dSYMs/MyApp.app.dSYM \
+export DEBRIS_SYMBOLS_KEY=dbrs_…   # from your CI secret store
+swift run debris-symbols MyApp.xcarchive/dSYMs/*.dSYM \
     --app-version 1.2.0 --build-number 42 \
-    --upload https://debris.example.com --api-key <symbols key>
+    --upload https://debris.example.com
 ```
+
+Pass dSYMs, not the app's binaries: a release binary is stripped, and its map
+would name every frame after an exported symbol like `main`. A stripped
+input is refused with an error naming it; if a binary and its dSYM are both
+passed, the dSYM is used. The key is read from `DEBRIS_SYMBOLS_KEY`
+(`--api-key` is a fallback — a key on the command line shows up in `ps` on
+shared runners and gets committed with build scripts). `--upload` must be
+https; plain http is accepted for `localhost`, or with `--allow-insecure`.
 
 `--output symbols.json` writes the payload instead of (or as well as)
 uploading; `--no-demangle` keeps mangled names. Each architecture slice
 becomes its own symbol map keyed by its Mach-O UUID, so device crashes match
-the arm64 slice exactly. Re-uploading a UUID replaces its map. Extraction
-shells out to `dwarfdump`, `otool`, `nm`, and `swift demangle` — no dSYMs are
-parsed server-side.
+the arm64 slice exactly. Large apps are uploaded in several gzip-compressed
+requests of at most 8 MB of JSON each; network errors, 5xx and 429 are
+retried with backoff. Re-uploading a UUID replaces its map — unless the
+stored map has more symbols, in which case the server keeps it and the CLI
+warns. Extraction shells out to `dwarfdump`, `otool`, `nm`, and
+`swift demangle` — no dSYMs are parsed server-side.
+
+### From an Xcode build phase
+
+A Run Script phase on the app target can upload on every archive. List the
+dSYM as an input file so the script runs after `dsymutil` (and is allowed to
+read it under `ENABLE_USER_SCRIPT_SANDBOXING`):
+
+- Input file: `$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)/Contents/Resources/DWARF/$(PRODUCT_NAME)`
+
+```sh
+if [ "$CONFIGURATION" = "Release" ]; then
+  /path/to/debris-symbols \
+    "$DWARF_DSYM_FOLDER_PATH/$DWARF_DSYM_FILE_NAME/Contents/Resources/DWARF/$PRODUCT_NAME" \
+    --app-version "$MARKETING_VERSION" --build-number "$CURRENT_PROJECT_VERSION" \
+    --upload https://debris.example.com --soft-fail
+fi
+```
+
+Provide `DEBRIS_SYMBOLS_KEY` through the build environment (never in the
+project file). `--soft-fail` turns every failure — a server blip, a machine
+without the key — into a build warning and exit status 0, so symbol upload
+can never fail a build. Without it, failures exit 1. A build phase only sees
+its own target's dSYM; upload frameworks' and extensions' dSYMs from CI with
+`MyApp.xcarchive/dSYMs/*.dSYM`.
 
 Uploads contain only build artifacts (binary UUIDs, `__TEXT`-relative offsets,
-symbol names) — nothing user-identifying.
+the `__text` section's end offset, symbol names) — nothing user-identifying.
 
 ## Products
 

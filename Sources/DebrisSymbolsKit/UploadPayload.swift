@@ -31,11 +31,17 @@ public struct SymbolMap: Codable, Equatable, Sendable {
     public var binaryName: String
     /// Strictly ascending by offset.
     public var symbols: [Symbol]
+    /// End of `__TEXT,__text`, on the same vmaddr-relative basis as the
+    /// offsets: the server resolves nothing at or past it, instead of
+    /// naming every out-of-range frame after the last symbol. Omitted from
+    /// the wire when unknown.
+    public var textSectionEnd: UInt64?
 
-    public init(binaryUUID: String, binaryName: String, symbols: [Symbol]) {
+    public init(binaryUUID: String, binaryName: String, symbols: [Symbol], textSectionEnd: UInt64? = nil) {
         self.binaryUUID = binaryUUID
         self.binaryName = binaryName
         self.symbols = symbols
+        self.textSectionEnd = textSectionEnd
     }
 }
 
@@ -68,11 +74,14 @@ public struct Symbol: Codable, Equatable, Sendable {
     }
 }
 
-/// Caps mirroring the server's, enforced client-side with clear errors so a
-/// bad upload fails before it leaves the machine.
+/// Caps mirroring the server's, enforced client-side so a bad upload fails
+/// (or is fixed) before it leaves the machine.
 public enum SymbolUploadLimits {
     public static let schemaVersion = 1
+    /// Per request; larger uploads are split (see `SymbolUploadPlanner`).
     public static let maxSymbolMaps = 64
+    /// Uncompressed JSON per request; a single larger map goes alone.
+    public static let maxRequestBytes = 8_000_000
     public static let maxSymbolsPerMap = 500_000
     public static let maxSymbolNameLength = 4096
     public static let binaryNameLength = 1...256

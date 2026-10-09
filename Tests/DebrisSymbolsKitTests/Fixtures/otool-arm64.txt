@@ -23,6 +23,30 @@ Load command 1
  initprot 0x00000005
    nsects 6
     flags 0x0
+Section
+  sectname __text
+   segname __TEXT
+      addr 0x0000000100003e50
+      size 0x0000000000000400
+    offset 15952
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __stubs
+   segname __TEXT
+      addr 0x0000000100004250
+      size 0x0000000000000060
+    offset 16976
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000408
+ reserved1 0 (index into indirect symbol table)
+ reserved2 12 (size of stubs)
 Load command 2
       cmd LC_SEGMENT_64
   cmdsize 152

@@ -38,4 +38,59 @@ public enum OtoolParser {
         }
         return nil
     }
+
+    /// The end of the `__TEXT,__text` section (`addr + size`), relative to
+    /// `textSegmentVMAddr` — the same basis as symbol offsets. Lookups past
+    /// it resolve to nothing rather than to the last symbol. The section
+    /// block follows its segment's load command:
+    ///
+    ///     Section
+    ///       sectname __text
+    ///        segname __TEXT
+    ///           addr 0x0000000100003e50
+    ///           size 0x0000000000000400
+    public static func textSectionEnd(_ output: String, textSegmentVMAddr: UInt64) -> UInt64? {
+        var inSection = false
+        var sectionName: String?
+        var segmentName: String?
+        var address: UInt64?
+        var size: UInt64?
+
+        func textSectionEnd() -> UInt64? {
+            guard sectionName == "__text", segmentName == "__TEXT",
+                  let address, let size, address >= textSegmentVMAddr
+            else { return nil }
+            let (end, overflow) = address.addingReportingOverflow(size)
+            return overflow ? nil : end - textSegmentVMAddr
+        }
+
+        for line in output.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed == "Section" || trimmed.hasPrefix("Load command") {
+                if let end = textSectionEnd() { return end }
+                inSection = trimmed == "Section"
+                sectionName = nil
+                segmentName = nil
+                address = nil
+                size = nil
+                continue
+            }
+            guard inSection else { continue }
+            let fields = trimmed.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+            guard fields.count == 2 else { continue }
+            let value = fields[1].trimmingCharacters(in: .whitespaces)
+            switch fields[0] {
+            case "sectname": sectionName = value
+            case "segname": segmentName = value
+            case "addr": address = hex(value)
+            case "size": size = hex(value)
+            default: break
+            }
+        }
+        return textSectionEnd()
+    }
+
+    private static func hex(_ value: String) -> UInt64? {
+        UInt64(value.hasPrefix("0x") ? String(value.dropFirst(2)) : value, radix: 16)
+    }
 }

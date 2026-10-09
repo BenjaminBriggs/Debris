@@ -16,8 +16,11 @@ enum SVGChart {
         var barClass: String? = nil
     }
 
-    /// Vertical bar chart (metrics histograms, reports-by-version). Labels are
-    /// drawn sparsely; every bar gets a native tooltip. `markClass` tints the
+    /// Vertical bar chart (metrics histograms). The SVG holds only the bars and
+    /// stretches to the card; the peak and the sparse axis labels are HTML
+    /// around it, so text stays one size at any card width (inside a stretched
+    /// viewBox it scaled with the card — 7px in a half-width card, 16px in a
+    /// full-width one). Every bar gets a native tooltip. `markClass` tints the
     /// bars ("", "good", "danger") via the CSS `.mark` variants.
     static func columns(
         _ bars: [Bar], width: Double = 720, height: Double = 180, markClass: String = ""
@@ -26,14 +29,15 @@ enum SVGChart {
             return #"<p class="empty">No data yet</p>"#
         }
         let maxCount = max(bars.map(\.count).max() ?? 1, 1)
-        let plotTop = 18.0
-        let plotBottom = height - 22
+        let plotTop = 1.0
+        let plotBottom = height - 1
         let plotHeight = plotBottom - plotTop
         let slot = width / Double(bars.count)
         let barWidth = max(slot - 4, 1)
         let mark = markClass.isEmpty ? "mark" : "mark \(markClass)"
 
         var marks = ""
+        var labels = ""
         let labelStride = max(bars.count / 8, 1)
         for (index, bar) in bars.enumerated() {
             let x = Double(index) * slot + 2
@@ -54,25 +58,23 @@ enum SVGChart {
                 width="\(f(barWidth))" height="1"><title>\(escape(bar.label)): 0</title></rect>
                 """
             }
-            if index % labelStride == 0 {
-                // Edge labels anchor inward so they don't clip the viewBox.
-                let anchor = index == 0 ? "start" : (index > bars.count - labelStride ? "end" : "middle")
-                let labelX = index == 0 ? x : x + barWidth / 2
-                marks += """
-                <text class="axis" x="\(f(labelX))" y="\(f(height - 6))" \
-                text-anchor="\(anchor)">\(escape(bar.label))</text>
-                """
-            }
+            // One equal-width slot per bar keeps HTML labels under their bars.
+            labels += index % labelStride == 0
+                ? "<span>\(escape(bar.label))</span>"
+                : "<span></span>"
         }
 
         return """
+        <div class="colchart">\
+        <div class="col-peak">\(SVGChart.grouped(maxCount))</div>\
         <svg viewBox="0 0 \(f(width)) \(f(height))" role="img" \
-        aria-label="Bar chart, peak \(maxCount)" preserveAspectRatio="none" class="chart">
+        aria-label="Bar chart, peak \(maxCount)" preserveAspectRatio="none" class="chart col-plot">
         <line class="grid" x1="0" y1="\(f(plotTop))" x2="\(f(width))" y2="\(f(plotTop))"/>
         <line class="grid" x1="0" y1="\(f(plotBottom))" x2="\(f(width))" y2="\(f(plotBottom))"/>
-        <text class="axis" x="0" y="\(f(plotTop - 6))">\(maxCount)</text>
         \(marks)
-        </svg>
+        </svg>\
+        <div class="col-axis">\(labels)</div>\
+        </div>
         """
     }
 
@@ -100,9 +102,12 @@ enum SVGChart {
     }
 
     /// Smoothed area + trend line for a daily series (reports/diagnostics per
-    /// day). `id` disambiguates the arrow marker when several areas share a
-    /// page. Values that matter are captioned as text next to the chart in the
-    /// template, per the "never encode only in geometry" rule.
+    /// day) whose last element is today. Today is still filling, so its
+    /// segment is a faint dashed tail and the arrowhead marks the last complete
+    /// day — a solid line plunged at the end of every chart. `id`
+    /// disambiguates the arrow marker when several areas share a page. Values
+    /// that matter are captioned as text next to the chart in the template,
+    /// per the "never encode only in geometry" rule.
     static func area(
         _ series: [Int], id: String, width: Double = 1140, height: Double = 150
     ) -> String {
@@ -133,6 +138,21 @@ enum SVGChart {
         let areaPath = line + "L\(f(lastX)),\(f(baseline)) L\(f(firstX)),\(f(baseline)) Z"
         let markerID = "arw-\(escapeAttr(id))"
 
+        var complete = line
+        var partial = ""
+        if series.count > 2 {
+            complete = ""
+            for index in series.indices.dropLast() {
+                let (x, y) = point(index)
+                complete += index == 0 ? "M\(f(x)),\(f(y)) " : "L\(f(x)),\(f(y)) "
+            }
+            let (fromX, fromY) = point(series.count - 2)
+            let (toX, toY) = point(series.count - 1)
+            partial = """
+            <path class="trend partial" d="M\(f(fromX)),\(f(fromY)) L\(f(toX)),\(f(toY))"><title>today so far</title></path>
+            """
+        }
+
         return """
         <svg viewBox="0 0 \(f(width)) \(f(height))" role="img" \
         aria-label="Daily trend, peak \(maxValue)" class="chart">
@@ -141,7 +161,7 @@ enum SVGChart {
         <path d="M1,1 L11,6 L1,11 L4,6 Z" class="mark danger"/></marker></defs>
         <line class="grid" x1="\(f(padX))" y1="\(f(baseline))" x2="\(f(width - padX))" y2="\(f(baseline))"/>
         <path class="area" d="\(areaPath)"/>
-        <path class="trend" d="\(line)" marker-end="url(#\(markerID))"/>
+        \(partial)<path class="trend" d="\(complete)" marker-end="url(#\(markerID))"/>
         </svg>
         """
     }
@@ -154,7 +174,8 @@ enum SVGChart {
     /// `tone` tints the line by direction (climbing/steady/falling — the design
     /// colors trends by what they mean); `id` disambiguates the arrowhead
     /// marker when several sparklines share a page, and the arrow is only drawn
-    /// when one is supplied.
+    /// when one is supplied. As in `area`, the last point is today's partial
+    /// bucket: a faint dashed tail, with the arrow on the last complete day.
     static func sparkline(
         _ series: [Int], width: Double = 96, height: Double = 24,
         id: String = "", tone: String = ""
@@ -167,13 +188,22 @@ enum SVGChart {
         let plotH = height - pad * 2
         let stepX = plotW / Double(series.count - 1)
 
+        func point(_ index: Int) -> (Double, Double) {
+            (pad + Double(index) * stepX, pad + plotH * (1 - Double(series[index]) / Double(maxValue)))
+        }
+        let completeCount = series.count > 2 ? series.count - 1 : series.count
         var line = ""
-        for index in series.indices {
-            let x = pad + Double(index) * stepX
-            let y = pad + plotH * (1 - Double(series[index]) / Double(maxValue))
+        for index in 0..<completeCount {
+            let (x, y) = point(index)
             line += index == 0 ? "M\(f(x)),\(f(y)) " : "L\(f(x)),\(f(y)) "
         }
         let sparkClass = tone.isEmpty ? "spark" : "spark \(tone)"
+        var partial = ""
+        if completeCount < series.count {
+            let (fromX, fromY) = point(completeCount - 1)
+            let (toX, toY) = point(completeCount)
+            partial = #"<path class="\#(sparkClass) partial" d="M\#(f(fromX)),\#(f(fromY)) L\#(f(toX)),\#(f(toY))"/>"#
+        }
         var defs = ""
         var markerRef = ""
         if id.isEmpty == false {
@@ -188,7 +218,7 @@ enum SVGChart {
         return """
         <svg viewBox="0 0 \(f(width)) \(f(height))" width="\(f(width))" height="\(f(height))" \
         role="img" aria-label="Daily trend, peak \(maxValue)" class="chart sparkline">\
-        \(defs)<path class="\(sparkClass)" d="\(line)"\(markerRef)/></svg>
+        \(defs)\(partial)<path class="\(sparkClass)" d="\(line)"\(markerRef)/></svg>
         """
     }
 

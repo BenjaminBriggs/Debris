@@ -39,37 +39,21 @@
     <div class="card"><h2>Time to first draw</h2>#unsafeHTML(firstDrawChart)<p class="footnote">seconds · cold launch to first frame</p></div>
     <div class="card"><h2>Optimized time to first draw</h2>#unsafeHTML(optimizedFirstDrawChart)<p class="footnote">seconds · prewarmed launch to first frame</p></div>
 </div>
-
-<div class="card">
-    <h2>Extended launch</h2>
-    #unsafeHTML(extendedLaunchChart)
-    <p class="footnote">seconds · launches that kept loading past first draw</p>
+<div class="grid-2">
+    <div class="card"><h2>Extended launch</h2>#unsafeHTML(extendedLaunchChart)<p class="footnote">seconds · launches that kept loading past first draw</p></div>
 </div>
 
+
+<div class="grid-2">
 <div class="card">
     <h2>Foreground terminations</h2>
     #unsafeHTML(foregroundChart)
-    <table>
-        <thead><tr><th>Cause</th><th class="num">Count</th></tr></thead>
-        <tbody>
-            #for(row in foregroundRows):
-            <tr><td>#(row.label)</td><td class="num">#(row.count)</td></tr>
-            #endfor
-        </tbody>
-    </table>
 </div>
 
 <div class="card">
     <h2>Background terminations</h2>
     #unsafeHTML(backgroundChart)
-    <table>
-        <thead><tr><th>Cause</th><th class="num">Count</th></tr></thead>
-        <tbody>
-            #for(row in backgroundRows):
-            <tr><td>#(row.label)</td><td class="num">#(row.count)</td></tr>
-            #endfor
-        </tbody>
-    </table>
+</div>
 </div>
 #endexport
 #endextend

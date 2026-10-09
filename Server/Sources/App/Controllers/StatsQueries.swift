@@ -596,7 +596,11 @@ enum StatsQueries {
          OR \(ident: table).diagnostic_raw->>'nonFatalMessage' ILIKE \(bind: pattern)
          OR \(ident: table).diagnostic_raw->>'nonFatalKey' ILIKE \(bind: pattern)
          OR EXISTS (
-            SELECT 1 FROM jsonb_each(\(ident: table).call_stack_tree->'binaryInfo') AS binary_info(uuid, info)
+            SELECT 1 FROM jsonb_each(
+                CASE jsonb_typeof(\(ident: table).diagnostic_raw->'callStackTree'->'binaryInfo')
+                    WHEN 'object' THEN \(ident: table).diagnostic_raw->'callStackTree'->'binaryInfo'
+                    ELSE '{}'::jsonb END
+            ) AS binary_info(uuid, info)
             WHERE binary_info.info->>'name' ILIKE \(bind: pattern)
          ))
         """

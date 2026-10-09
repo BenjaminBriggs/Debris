@@ -154,13 +154,10 @@ struct DigestController: RouteCollection, DashboardHelpers {
         let sampleIDs = pool.filter { summary in
             rows.contains { $0.signature == summary.signature }
         }.map(\.sampleID)
-        let samples = sampleIDs.isEmpty
-            ? []
-            : try await CrashReportModel.query(on: db).filter(\.$id ~~ sampleIDs).all()
+        let samples = try await CrashSummary.fetch(ids: sampleIDs, on: db)
         let titleBySignature = Dictionary(
-            uniqueKeysWithValues: samples.compactMap { model in
-                model.signature.map { ($0, summary(for: model)) }
-            }
+            samples.compactMap { row in row.signature.map { ($0, summary(for: row)) } },
+            uniquingKeysWith: { first, _ in first }
         )
         return rows.map { row in
             ClimberRow(

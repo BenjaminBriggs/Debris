@@ -195,7 +195,7 @@ final class NegativePersistenceTests: XCTestCase {
             "app_version", "build_number", "os_version", "device_model",
             "signal", "exception_type", "exception_code", "termination_reason",
             "hang_duration_s", "signature", "window_start", "window_end", "received_on",
-            "call_stack_tree", "diagnostic_raw", "breadcrumbs",
+            "diagnostic_raw", "breadcrumbs",
             "termination_category", "is_testflight_app", "platform", "low_power_mode",
             "install_token", "sample_rate",
         ])

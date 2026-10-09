@@ -58,57 +58,37 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let search = ((try? req.query.get(String.self, at: "q")) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        var query = CrashReportModel.query(on: req.db)
-            .filter(\.$app.$id == appID)
+        // Summary columns only: one row whose jsonb no longer decodes must
+        // not 500 the whole list.
+        var conditions: [SQLQueryString] = ["cr.app_id = \(bind: appID)"]
         if search.isEmpty == false {
-            let clause = StatsQueries.searchClause(
-                pattern: StatsQueries.searchPattern(search))
-            query = query.filter(.sql(embed: "\(clause)"))
+            conditions.append(StatsQueries.searchClause(
+                pattern: StatsQueries.searchPattern(search), table: "cr"))
         }
         if kind.isEmpty == false {
-            query = query.filter(\.$kind == kind)
+            conditions.append("cr.kind = \(bind: kind)")
         }
         if version.isEmpty == false {
-            query = query.filter(\.$appVersion == version)
+            conditions.append("cr.app_version = \(bind: version)")
         }
         if device.isEmpty == false {
-            query = query.filter(\.$deviceModel == device)
+            conditions.append("cr.device_model = \(bind: device)")
         }
         switch channel {
         case .all:
             break
         case .testflight:
-            query = query.filter(\.$isTestFlightApp == true)
+            conditions.append("cr.is_testflight_app = TRUE")
         case .production:
-            query = query.group(.or) { group in
-                group.filter(\.$isTestFlightApp == false)
-                group.filter(\.$isTestFlightApp == nil)
-            }
+            conditions.append("COALESCE(cr.is_testflight_app, FALSE) = FALSE")
         }
         // Row-value comparison against the boundary row's sort key so Postgres
-        // seeks the (received_on, id) index instead of scanning past an
-        // OFFSET. The `before` branch fetches in reverse order (rows nearest
-        // the cursor first) and is flipped back for display below.
-        if let after {
-            query = query
-                .filter(.sql(embed: "(received_on, id) < (\(bind: after.receivedOn), \(bind: after.id))"))
-                .sort(\.$receivedOn, .descending).sort(\.$id, .descending)
-        } else if let before {
-            query = query
-                .filter(.sql(embed: "(received_on, id) > (\(bind: before.receivedOn), \(bind: before.id))"))
-                .sort(\.$receivedOn, .ascending).sort(\.$id, .ascending)
-        } else {
-            query = query.sort(\.$receivedOn, .descending).sort(\.$id, .descending)
-        }
-        let fetched = try await query.range(0..<(DashboardController.pageSize + 1)).all()
-        let hasMore = fetched.count > DashboardController.pageSize
-        var models = Array(fetched.prefix(DashboardController.pageSize))
-        if before != nil { models.reverse() }
-
-        // Whether pages exist beyond each edge of this one. A `before` page
-        // always has an older side: the cursor row itself is on it.
-        let hasOlder = before != nil ? true : hasMore
-        let hasNewer = before != nil ? hasMore : after != nil
+        // seeks the (app_id, received_on, id) index instead of scanning past
+        // an OFFSET.
+        let page = try await CrashSummaryPage.fetch(
+            where: conditions, after: after, before: before,
+            size: DashboardController.pageSize, on: req.db
+        )
 
         // Values originate from client-submitted appVersion; percent-encode so
         // they can't inject extra query parameters into the pagination links.
@@ -119,14 +99,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         if channel != .all { filterQuery += "&channel=\(channel.rawValue)" }
         filterQuery += "&app=\(appID.uuidString)"
         if search.isEmpty == false { filterQuery += "&q=\(urlEncoded(search))" }
-
-        func cursorQuery(_ direction: String, _ model: CrashReportModel?) -> String {
-            guard let model, let id = model.id else { return "" }
-            let cursor = CrashCursor(receivedOn: model.receivedOn, id: id)
-            return "?\(direction)=\(cursor.encoded)\(filterQuery)"
-        }
-        let newerQuery = hasNewer ? cursorQuery("before", models.first) : ""
-        let olderQuery = hasOlder ? cursorQuery("after", models.last) : ""
+        let (newerQuery, olderQuery) = page.links(filterQuery: filterQuery)
 
         // Filter options and the by-kind chart follow the app scope, so a
         // scoped page never offers another app's versions.
@@ -137,7 +110,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
 
         let context = CrashListContext(
-            crashes: models.map(crashRow),
+            crashes: page.rows.map(crashRow),
             newerQuery: newerQuery,
             olderQuery: olderQuery,
             kinds: DiagnosticKind.allCases.map(\.rawValue),

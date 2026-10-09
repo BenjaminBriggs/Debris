@@ -354,7 +354,7 @@ struct IngestController: RouteCollection {
         "app_version", "build_number", "os_version", "device_model",
         "signal", "exception_type", "exception_code", "termination_reason",
         "hang_duration_s", "signature", "window_start", "window_end", "received_on",
-        "call_stack_tree", "diagnostic_raw", "breadcrumbs",
+        "diagnostic_raw", "breadcrumbs",
         "termination_category", "is_testflight_app", "platform", "low_power_mode",
         "install_token", "sample_rate",
     ]
@@ -365,8 +365,8 @@ struct IngestController: RouteCollection {
     static let insertChunkRows = 65_535 / insertColumns.count
 
     /// One row ready to insert: its bind values, its id (to match RETURNING),
-    /// and the bytes it stores — the stack and breadcrumb JSON, which is what
-    /// the daily byte quota charges.
+    /// and the bytes it stores — the diagnostic (stack included) and
+    /// breadcrumb JSON, which is what the daily byte quota charges.
     struct PreparedRow {
         let id: UUID
         let model: CrashReportModel
@@ -387,7 +387,6 @@ struct IngestController: RouteCollection {
             value.map { SQLBind($0) } ?? SQLLiteral.null
         }
         let id = UUID()
-        let callStackJSON = try json(model.callStackTree)
         let diagnosticJSON = try json(model.diagnosticRaw)
         let breadcrumbsJSON = try model.breadcrumbs.map { try json($0) }
         let breadcrumbs: any SQLExpression = breadcrumbsJSON.map { SQLJSONB(json: $0) } ?? SQLLiteral.null
@@ -411,7 +410,6 @@ struct IngestController: RouteCollection {
             SQLBind(model.windowStart),
             SQLBind(model.windowEnd),
             SQLBind(model.receivedOn),
-            SQLJSONB(json: callStackJSON),
             SQLJSONB(json: diagnosticJSON),
             breadcrumbs,
             optional(model.terminationCategory),
@@ -421,8 +419,7 @@ struct IngestController: RouteCollection {
             optional(model.installToken),
             optional(model.sampleRate),
         ]
-        let bytes = callStackJSON.utf8.count + diagnosticJSON.utf8.count
-            + (breadcrumbsJSON?.utf8.count ?? 0)
+        let bytes = diagnosticJSON.utf8.count + (breadcrumbsJSON?.utf8.count ?? 0)
         return PreparedRow(id: id, model: model, values: values, bytes: bytes)
     }
 }

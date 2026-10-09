@@ -341,11 +341,11 @@ final class IngestTests: XCTestCase {
             INSERT INTO crash_reports
                 (id, client_report_id, diagnostic_index, app_id, kind, app_version,
                  build_number, os_version, device_model, window_start, window_end,
-                 received_on, call_stack_tree, diagnostic_raw)
+                 received_on, diagnostic_raw)
             VALUES (\(bind: UUID()), \(bind: UUID()), 0, \(bind: registeredApp.id!),
                     'crash', '1.0.0', '1', 'iPhone OS 18.5 (22F76)', 'iPhone15,3',
                     CURRENT_DATE, CURRENT_DATE, CURRENT_DATE,
-                    '{"callStacks":[]}'::jsonb, '{"kind":"crash"}'::jsonb)
+                    '{"kind":"crash","callStackTree":{"callStacks":[]}}'::jsonb)
             """
         ).run()
 

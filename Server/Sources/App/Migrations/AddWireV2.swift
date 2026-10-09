@@ -16,24 +16,28 @@ import SQLKit
 /// UInt64 is stored via `Int64(bitPattern:)` (see CrashReportModel).
 struct AddWireV2: AsyncMigration {
     func prepare(on database: Database) async throws {
-        if let sql = database as? SQLDatabase {
-            try await sql.raw("DELETE FROM crash_reports").run()
+        try await database.transaction { database in
+            if let sql = database as? SQLDatabase {
+                try await sql.raw("DELETE FROM crash_reports").run()
+            }
+            try await database.schema("crash_reports")
+                .field("termination_category", .string)
+                .field("is_testflight_app", .bool)
+                .field("platform", .string)
+                .field("low_power_mode", .bool)
+                .update()
         }
-        try await database.schema("crash_reports")
-            .field("termination_category", .string)
-            .field("is_testflight_app", .bool)
-            .field("platform", .string)
-            .field("low_power_mode", .bool)
-            .update()
     }
 
     /// Deleted rows are not restorable — acceptable, greenfield.
     func revert(on database: Database) async throws {
-        try await database.schema("crash_reports")
-            .deleteField("termination_category")
-            .deleteField("is_testflight_app")
-            .deleteField("platform")
-            .deleteField("low_power_mode")
-            .update()
+        try await database.transaction { database in
+            try await database.schema("crash_reports")
+                .deleteField("termination_category")
+                .deleteField("is_testflight_app")
+                .deleteField("platform")
+                .deleteField("low_power_mode")
+                .update()
+        }
     }
 }

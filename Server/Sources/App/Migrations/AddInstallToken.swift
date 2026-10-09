@@ -7,20 +7,24 @@ import Fluent
 /// SDK's rotation, not by anything stored here.
 struct AddInstallToken: AsyncMigration {
     func prepare(on database: Database) async throws {
-        try await database.schema("crash_reports")
-            .field("install_token", .uuid)
-            .update()
-        try await database.schema("metrics_reports")
-            .field("install_token", .uuid)
-            .update()
+        try await database.transaction { database in
+            try await database.schema("crash_reports")
+                .field("install_token", .uuid)
+                .update()
+            try await database.schema("metrics_reports")
+                .field("install_token", .uuid)
+                .update()
+        }
     }
 
     func revert(on database: Database) async throws {
-        try await database.schema("crash_reports")
-            .deleteField("install_token")
-            .update()
-        try await database.schema("metrics_reports")
-            .deleteField("install_token")
-            .update()
+        try await database.transaction { database in
+            try await database.schema("crash_reports")
+                .deleteField("install_token")
+                .update()
+            try await database.schema("metrics_reports")
+                .deleteField("install_token")
+                .update()
+        }
     }
 }

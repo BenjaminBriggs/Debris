@@ -8,22 +8,26 @@ import SQLKit
 /// midnight-UTC dates, which cast losslessly.
 struct DayCoarseCrashWindows: AsyncMigration {
     func prepare(on database: Database) async throws {
-        guard let sql = database as? SQLDatabase else { return }
-        try await sql.raw(
-            "ALTER TABLE crash_reports ALTER COLUMN window_start TYPE date USING window_start::date"
-        ).run()
-        try await sql.raw(
-            "ALTER TABLE crash_reports ALTER COLUMN window_end TYPE date USING window_end::date"
-        ).run()
+        try await database.transaction { database in
+            guard let sql = database as? SQLDatabase else { return }
+            try await sql.raw(
+                "ALTER TABLE crash_reports ALTER COLUMN window_start TYPE date USING window_start::date"
+            ).run()
+            try await sql.raw(
+                "ALTER TABLE crash_reports ALTER COLUMN window_end TYPE date USING window_end::date"
+            ).run()
+        }
     }
 
     func revert(on database: Database) async throws {
-        guard let sql = database as? SQLDatabase else { return }
-        try await sql.raw(
-            "ALTER TABLE crash_reports ALTER COLUMN window_start TYPE timestamptz USING window_start::timestamptz"
-        ).run()
-        try await sql.raw(
-            "ALTER TABLE crash_reports ALTER COLUMN window_end TYPE timestamptz USING window_end::timestamptz"
-        ).run()
+        try await database.transaction { database in
+            guard let sql = database as? SQLDatabase else { return }
+            try await sql.raw(
+                "ALTER TABLE crash_reports ALTER COLUMN window_start TYPE timestamptz USING window_start::timestamptz"
+            ).run()
+            try await sql.raw(
+                "ALTER TABLE crash_reports ALTER COLUMN window_end TYPE timestamptz USING window_end::timestamptz"
+            ).run()
+        }
     }
 }

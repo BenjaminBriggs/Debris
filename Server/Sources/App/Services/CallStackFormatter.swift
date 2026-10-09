@@ -22,8 +22,16 @@ enum CallStackFormatter {
         let symbol: String
     }
 
+    /// Symbol lookups use `offset − 1` for every frame that holds a return
+    /// address — all but each root (the faulting PC), and every frame when
+    /// `allReturnAddresses` (a non-fatal's captured stack is return
+    /// addresses throughout). A call that is a function's last instruction
+    /// (to `abort`, `__cxa_throw`, a Swift trap) returns to the *next*
+    /// function's first byte, so the raw offset named the wrong function.
+    /// `text` always shows the raw offset.
     static func threads(
         from tree: CallStackTree,
+        allReturnAddresses: Bool = false,
         symbolicate: (String, UInt64) -> String? = { _, _ in nil }
     ) -> [Thread] {
         tree.threads.enumerated().map { threadIndex, thread in
@@ -33,8 +41,11 @@ enum CallStackFormatter {
             func walk(_ frame: CallStackTree.Frame, depth: Int) {
                 let offset = frame.offsetIntoBinaryTextSegment.map { "0x" + String($0, radix: 16) } ?? "?"
                 let name = frame.binaryUUID.flatMap { tree.binaryInfo[$0]?.name }
+                let isReturnAddress = allReturnAddresses || depth > 0
                 let symbol = frame.binaryUUID.flatMap { uuid in
-                    frame.offsetIntoBinaryTextSegment.flatMap { symbolicate(uuid, $0) }
+                    frame.offsetIntoBinaryTextSegment.flatMap { offset in
+                        symbolicate(uuid, isReturnAddress && offset > 0 ? offset - 1 : offset)
+                    }
                 }
                 rows.append(
                     FrameRow(

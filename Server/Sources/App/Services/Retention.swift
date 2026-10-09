@@ -81,8 +81,7 @@ enum Retention {
     private static func purge(
         table: String, olderThanDays days: Int, batchRows: Int, on database: any Database
     ) async throws -> Int {
-        let cutoff = Calendar(identifier: .gregorian)
-            .date(byAdding: .day, value: -days, to: Date())!
+        let cutoff = cutoff(olderThanDays: days)
         guard let sql = database as? SQLDatabase else {
             throw Abort(.internalServerError, reason: "Retention requires a SQL database")
         }
@@ -258,8 +257,7 @@ enum Retention {
         guard let sql = database as? SQLDatabase else {
             throw Abort(.internalServerError, reason: "Retention requires a SQL database")
         }
-        let cutoff = Calendar(identifier: .gregorian)
-            .date(byAdding: .day, value: -days, to: Date())!
+        let cutoff = cutoff(olderThanDays: days)
         struct CountRow: Decodable { let count: Int }
         let row = try await sql.raw(
             """
@@ -323,8 +321,10 @@ enum Retention {
         )
     }
 
+    /// Exclusive bound for `day < cutoff`: a row from exactly `days` UTC days
+    /// ago is on the deleted side, as the window has always been documented.
     static func cutoff(olderThanDays days: Int, now: Date = Date()) -> Date {
-        Calendar(identifier: .gregorian).date(byAdding: .day, value: -days, to: now)!
+        UTCDay.adding(days: 1 - days, to: UTCDay.today(now: now))
     }
 
     /// Runs a `DELETE … RETURNING 1` and returns how many rows it removed.

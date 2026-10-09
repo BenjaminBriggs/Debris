@@ -1,4 +1,5 @@
 import Fluent
+import SQLKit
 import Foundation
 import Vapor
 
@@ -45,19 +46,26 @@ enum TokenAudit {
     }
 
     /// Deletes every row carrying the token. Returns (crashRows, metricsRows).
+    /// One transaction, and each count is the DELETE's own RETURNING tally,
+    /// so a row arriving mid-purge can't be counted without being deleted
+    /// (or the reverse).
     static func purge(token: UUID, on db: Database) async throws -> (crashes: Int, metrics: Int) {
-        let crashes = try await CrashReportModel.query(on: db)
-            .filter(\.$installToken == token)
-            .count()
-        try await CrashReportModel.query(on: db)
-            .filter(\.$installToken == token)
-            .delete()
-        let metrics = try await MetricsReportModel.query(on: db)
-            .filter(\.$installToken == token)
-            .count()
-        try await MetricsReportModel.query(on: db)
-            .filter(\.$installToken == token)
-            .delete()
-        return (crashes, metrics)
+        try await db.transaction { database in
+            guard let sql = database as? SQLDatabase else {
+                throw Abort(.internalServerError, reason: "Token purge requires a SQL database")
+            }
+            struct Count: Decodable { let count: Int }
+            func purge(_ table: String) async throws -> Int {
+                try await sql.raw(
+                    """
+                    WITH deleted AS (
+                        DELETE FROM \(ident: table) WHERE install_token = \(bind: token) RETURNING 1
+                    )
+                    SELECT count(*)::int AS count FROM deleted
+                    """
+                ).first(decoding: Count.self)?.count ?? 0
+            }
+            return (try await purge("crash_reports"), try await purge("metrics_reports"))
+        }
     }
 }

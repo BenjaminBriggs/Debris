@@ -1,5 +1,6 @@
 import DebrisModels
 import Fluent
+import SQLKit
 import XCTVapor
 
 @testable import App
@@ -124,6 +125,15 @@ final class UserCountsTests: XCTestCase {
         let metrics = try await MetricsReportModel.query(on: app.db).count()
         XCTAssertEqual(crashes, 1)
         XCTAssertEqual(metrics, 1)
+    }
+
+    func testTokenLookupsAreIndexed() async throws {
+        struct Row: Decodable { let indexname: String }
+        let sql = try XCTUnwrap(app.db as? SQLDatabase)
+        let names = try await sql.raw(
+            "SELECT indexname FROM pg_indexes WHERE indexdef LIKE '%(install_token)%'"
+        ).all(decoding: Row.self).map(\.indexname)
+        XCTAssertEqual(Set(names), ["idx_cr_install_token", "idx_mr_install_token"])
     }
 
     func testUsersPerGroupCountsDistinctTokens() async throws {

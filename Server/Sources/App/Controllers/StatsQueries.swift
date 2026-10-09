@@ -333,6 +333,43 @@ enum StatsQueries {
         return try await sql.raw(query).all(decoding: LabelCount.self)
     }
 
+    /// A breakdown bucket with its weighted report count and weighted distinct
+    /// users (install tokens; token-less rows add reports but no users).
+    struct LabelUsersCount: Codable {
+        let label: String
+        let count: Int
+        let users: Int
+    }
+
+    /// One crash group's breakdown by a fixed column, with distinct users per
+    /// bucket — what the group page's k-floor tests, since a bucket is
+    /// identifying by how few *people* are in it, not how few reports (one
+    /// user crashing six times is still one person). `column` is always a
+    /// compile-time constant, never user input.
+    static func groupBreakdown(
+        on db: Database, column: String, signature: String, appID: UUID?, limit: Int = 12
+    ) async throws -> [LabelUsersCount] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        let columnRef = SQLColumn(column)
+        let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
+        return try await sql.raw(
+            """
+            SELECT label,
+                   round(sum(rows_w))::bigint AS count,
+                   COALESCE(round(sum(user_w) FILTER (WHERE install_token IS NOT NULL)), 0)::bigint AS users
+            FROM (
+                SELECT \(columnRef)::text AS label, install_token,
+                       sum(1.0 / COALESCE(sample_rate, 1)) AS rows_w,
+                       max(1.0 / COALESCE(sample_rate, 1)) AS user_w
+                FROM crash_reports
+                WHERE \(columnRef) IS NOT NULL AND signature = \(bind: signature) \(scope)
+                GROUP BY \(columnRef), install_token
+            ) per_token
+            GROUP BY label ORDER BY count DESC, label LIMIT \(literal: limit)
+            """
+        ).all(decoding: LabelUsersCount.self)
+    }
+
     /// OS version distribution, platform-prefixed so iOS and tvOS never merge.
     /// `major: true` folds versions to their leading component ("iOS 27") for
     /// the at-a-glance view; `major: false` keeps the full version

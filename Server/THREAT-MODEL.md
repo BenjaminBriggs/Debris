@@ -55,13 +55,27 @@ touch admin surfaces (`AccessListTests.testMemberCannotManageAccessOrApps`).
 
 - **Small-cohort identification** is the real risk: "1 user" plus an
   `iPhone15,3 / iOS 27.1 / v3.2` breakdown identifies a person to a viewer
-  with out-of-band knowledge. Distinct-user counts and signature-scoped
-  breakdown buckets render `<5` below the floor
-  (`GroupTriageTests.testSmallUserCountsRenderFloored`,
-  `testGroupDetailBreakdownsAreFloored`). Differential-privacy noise was
-  considered and rejected: it falsifies counts developers must trust while
-  the raw rows remain server-side; the display floor is honest about what
-  it hides.
+  with out-of-band knowledge. The display floor covers **aggregates**:
+  - distinct-user counts render `<5` below the floor
+    (`GroupTriageTests.testSmallUserCountsRenderFloored`);
+  - a crash group's version/OS/device breakdown bars render `<5` when the
+    bucket holds fewer than 5 distinct users — users, not reports, so one
+    person crashing six times stays floored, and token-less reports never
+    lift a bucket over it (`GroupTriageTests.testGroupDetailBreakdownsAreFloored`,
+    `KFloorTests.testOneUserCrashingRepeatedlyStaysFloored`,
+    `testFiveUsersShowTheExactReportCount`, `testTokenlessReportsStayFloored`).
+- **What members see by design:** individual reports. The crashes list,
+  its version/device/kind filters, a group's "Recent occurrences" table and
+  crash detail show each report's app version, OS, device model and
+  day-coarse date, whatever the group's size
+  (`KFloorTests.testOccurrenceRowsStayVisibleUnderTheFloor`). Members are
+  the developers debugging the crash; a report they can't read is a report
+  they can't fix. So the floor stops a *glance* at a chart from singling
+  out a cohort; it does not stop a member who sets out to enumerate one.
+  Who is a member is the access list's job.
+- Differential-privacy noise was considered and rejected: it falsifies
+  counts developers must trust while the raw rows remain server-side; the
+  display floor is honest about what it hides.
 - CSV exports carry day-coarse aggregates only — no tokens, no row-level
   payloads (`DashboardTests.testCSVExportsCarryAggregatesOnly`).
 - Admin actions are audited (who rotated which key, who resolved which
@@ -118,10 +132,12 @@ The `dbr_…` key ships in every app bundle: **assume it is public.**
   verbatim. A developer who writes user content into them defeats the
   inventory — the docs say so at every call site, but no machine check can
   read intent. Sizes and counts are capped at ingest.
-- **Operator with out-of-band knowledge** can sometimes attribute a small
-  cohort despite the display floor, because raw rows exist server-side for
-  triage. The floor protects against casual viewers, not the database
-  owner; the token-rotation cap is what bounds the database owner.
+- **Insider with out-of-band knowledge** can sometimes attribute a small
+  cohort despite the display floor: members read per-report rows by design
+  and the operator holds the database. The floor protects aggregate views
+  from casual identification, not against a member or operator who sets
+  out to enumerate; the token-rotation cap is what bounds what any of them
+  can link.
 - **In-window linkability:** within one 30-day epoch, one install's reports
   are linkable to each other by design — that is what distinct-user counts
   cost. The cap is the mitigation, and it is client-enforced.

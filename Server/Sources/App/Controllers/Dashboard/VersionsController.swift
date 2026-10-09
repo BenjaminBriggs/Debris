@@ -147,8 +147,10 @@ struct VersionsController: RouteCollection, DashboardHelpers {
     struct MetricsContext: Codable {
         let appName: String
         let appID: String
-        // Headline crash-free session rate from foreground termination counts
-        // (normal vs abnormal); empty string when there is no denominator yet.
+        // Headline crash-free session rate from production foreground
+        // termination counts (every exit a session; bad-access, abnormal,
+        // illegal-instruction and watchdog exits are crashes); empty string
+        // when there is no denominator yet.
         let crashFreeRate: String
         let oomCount: Int
         let hangChart: String

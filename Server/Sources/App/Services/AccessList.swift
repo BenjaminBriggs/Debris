@@ -61,20 +61,54 @@ enum AccessList {
 
     /// Deletes an entry, refusing to remove the last admin one: revocation is
     /// immediate (roles re-resolve per request), so that would lock every
-    /// admin out with no way back in short of direct DB access.
+    /// admin out with no way back in short of direct DB access. Removals are
+    /// serialized by a transaction-scoped advisory lock — count-then-delete
+    /// is otherwise a race in which two concurrent removals of the last two
+    /// admins both count two and leave none (and an empty list re-opens the
+    /// first-login bootstrap).
     static func remove(id: UUID, on db: Database) async throws {
-        guard let entry = try await DashboardAccessModel.find(id, on: db) else { return }
+        try await db.transaction { tx in
+            try await remove(id: id, inTransaction: tx)
+        }
+    }
+
+    /// The body of `remove`, for a caller already inside a transaction (the
+    /// advisory lock is transaction-scoped and held until it commits).
+    static func remove(id: UUID, inTransaction tx: Database) async throws {
+        if let sql = tx as? SQLDatabase {
+            try await sql.raw(
+                "SELECT pg_advisory_xact_lock(hashtext('debris_access_removal'))"
+            ).run()
+        }
+        guard let entry = try await DashboardAccessModel.find(id, on: tx) else { return }
         if entry.role == DashboardRole.admin.rawValue {
-            let admins = try await DashboardAccessModel.query(on: db)
+            let admins = try await DashboardAccessModel.query(on: tx)
                 .filter(\.$role == DashboardRole.admin.rawValue).count()
             guard admins > 1 else { throw AccessListError.lastAdmin }
         }
-        try await entry.delete(on: db)
+        try await entry.delete(on: tx)
+    }
+
+    static func isEmpty(on db: Database) async throws -> Bool {
+        try await DashboardAccessModel.query(on: db).count() == 0
+    }
+
+    /// Whether first-login-claims-admin may run. Outside production it always
+    /// may (local dex, fresh dev databases). In production an empty list is
+    /// as likely to be a forgotten seed or a restore as a fresh install, and
+    /// on a public IdP whoever signs in first would own the dashboard — so
+    /// the operator must opt in with `DASHBOARD_BOOTSTRAP=true` for the first
+    /// sign-in and unset it afterwards.
+    static func bootstrapPermitted(
+        in environment: Environment, flag: String? = Environment.get("DASHBOARD_BOOTSTRAP")
+    ) -> Bool {
+        guard environment == .production else { return true }
+        return ["1", "true", "yes", "on"].contains(flag?.lowercased() ?? "")
     }
 
     /// Fresh-install bootstrap: an empty access list means nobody could ever
-    /// sign in, so the first authenticated identity claims admin.
-    /// The advisory lock keeps two concurrent first sign-ins from both
+    /// sign in, so the first authenticated identity claims admin — in
+    /// production only when `bootstrapPermitted`. The advisory lock keeps two concurrent first sign-ins from both
     /// observing "empty"; the unlocked pre-check keeps the steady state free.
     static func bootstrapFirstAdmin(email: String, on db: Database) async throws -> DashboardRole? {
         guard try await DashboardAccessModel.query(on: db).count() == 0 else { return nil }

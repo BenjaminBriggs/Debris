@@ -4,6 +4,11 @@ import Leaf
 import Vapor
 
 func configure(_ app: Application) async throws {
+    // Fail closed: production never falls back to development defaults.
+    if app.environment == .production {
+        try ProductionConfig.validate()
+    }
+
     // Privacy: no request/access logging anywhere in this app. Client IPs are
     // never read (`req.remoteAddress` is unused) and must not be logged —
     // NoIPLoggingTests fails if either regresses. A fronting proxy must keep
@@ -71,9 +76,11 @@ func configure(_ app: Application) async throws {
     _ = app.symbolicationCache
 
     // Scheduled retention: purge on boot, then every 24h (RETENTION_MONTHS,
-    // default 6; clamped to 1...24, no disable value). Tests drive the purge
-    // directly, so the scheduler stays off in the test environment.
-    if app.environment != .testing {
+    // default 6; clamped to 1...24, no disable value). Only for `serve`:
+    // lifecycle handlers boot before any command runs, so CLI commands must
+    // not start background passes. Tests drive the purge directly, so the
+    // scheduler stays off in the test environment.
+    if LaunchCommand.runsBackgroundWork(in: app.environment) {
         app.lifecycle.use(RetentionScheduler())
         // Opt-in demo data: seeds once on boot when DEMO_SEED is truthy and the
         // database has no apps yet. Explicit — never runs unless asked for.

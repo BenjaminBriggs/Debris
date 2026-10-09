@@ -17,6 +17,9 @@ adversarial analysis with claim-to-test cross-references.
 The repos must be checked out as siblings — `Package.swift` depends on
 `../Debris` for the shared `DebrisModels` wire contract.
 
+`docker-compose.yml` is the development stack only — production is
+`docker-compose.prod.yml` (see Deployment).
+
 ```sh
 docker compose up -d          # app :8080, postgres :5433, dex :5557, pgadmin :5051
 open http://localhost:8080    # dashboard — sign in via dex (admin@debris.dev / password)
@@ -53,8 +56,11 @@ unless asked for. The data is written through the same model mappers ingest
 uses, so it behaves exactly like real reports.
 
 CI (`.github/workflows/ci.yml`) runs the test suite on Linux against a
-postgres service container and builds the Docker image with the
-parent-directory context; both jobs check out this repo and the sibling
+postgres service container — twice, the second time under
+`TZ=America/Los_Angeles` so day bucketing can't depend on the host's zone —
+and only then builds the Docker image with the parent-directory context.
+Actions are pinned to commit SHAs and base images to digests, with
+Dependabot proposing updates; both jobs check out this repo and the sibling
 [Debris](https://github.com/BenjaminBriggs/Debris) repo side by side so the path dependency resolves.
 Pushes to main publish the image to GHCR as
 `ghcr.io/benjaminbriggs/debrisserver` tagged `sha-<short sha>` and
@@ -304,48 +310,94 @@ the test that fails when each promise regresses — is
 
 ## Backups
 
-The `postgres_data` volume is the entire durability story, so the compose
-stack includes a `backup` sidecar: one `pg_dump -Fc` per day into the
-`backup_data` volume (see [`deploy/backup.sh`](deploy/backup.sh)).
+The `postgres_data` volume is the entire durability story, so both compose
+stacks include a `backup` sidecar: one `pg_dump -Fc` per day into the
+`backup_data` volume (see [`deploy/backup.sh`](deploy/backup.sh)). A failed
+dump is logged and retried an hour later — it never ends the loop — and the
+production stack runs the sidecar with `restart: unless-stopped`.
 
 **Rotation is load-bearing for privacy, not just disk space.** Dump
 archives are the retention leak: the app deletes reports after
 `RETENTION_MONTHS`, but a dump taken before the purge still holds them.
-Backup files therefore age out on the same window (set the sidecar's
-`RETENTION_MONTHS` to match the app's), so nothing outlives the promise by
-more than one window.
+Backup files therefore age out on the same window — the production compose
+file gives the sidecar the app's `RETENTION_MONTHS` — so nothing outlives
+the promise by more than one window. Pruning runs even when dumps fail.
 
-Restore path — rehearse it before you need it:
+**Copy dumps off the host.** A dump on the same disk as `postgres_data`
+dies with it. Sync `backup_data` to object storage or another machine
+(restic, rclone, or your provider's snapshots), and apply the same
+retention window there. To keep that copy unreadable to whoever holds the
+bucket, set `BACKUP_GPG_RECIPIENT_FILE` to an armored GPG *public* key
+mounted into the sidecar (commented volume in `docker-compose.prod.yml`):
+dumps are then written as `debris-<day>.dump.gpg`, and the private key never
+touches the server.
+
+Restore path — rehearse it before you need it. Restore into an empty
+database: `pg_restore --clean` only drops objects that are in the dump, so
+tables a later migration created would survive while `_fluent_migrations`
+rolled back, and the next boot would fail re-creating them.
 
 ```sh
-docker compose exec backup sh -c 'ls -lh /backups'   # pick a dump
-docker compose stop app
-docker compose exec backup pg_restore -h postgres -U admin -d debris \
-    --clean --if-exists /backups/debris-2026-07-15.dump
-docker compose start app
+C="docker compose -f docker-compose.prod.yml"
+$C exec backup sh -c 'ls -lh /backups'             # pick a dump
+$C stop app
+$C exec postgres dropdb -U debris --force debris
+$C exec postgres createdb -U debris debris
+$C exec backup pg_restore -h postgres -U debris -d debris --no-owner \
+    /backups/debris-2026-07-15.dump
+# Encrypted dumps: decrypt where the private key lives, then stream in:
+#   gpg -d debris-2026-07-15.dump.gpg | $C exec -T backup \
+#       pg_restore -h postgres -U debris -d debris --no-owner
+$C start app
 ```
 
+(The dev stack is the same with `docker compose` and user `admin`.)
 Restored rows that are already past the retention window self-heal: the
 boot purge deletes them at the next start. That is expected behavior, not
 data loss — the restore brings back the window, not the leak.
 
 ## Deployment
 
+`docker-compose.yml` is **development only** (fixed passwords, dex,
+pgAdmin, demo data). Production uses
+[`docker-compose.prod.yml`](docker-compose.prod.yml): the published image,
+Postgres with no published port, the backup sidecar, no pgAdmin and no dex,
+the app on `127.0.0.1:8080` only (Docker's port publishing bypasses host
+firewalls), `restart: unless-stopped`, size-capped logs, a 30s stop grace
+period, and a readiness healthcheck:
+
+```sh
+cp deploy/prod.env.example .env && chmod 600 .env    # fill in; never commit
+docker compose -f docker-compose.prod.yml up -d
+```
+
 Serve behind TLS — and behind a proxy that keeps the no-IP promise: a
 default nginx (or any proxy with access logs on) records client IP + path +
 wall-clock time for every report, voiding the privacy properties above at
 the first real deployment. Start from the shipped configs in
-[`deploy/`](deploy/): `Caddyfile` (no access logs unless you add a `log`
-directive — don't) or `nginx.conf` (`access_log off`, error log at `crit`).
-Neither forwards `X-Forwarded-For`/`X-Real-IP` — the app never reads client
-addresses, so strip rather than trust-and-ignore.
+[`deploy/`](deploy/):
 
-Set `DATABASE_URL`, `PUBLIC_BASE_URL` (public HTTPS origin,
-baked into generated plists), the `OIDC_*` auth variables (see above; seed
-the access list via `DASHBOARD_ALLOWED_EMAILS` before the first migration),
-and optionally `LOG_LEVEL`, `INGEST_DAILY_ROW_LIMIT`, and `RETENTION_MONTHS`
-(months of crash and metric reports to keep, 1 month = 30 days; default 6,
-clamped to 1–24 — scheduled purges always run).
+- `Caddyfile` — no access logs (don't add a `log` directive), and a global
+  block that drops Caddy's `http.log.error` logger, which otherwise records
+  the full request (client IP, headers, `X-API-Key`) on every upstream error
+  such as the 502s during a restart. Core Caddy has no rate limiting; see
+  the file's notes.
+- `nginx.conf` — `access_log off`, error log at `crit`, `limit_req` on
+  `/dashboard/login` and `/api/` (keys held in memory only), and
+  `listen 443 ssl http2` so it loads on distro nginx (1.22/1.24).
+
+Both strip client-sent `X-Forwarded-For`/`X-Real-IP`/`Forwarded` (the app
+never reads client addresses, so strip rather than trust-and-ignore) and
+send HSTS.
+
+The app refuses to start in production unless `DATABASE_URL`, an https
+`PUBLIC_BASE_URL` (baked into generated plists), an https `OIDC_ISSUER`, and
+`OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET` are set, and it refuses `DEMO_SEED` and
+`LOG_LEVEL=trace` — every problem is listed at once. Seed the access list via
+`DASHBOARD_ALLOWED_EMAILS` before the first migration (or see
+`DASHBOARD_BOOTSTRAP` above). Optional: `LOG_LEVEL` (default `notice`),
+`INGEST_DAILY_ROW_LIMIT`, and `RETENTION_MONTHS` (months of data to keep,
+1 month = 30 days; default 6, clamped to 1–24 — scheduled purges always run).
 
 Database connection:
 
@@ -359,6 +411,21 @@ Database connection:
   `max_connections`.
 - Every connection runs with `TimeZone=UTC`: day buckets come from
   `CURRENT_DATE`, so they must not follow the server's default zone.
-The Docker entrypoint applies migrations, then starts the server. For image
-builds outside this checkout, pin `DebrisModels` to a tagged git URL instead of
-the path dependency and drop the parent-directory build context.
+
+The image's entrypoint runs `migrate-locked` (migrations under a Postgres
+advisory lock held on a dedicated connection, so replicas serialize and a
+1-vCPU host can't starve it), then `exec`s the server so it receives
+SIGTERM directly; TERM/INT during migrations are forwarded too. The image
+runs as an unprivileged user with a read-only `/app`, ships Swift's
+backtracer for crash backtraces, and has a `HEALTHCHECK` on
+`/api/v1/ready`.
+
+**How the image pins `DebrisModels`:** CI builds from the parent directory
+with the SDK repo checked out beside this one and records that SDK commit
+in the image's `io.debris.sdk-commit` OCI label, so an image is
+reproducible from (server commit, SDK commit) without an SDK release tag
+per server build. Build locally the same way:
+`docker build -f DebrisServer/Dockerfile .` from the directory holding both
+checkouts (`DebrisServer/Dockerfile.dockerignore` keeps `.build`, `.git` and
+`.env` out of the context). Images are only published after the test job
+passes.

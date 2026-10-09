@@ -5,25 +5,78 @@
 # The rotation is load-bearing for privacy, not just disk space: dump
 # archives are the retention leak. The app deletes reports after
 # RETENTION_MONTHS, but a dump taken before the purge still holds them —
-# so backup files age out on the same clock, and nothing outlives the
-# promise by more than one window.
-set -eu
+# so backup files age out on the same clock (give this container the app's
+# RETENTION_MONTHS), and nothing outlives the promise by more than one
+# window.
+#
+# A failed dump (Postgres restarting, disk full, version mismatch) is
+# logged and retried an hour later; it never ends the loop — a backup
+# sidecar that silently exits also stops pruning, so old dumps would
+# outlive the retention promise. Run it with `restart: unless-stopped`
+# anyway.
+#
+# Optional encryption: set BACKUP_GPG_RECIPIENT_FILE to an armored GPG
+# public key mounted into the container; dumps are then written as
+# debris-<day>.dump.gpg and the private key never touches this host.
+#
+# These dumps sit on the same host as the database. Copy /backups off-host
+# (object storage, another machine) — see README ▸ Backups.
+set -u
 
 HOST="${BACKUP_PGHOST:-postgres}"
 USER="${BACKUP_PGUSER:-admin}"
 DB="${BACKUP_PGDATABASE:-debris}"
 MONTHS="${RETENTION_MONTHS:-6}"
 DAYS=$((MONTHS * 30))
+RECIPIENT_FILE="${BACKUP_GPG_RECIPIENT_FILE:-}"
+RETRY_SECONDS="${BACKUP_RETRY_SECONDS:-3600}"
+
+log() {
+    echo "backup: $*"
+}
+
+# One dump; returns non-zero (leaving no partial file behind) on failure.
+dump_once() {
+    stamp="$(date -u +%F)"
+    target="/backups/debris-${stamp}.dump"
+    partial="${target}.partial"
+
+    if ! pg_dump -h "$HOST" -U "$USER" -Fc "$DB" > "$partial"; then
+        rm -f "$partial"
+        return 1
+    fi
+
+    if [ -n "$RECIPIENT_FILE" ]; then
+        if ! gpg --batch --yes --quiet --trust-model always \
+            --recipient-file "$RECIPIENT_FILE" \
+            --output "${partial}.gpg" --encrypt "$partial"; then
+            rm -f "$partial" "${partial}.gpg"
+            return 1
+        fi
+        rm -f "$partial"
+        mv "${partial}.gpg" "${target}.gpg"
+        log "wrote ${target}.gpg"
+    else
+        mv "$partial" "$target"
+        log "wrote ${target}"
+    fi
+}
+
+prune() {
+    log "pruning dumps older than ${DAYS} days (retention window)"
+    find /backups -name 'debris-*.dump' -mtime "+${DAYS}" -delete
+    find /backups -name 'debris-*.dump.gpg' -mtime "+${DAYS}" -delete
+    find /backups -name '*.partial*' -mtime +1 -delete
+}
 
 while true; do
-    STAMP="$(date +%F)"
-    echo "==> pg_dump ${DB} -> /backups/debris-${STAMP}.dump"
-    pg_dump -h "$HOST" -U "$USER" -Fc "$DB" > "/backups/debris-${STAMP}.dump.partial"
-    mv "/backups/debris-${STAMP}.dump.partial" "/backups/debris-${STAMP}.dump"
-
-    echo "==> Pruning dumps older than ${DAYS} days (retention window)"
-    find /backups -name 'debris-*.dump' -mtime "+${DAYS}" -delete
-    find /backups -name '*.partial' -mtime +1 -delete
-
-    sleep 86400
+    if dump_once; then
+        prune
+        sleep 86400
+    else
+        log "pg_dump FAILED; retrying in ${RETRY_SECONDS}s"
+        # Prune even on failure: retention must not depend on dumps working.
+        prune
+        sleep "$RETRY_SECONDS"
+    fi
 done

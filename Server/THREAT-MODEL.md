@@ -28,7 +28,11 @@ default) therefore stores several epochs of *unlinkable* slices, not a
 - No IPs: the app never reads `remoteAddress` and no log line carries a
   peer address even at trace (`NoIPLoggingTests.testNoClientAddressReachesTheLogsAtTrace`,
   `testNoCodeReferencesRemoteAddress`); the shipped reverse-proxy configs
-  (`deploy/`) keep access logs off in front of the app.
+  (`deploy/`) keep access logs off in front of the app, Caddy's config also
+  drops its `http.log.error` logger (which records the client IP and headers
+  on every upstream error), and both strip client-sent forwarding headers.
+  These configs are not machine-checked by the suite; they are validated
+  with `caddy validate` / `nginx -t` when changed.
 - No request details in logs: errors log status and route template only —
   no query string (OIDC `code`/`state` included) and no User-Agent (which
   names the app, build and OS) at any level from debug up (same test);
@@ -56,7 +60,9 @@ reporting (`RetentionPurgeTests`).
 **Operator accountability tooling:** `token-audit <uuid> [--purge]`
 demonstrates a token's full blast radius (`UserCountsTests.testTokenAuditCollectsAndPurgesOnlyTheToken`);
 backup archives rotate on the retention window (`deploy/backup.sh`) because
-a dump taken before a purge is the retention leak.
+a dump taken before a purge is the retention leak — pruning continues even
+while dumps fail, and dumps can be written encrypted to an off-host public
+key so the off-host copy is unreadable to whoever holds the bucket.
 
 ## Adversary: a stranger with an account at the identity provider
 

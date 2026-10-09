@@ -13,7 +13,10 @@ enum Entrypoint {
         } catch {
             app.logger.report(error: error)
             try? await app.asyncShutdown()
-            throw error
+            // Exit, don't rethrow: an error thrown out of main is a runtime
+            // trap — a crash report and a backtrace for what is usually a
+            // configuration problem the line above already explains.
+            exit(1)
         }
         try await app.asyncShutdown()
     }

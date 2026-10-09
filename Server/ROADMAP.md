@@ -15,169 +15,95 @@ file's original numbering.
    configuration and a rehearsed restore.
 4. Both repos' CI are green on every push.
 
-The 2026-09-30 review found the documentation ahead of the code in several
-places. Phases 1–2 close that gap; nothing ships publicly before they land.
+Phases 0–3 of the 2026-09-30 review, and the follow-up findings of the
+2026-10-09 review, landed on `main` on 2026-10-09 (both repos). What remains
+is release mechanics, the soak, and work deliberately deferred.
 
-## Phase 0 — in the working tree now (commit first)
+## Done — 2026-10-09
 
-- **Crash-free sessions counts every foreground crash kind** (bad access,
-  abnormal, illegal instruction, watchdog) with every foreground exit as a
-  session; OOMs are sessions but not crashes. `MetricsQueries` holds the one
-  definition; `channelSums` mirrors it in SQL with a test asserting they
-  agree. Previously only `abnormalTerminationCount` counted, so an
-  all-SIGSEGV app read 100%.
-- **OOMs are counted separately everywhere**: the Versions page and CSV gain
-  an OOMs column, and crash-free *users* no longer treats a memory exception
-  as a crash.
-- SDK: `MetricsMapper` drops the scroll-hitch family (MetricKit 27 has none).
-  The wire field stays nil. `README.md` and `DataInventory.md` still list
-  scroll-hitch — fix in the same commit.
+Every item below is in the code with a test that fails when it regresses
+(cited in THREAT-MODEL.md / README.md / the SDK's Data Inventory).
 
-## Phase 1 — make the stated guarantees true (release blockers)
+- **Wire (both repos).** Call-stack frames travel as a flat per-thread
+  list with a depth per frame — nested JSON failed to encode past ~150–250
+  frames on a cooperative-thread stack and silently dropped deep crashes.
+  `CallStackTree.Limits` is the one shape cap: the SDK trims to it, the
+  server rejects past it, and decoding refuses over-deep lists. Frames
+  carry no absolute `address` (the shared-cache slide linked installs
+  across apps and token epochs). `SampleRateLimits` (0.001…1) is shared.
+- **SDK privacy.** Batches never mix install tokens (adjacent epochs were
+  linked per request); every wire date is a UTC midnight (non-fatals leaked
+  the UTC offset); VM-region info is cut to its first line; uploads use an
+  ephemeral, cookie-less, cache-less session that refuses redirects and
+  sends a fixed `User-Agent`/`Accept-Language`; https-only endpoints
+  (localhost excepted).
+- **SDK reliability.** Ack-gated deletes (a captive portal's 200 is
+  transient), ~4 MB byte-sized batches, 413 halves, 400/422 bisect to the
+  bad report, 401/403/3xx keep the queue; unreadable (pre-unlock) files are
+  skipped, never deleted or re-minted; byte-capped queues; backwards clock;
+  per-bundle macOS container; opt-out re-checked mid-drain; purge resets
+  breadcrumbs and keeps the opt-out marker; save failures surface in
+  `DebrisStatusSnapshot`; non-trapping conversions; injectable reporter
+  with one sampling gate.
+- **debris-symbols.** Refuses stripped inputs, prefers dSYMs, sends
+  `textSectionEnd`, gzip'd ≤8 MB requests with retries, `--soft-fail`,
+  `DEBRIS_SYMBOLS_KEY`, https-only.
+- **Server auth.** OIDC: https + issuer comparison in production,
+  discovery TTL, `azp`; `email_verified` required with any @domain entry;
+  bootstrap needs `DASHBOARD_BOOTSTRAP=true` in production; serialized
+  last-admin removal; sessions on dashboard routes only, `__Host-` cookie,
+  old session row deleted at login; fixed IdP error text.
+- **Server hardening.** Fail-closed production config; no request details
+  in logs (privacy error middleware, no route logging); HSTS, full CSP,
+  `Referrer-Policy`, `no-store`, headers on error responses; bounded
+  `schema_rejections`; byte + row quotas with precheck/settle; string and
+  tree caps; sample-rate validation + CHECK constraints + bigint
+  aggregates; app-scoped dedup keys; transactional migrations.
+- **Server data.** UTC day bucketing everywhere (suite runs under UTC, Los
+  Angeles and Tokyo); true 7/7 digest; production-only, SQL-rounded
+  metrics rate; union denominator for crash-free users; per-app triage and
+  regression state; stable orderings, keyset group pages, dotted version
+  sort, honest 100%; stack stored once; lenient list decoding; cascading
+  app deletes + `delete-app`; k-floor on distinct users with
+  THREAT-MODEL saying exactly what it covers; CSV `\t`/`\r` guard.
+- **Symbolication.** `textSectionEnd`, return-address −1 lookups, name
+  truncation, keep-the-richer-map upserts (`kept`), audited API
+  replacements, one decode at a time, per-map LRU, ≤16 maps per page,
+  narrowed missing-symbols callout.
+- **Ops.** `docker-compose.prod.yml`, healthchecks, hardened image
+  (`.dockerignore`, cache mounts, backtraces, read-only binary), signal-safe
+  entrypoint, `migrate-locked` deadlock fixed, retention only under `serve`
+  and once per replica (advisory lock), retention of audit events /
+  rejections / symbol maps, sized DB pool + CA pinning + UTC sessions,
+  gzip request bodies, proxies that log no client data, resilient backups
+  with optional GPG encryption, a restore that leaves the app bootable, CI
+  that publishes only after tests with SHA-pinned actions.
+- **Dashboard polish.** Consistent page widths, controls and spacing;
+  Apps toolbar; triage form; HTML axis labels on histograms; today's
+  partial bucket drawn as a dashed tail; phone-width layout.
+- MIT license in both repos.
 
-Each item is a claim the docs already make. Small unless marked.
-
-### SDK
-
-- **Uploads must not share the host app's cookie jar or cache.**
-  `BatchUploader` builds its `URLSession` from `.default`, so a server can
-  `Set-Cookie` and receive an identifier that outlives the 30-day token, and
-  the app's own cookies ride along if the endpoint shares a host. Use
-  `.ephemeral`, `httpShouldSetCookies = false`, `httpCookieAcceptPolicy =
-  .never`, `urlCache = nil`. (`ReportUploader.swift`)
-- **Reject redirects.** No delegate refuses `willPerformHTTPRedirection`, so
-  a 3xx forwards `X-API-Key` (and the body on 307/308) to any host. Return
-  nil from the delegate; the 3xx then lands in the permanent-rejection path.
-- **Only delete queue files that fail to *decode*.** `PendingStore` deletes
-  on read failure too; with protection-until-first-unlock, a background
-  launch before unlock wipes the whole queue. Skip unreadable files. Same
-  shape in `InstallTokenStore.read()`, which mints a fresh token per call
-  while the file is unreadable.
-- **Size batches by bytes and stop treating 413/408 as permanent** (medium).
-  Fifty real MetricKit trees can exceed the server's 5 MB cap; today the SDK
-  deletes all fifty on the 413. Split batches at ~4 MB encoded, halve on
-  413, retry 408. Also require the server's JSON `{accepted, duplicates}`
-  body before deleting — a captive portal's 200 HTML currently counts as
-  accepted.
-- **Per-bundle container on macOS.** Non-sandboxed Mac apps resolve
-  `applicationSupportDirectory` to `~/Library/Application Support`, so two
-  apps embedding Debris share one token, one opt-out marker and one queue.
-  Append `Bundle.main.bundleIdentifier` under `Debris/`. One-time migration
-  of the old path is not worth it pre-1.0; document the reset.
-- **Backwards clock.** A token minted while the clock was ahead never
-  rotates; a future `lastDrainDate` makes nothing ever due. Treat "persisted
-  date is in the future" as expired in `InstallTokenStore.identity()` and
-  `UploadCoordinator.drainIfDue()`.
-- **Opt-out mid-drain, purge mid-session.** `drainNow` checks the marker
-  once; with backoff a drain can still upload a minute after the user opted
-  out. Re-check between batches and attempts. `purgeLocalData()` leaves
-  `BreadcrumbStore` holding its in-memory trail and a dead `sessionURL`, so
-  crumbs vanish for the rest of the session and a later `capture()` uploads
-  the pre-purge trail. Reset the actor on purge.
-- Log (don't `try?`-swallow) save failures in both consumers so disk-full is
-  visible in the debug UI.
-
-### Server
-
-- **Cap call-stack size and charge quota by bytes** (medium). The daily
-  quota counts rows and nothing caps frames or threads per tree, so the
-  public ingest key can store 250k five-megabyte rows a day. Add
-  `maxThreads`/`maxFramesPerThread` to `IngestController`'s validation and
-  charge `ingest_quotas` by decoded bytes (or both). THREAT-MODEL's "junk
-  volume is capped" is false until this lands.
-- **Admin bootstrap policy.** With a public IdP and an empty access list,
-  whoever completes OIDC first owns the dashboard (also after a restore to
-  an empty list). In production, refuse first-login-claims-admin unless
-  `DASHBOARD_ALLOWED_EMAILS` seeded the list, or require an explicit
-  `DASHBOARD_BOOTSTRAP=true` that the operator unsets afterwards.
-- **`email_verified` must be true when any `@domain` entry exists** (or
-  unconditionally). Absence is tolerated today, which makes domain entries
-  spoofable on IdPs that let users self-set email. The existing test asserts
-  the permissive behaviour — invert it.
-- **Enforce TLS on the OIDC path.** The id_token is accepted unsigned on the
-  strength of the token endpoint being TLS, but nothing requires `https` on
-  the issuer or `token_endpoint`, and discovery's `issuer` is never compared
-  to the configured one. Require both in `.production`; compare issuers.
-- **Digest window split.** `crashesPerDay(days: 14)` plus `>= today-7` puts
-  8 days in "this week" and 6 in "prior". Make it 7/7 to match the rate
-  split.
-- **Pin day bucketing to UTC.** `receivedOn` uses the process-local
-  `startOfDay`, is bound as timestamptz, cast to DATE in the Postgres
-  session zone, and re-bucketed locally on read. Correct only when all three
-  are UTC. Use a UTC calendar in the models and `paddedDays`, set the
-  session timezone on connect, and run the suite once under
-  `TZ=America/Los_Angeles`.
-- **Make the k-floor honest.** Group detail lists every occurrence with
-  version/OS/device directly under the `<5` bars, and the crashes list's
-  filters enumerate any cohort. Either suppress occurrence rows while the
-  group's user count is under the floor, or remove the floor from
-  THREAT-MODEL's "dashboard viewer" section.
-- Dedup unique keys include `app_id` (`crash_reports`, `metrics_reports`).
-- Last-admin removal runs count-then-delete outside a transaction; two
-  concurrent removals can leave zero admins. Lock or use a guarded DELETE.
-- Retention also purges `admin_events` (actor emails) and bounds
-  `symbol_maps` (per-app cap or age-out by version last-seen).
-
-## Phase 2 — the test that fails when each promise regresses
-
-Add the missing checks so Phase 1 stays fixed; cite each new test name from
-THREAT-MODEL.md, as the existing ones are.
-
-- SDK: an upload request carries no `Cookie`, goes only to the configured
-  host, and a 3xx is not followed (URLProtocol stub). Clock skew in both
-  directions. Unreadable-vs-corrupt queue files. Purge-then-capture uploads
-  nothing from before the purge. A batch over the byte cap splits. The
-  `roll < sampleRate` gate (duplicated in three places, tested nowhere) —
-  inject the stores into `DebrisReporter` so `capture()` is testable end to
-  end.
-- Server: byte-volume DoS is rejected; https required and discovery issuer
-  compared; last-admin race; cross-app dedup; digest 7/7 split; suite under
-  a non-UTC `TZ`; `searchPattern` escaping of `%`/`_`; `purgeStaleQuotas`;
-  symbol-name XSS through crash detail; a floor test that reads the
-  occurrences table.
-- Audit the suite for assertions that codify bugs (the crash-free rate and
-  `email_verified` tests both did).
-
-## Phase 3 — deployable
-
-- **Production compose override.** The only compose file is dev-grade:
-  `admin123` everywhere, Postgres/pgAdmin/dex published on all interfaces,
-  `APP_ENV=development` (no `Secure` cookies), `DEMO_SEED=true`. Ship
-  `docker-compose.prod.yml` with secrets from env/files, no pgAdmin, no
-  dex, no published DB port, and a loud header on the dev file.
-- **Healthcheck.** Nothing wires `/api/v1/ready` into the Dockerfile or
-  compose; add `HEALTHCHECK` and a compose healthcheck so `depends_on`
-  means something.
-- **Pin `DebrisModels`.** Production images should build from a tagged
-  `Debris` git URL with a plain context, as the Dockerfile header says;
-  keep the sibling path for dev via a `Package.swift` env switch or a
-  separate manifest.
-- **Migration on populated tables.** `DayCoarseCrashWindows` rewrites
-  `crash_reports` under `ACCESS EXCLUSIVE`; document it as the one
-  migration that needs a maintenance window, or fold it into the initial
-  schema before the first public release (no deployed data exists yet).
-- **Indexes for the shipped query shapes.** Crashes list is app-scoped but
-  the keyset index is `(received_on, id)`; add `(app_id, received_on, id)`.
-- Quota row lock serializes every ingest commit per app; move the charge to
-  a pre-check plus post-insert settle so a throttled client doesn't pay for
-  a full insert before rollback (small now, matters in a crash storm).
-- Scope the sessions middleware to the dashboard group so ingest requests
-  never touch `_fluent_sessions`.
-- OIDC discovery cache needs a TTL; `aud` array should check `azp`.
-
-## Phase 4 — CI and release mechanics
+## Phase 4 — CI and release mechanics (owner action needed)
 
 - **SDK CI has never run green.** GitHub's `macos-26` images lack Xcode 27.
-  A self-hosted runner on this Mac (Xcode 27.1 is installed) unblocks all
-  four SDK jobs in a day; switch back when `actions/runner-images` ships
-  `Xcode_27*`.
-- Tag SDK **v0.2.0** only after Phases 1–2 and green CI; the README install
-  snippet already references it. Bump the CHANGELOG entry from "unreleased".
-- First post-publish push to DebrisServer exercises GHCR publishing
-  (`sha-*` + `latest`); tag `v0.2.0` there too so the image label and the
-  SDK tag line up.
+  Register a self-hosted runner on this Mac (Xcode 27.1 is installed) and
+  point the four macOS jobs at it; switch back when `actions/runner-images`
+  ships `Xcode_27*`. The Linux DebrisModels job runs on hosted runners.
+- Tag SDK **v0.2.0** once CI is green; bump the CHANGELOG entry from
+  "unreleased".
+- Push DebrisServer to exercise GHCR publishing (`sha-*` + `latest`); tag
+  `v0.2.0` there too so the image label and the SDK tag line up.
 - Decide whether `Debris` goes public (CI notes it is private; the README
   gives a public install URL).
+
+## Decide before 1.0
+
+- Public SDK enums (`DebrisUploadOutcome.Category`, `DebrisError`,
+  `DiagnosticKind`) are exhaustive; adding a case after 1.0 breaks clients
+  that switch on them.
+- Backup encryption supports GPG only (`postgres:17` ships no `age`).
+- The image is single-arch; add arm64 to the publish job if deployments
+  need it.
 
 ## Phase 5 — first real fleet (the 30-day soak)
 

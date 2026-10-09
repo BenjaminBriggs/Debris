@@ -509,3 +509,7 @@ per server build. Build locally the same way:
 checkouts (`DebrisServer/Dockerfile.dockerignore` keeps `.build`, `.git` and
 `.env` out of the context). Images are only published after the test job
 passes.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

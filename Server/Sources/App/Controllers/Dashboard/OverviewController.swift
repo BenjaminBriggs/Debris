@@ -63,7 +63,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let totalOpenGroups: Int
         let totalRegressed: Int
         // Fleet diagnostics-per-day chart + its climbing/steady/falling
-        // headline ("5,921 reports · up ~6% on the previous 30 days").
+        // headline ("5,921 reports in the last 30 days, up 6% week on week").
         let fleetChart: String
         let fleetTrend: String
         let fleetTrendCaption: String
@@ -154,9 +154,10 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         // Fleet-wide, not derived from the paginated card slice — the strip
         // presents these as fleet totals.
         let totalRegressed = try await StatsQueries.regressedGroupTotal(on: req.db)
-        // 60 days: the chart shows the last 30, the earlier 30 are the trend
-        // headline's comparison window.
-        let perDay60 = try await StatsQueries.crashesPerDay(on: req.db, days: 60)
+        let perDay30 = try await StatsQueries.crashesPerDay(on: req.db, days: 30)
+        // Reports can't predate an app's registration (ingest needs its key),
+        // so the earliest registration bounds the fleet's history.
+        let fleetSince = try await AppModel.query(on: req.db).sort(\.$createdOn).first()?.createdOn
         let crashCounts = try await StatsQueries.crashOOMCounts(on: req.db)
         let reportsByApp = try await StatsQueries.countsByApp(on: req.db)
         let dailyByApp = Dictionary(
@@ -220,7 +221,9 @@ struct OverviewController: RouteCollection, DashboardHelpers {
                 days: 30
             ).map(\.count)
             let reports30 = series.reduce(0, +)
-            let trend = Trend.direction(of: series)
+            let trend = Trend.direction(
+                of: series, hasBaseline: Trend.hasBaseline(firstSeen: model.createdOn)
+            )
 
             // "shipped Nd ago" needs a release marker for the latest version;
             // otherwise the card falls back to the registration date.
@@ -247,10 +250,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
                 rateClass: rateClass(prodRateValue),
                 betaRate: betaRate,
                 sessions: sessionCount > 0 ? "\(groupedCount(sessionCount)) sessions" : "",
-                spark: SVGChart.sparkline(
-                    series, width: 156, height: 40,
-                    id: "app-\(id?.uuidString.prefix(8) ?? "x")", tone: trend.rawValue
-                ),
+                spark: SVGChart.sparkline(series, width: 156, height: 40, tone: trend.rawValue),
                 trend: trend.rawValue,
                 reports30: groupedCount(reports30),
                 crashes: groupedCount(counts?.crashes ?? 0),
@@ -270,10 +270,11 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         }
         let fleetRateValue = MetricsQueries.crashFreeRate(sessions: fleetSessions, crashes: fleetCrashes)
 
-        let paddedBars = paddedDays(perDay60, days: 60)
-        let padded60 = paddedBars.map(\.count)
-        let recentSeries = Array(padded60.suffix(30))
-        let headline = trendHeadline(padded60: padded60)
+        let paddedBars = paddedDays(perDay30, days: 30)
+        let recentSeries = paddedBars.map(\.count)
+        let headline = trendHeadline(
+            padded30: recentSeries, hasBaseline: Trend.hasBaseline(firstSeen: fleetSince)
+        )
 
         let context = OverviewContext(
             cards: cards,
@@ -287,7 +288,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             totalReports: groupedCount(recentSeries.reduce(0, +)),
             totalOpenGroups: openGroups.values.reduce(0, +),
             totalRegressed: totalRegressed,
-            fleetChart: SVGChart.fragments(Array(paddedBars.suffix(30))),
+            fleetChart: SVGChart.fragments(paddedBars),
             fleetTrend: headline.word,
             fleetTrendCaption: headline.caption,
             activeTab: "overview",
@@ -299,23 +300,28 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         return try await req.view.render("dashboard", context)
     }
 
-    /// The climbing/steady/falling word plus its caption ("224 reports, up 6%
-    /// on the previous 30 days") for a 60-day padded
-    /// daily series: the last 30 days against the 30 before them.
-    private func trendHeadline(padded60: [Int]) -> (word: String, caption: String) {
-        let recent = padded60.suffix(30).reduce(0, +)
-        let prior = padded60.dropLast(30).suffix(30).reduce(0, +)
-        let word = Trend.direction(of: padded60, window: 30).rawValue
-        var caption = "\(groupedCount(recent)) reports"
-        if prior > 0 {
+    /// The trend word plus its caption ("224 reports in the last 30 days, up
+    /// 6% week on week") for a 30-day padded daily series ending today. The
+    /// word is `Trend.direction`'s — the last 7 complete days against the 7
+    /// before, the same rule as every app card and group row on the page —
+    /// so a headline can't say climbing while every app below says steady.
+    func trendHeadline(padded30: [Int], hasBaseline: Bool) -> (word: String, caption: String) {
+        let complete = padded30.dropLast()
+        let recent = complete.suffix(7).reduce(0, +)
+        let prior = complete.dropLast(7).suffix(7).reduce(0, +)
+        let word = Trend.direction(of: padded30, hasBaseline: hasBaseline).rawValue
+        var caption = "\(groupedCount(padded30.reduce(0, +))) reports in the last 30 days"
+        if hasBaseline == false {
+            caption += ", under two weeks of history to compare"
+        } else if prior > 0 {
             let ratio = Double(recent) / Double(prior)
             let delta = Int((ratio - 1) * 100)
-            if ratio >= 3 { caption += ", about \(Int(ratio.rounded()))× the previous 30 days" }
-            else if delta > 0 { caption += ", up \(delta)% on the previous 30 days" }
-            else if delta < 0 { caption += ", down \(-delta)% on the previous 30 days" }
-            else { caption += ", level with the previous 30 days" }
-        } else {
-            caption += " in the last 30 days"
+            if ratio >= 3 { caption += ", about \(Int(ratio.rounded()))× the week before" }
+            else if delta > 0 { caption += ", up \(delta)% week on week" }
+            else if delta < 0 { caption += ", down \(-delta)% week on week" }
+            else { caption += ", level week on week" }
+        } else if recent > 0 {
+            caption += ", after a week with none"
         }
         return (word, caption)
     }
@@ -334,7 +340,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let regressedCounts = try await StatsQueries.regressedCounts(on: req.db)
         let reportsByApp = try await StatsQueries.countsByApp(on: req.db)
 
-        let perDay60 = try await StatsQueries.crashesPerDay(on: req.db, days: 60, appID: appID)
+        let perDay30 = try await StatsQueries.crashesPerDay(on: req.db, days: 30, appID: appID)
         let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
         let osMajor = try await StatsQueries.osVersionCounts(on: req.db, appID: appID, major: true)
         let osFull = try await StatsQueries.osVersionCounts(on: req.db, appID: appID, major: false, limit: nil)
@@ -381,8 +387,11 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         func bars(_ counts: [StatsQueries.LabelCount]) -> [SVGChart.Bar] {
             counts.map { .init(label: $0.label, count: $0.count) }
         }
-        let paddedBars = paddedDays(perDay60, days: 60)
-        let headline = trendHeadline(padded60: paddedBars.map(\.count))
+        let paddedBars = paddedDays(perDay30, days: 30)
+        let headline = trendHeadline(
+            padded30: paddedBars.map(\.count),
+            hasBaseline: Trend.hasBaseline(firstSeen: app.createdOn)
+        )
 
         let context = SingleAppOverviewContext(
             appName: app.name,
@@ -409,7 +418,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             }),
             latestAdoption: adoptionShare(adoption, version: latestVersion),
             latestShipped: latestShipped,
-            perDayChart: SVGChart.fragments(Array(paddedBars.suffix(30))),
+            perDayChart: SVGChart.fragments(paddedBars),
             perDayTrend: headline.word,
             perDayCaption: headline.caption,
             kindBars: SVGChart.rows(byKind.map {

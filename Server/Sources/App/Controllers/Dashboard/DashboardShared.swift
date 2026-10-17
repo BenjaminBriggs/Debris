@@ -51,7 +51,7 @@ struct GroupRow: Codable {
     let title: String
     let state: String
     // 30-day daily sparkline (empty = no recent signal, em dash) and its
-    // climbing/steady/falling direction label.
+    // climbing/steady/falling/new direction label.
     let trendSpark: String
     let trend: String
     /// Distinct install tokens over the last 30 days, k-floored: "" (no
@@ -134,7 +134,9 @@ extension DashboardHelpers {
                     .map { StatsQueries.DayCount(day: $0.day, count: $0.count) },
                 days: 30
             ).map(\.count)
-            let trend = Trend.direction(of: series)
+            let trend = Trend.direction(
+                of: series, hasBaseline: Trend.hasBaseline(firstSeen: summary.firstSeen)
+            )
             return GroupRow(
                 signature: summary.signature,
                 shortSignature: String(summary.signature.prefix(12)),
@@ -145,9 +147,7 @@ extension DashboardHelpers {
                 lastSeen: dayString(summary.lastSeen),
                 title: sample.map(self.summary(for:)) ?? summary.signature,
                 state: summary.state,
-                trendSpark: SVGChart.sparkline(
-                    series, id: "g-\(summary.signature.prefix(12))", tone: trend.rawValue
-                ),
+                trendSpark: SVGChart.sparkline(series, tone: trend.rawValue),
                 trend: trend.rawValue,
                 users: userCountDisplay(usersBySignature[summary.signature] ?? 0),
                 assignee: summary.assignee ?? ""

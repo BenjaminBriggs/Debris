@@ -45,6 +45,14 @@ final class DemoDataTests: XCTestCase {
         let distinctDays = try await CrashReportModel.query(on: app.db).all(\.$receivedOn)
         XCTAssertGreaterThan(Set(distinctDays).count, 5)
 
+        // Each app is registered no later than its oldest report, as ingest
+        // requires — so the demo's trends have a baseline instead of
+        // reading "new" for a fortnight.
+        let oldest = try XCTUnwrap(distinctDays.min())
+        let registrations = try await AppModel.query(on: app.db).all(\.$createdOn)
+        XCTAssertTrue(registrations.allSatisfy { $0 <= oldest })
+        XCTAssertTrue(registrations.allSatisfy { Trend.hasBaseline(firstSeen: $0) })
+
         // Signatures cluster crashes into multiple groups.
         let groups = try await StatsQueries.groups(on: app.db, limit: 100, filter: .all)
         XCTAssertGreaterThan(groups.count, 1)

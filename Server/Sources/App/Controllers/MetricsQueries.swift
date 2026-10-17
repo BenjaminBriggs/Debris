@@ -219,7 +219,11 @@ enum MetricsQueries {
         }
     }
 
-    static func channelSums(on db: Database, days: Int = 30) async throws -> [ChannelSums] {
+    /// `days` days of reports ending `endingDaysAgo` days before today
+    /// (0 includes today; the digest passes 1 to compare complete days).
+    static func channelSums(
+        on db: Database, days: Int = 30, endingDaysAgo: Int = 0
+    ) async throws -> [ChannelSums] {
         guard let sql = db as? SQLDatabase else { return [] }
         // The same weighted sums terminationSums selects.
         let columns = [
@@ -232,7 +236,8 @@ enum MetricsQueries {
                    COALESCE(is_testflight_app, FALSE) AS is_testflight,
                    \(unsafeRaw: columns)
             FROM metrics_reports
-            WHERE received_on > CURRENT_DATE - \(literal: days)
+            WHERE received_on > CURRENT_DATE - \(literal: days + endingDaysAgo)
+              AND received_on <= CURRENT_DATE - \(literal: endingDaysAgo)
             GROUP BY app_id, app_version, COALESCE(is_testflight_app, FALSE)
             """
         ).all(decoding: ChannelSums.self)

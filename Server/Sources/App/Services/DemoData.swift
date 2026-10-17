@@ -56,6 +56,11 @@ enum DemoData {
         for spec in appSpecs {
             let app = try await AppRegistration.register(name: spec.name, bundleID: spec.bundleID, on: db)
             guard let appID = app.id else { continue }
+            // Registered before its oldest seeded report, as a real app must
+            // be (ingest needs its key) — trends treat registration as the
+            // start of an app's history.
+            app.createdOn = day(30)
+            try await app.save(on: db)
             logger?.info("DemoData: seeding \(spec.name)")
 
             // A pool of active install tokens (distinct devices). A small slice

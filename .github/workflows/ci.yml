@@ -11,15 +11,11 @@ permissions:
 
 # The SDK targets the 27 SDKs (MetricKit.DiagnosticReport etc.), so every
 # macOS job needs Xcode 27; pre-27 toolchains fail with "no type named
-# 'DiagnosticReport' in module 'MetricKit'". The image ships it as Xcode_27*
-# (beta suffix varies), hence the glob in the select step.
-#
-# GitHub's macos-26 images don't ship Xcode 27 yet, so the four macOS jobs
-# fail at "Select Xcode 27". To run them now, register a self-hosted macOS
-# runner with Xcode 27 installed (repo Settings > Actions > Runners — this
-# needs the repository owner) and change their `runs-on` to
-# `[self-hosted, macOS]`; switch back once actions/runner-images ships
-# Xcode_27*. Actions are pinned to full commit SHAs (tag in the comment).
+# 'DiagnosticReport' in module 'MetricKit'". They run on GitHub's `xcode-27`
+# image (macOS 27, preview: actions/runner-images#14404), which also ships
+# 27.x betas, so the select step pins the 27.1 release rather than globbing
+# for the newest. Move to `macos-27` once that label is GA. Actions are
+# pinned to full commit SHAs (tag in the comment).
 jobs:
   linux-models:
     # DebrisServer builds DebrisModels on Linux; the manifest exposes only
@@ -35,39 +31,26 @@ jobs:
 
   test-macos:
     name: swift build & test (macOS host)
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
-        run: |
-          XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"
-          if [ -z "$XCODE" ]; then
-            echo "::error::No Xcode 27 on this runner image yet — the SDK needs the 27 SDKs (typed MetricKit) and cannot build with $(ls -d /Applications/Xcode_2* | sort -V | tail -n 1). Re-run once actions/runner-images ships an Xcode 27 beta."
-            exit 1
-          fi
-          sudo xcode-select -s "$XCODE"
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app
       - name: Build
         run: swift build
-      # The DiagnosticMapper suite is @available(macOS 27)-gated and skips on
-      # this macOS 26 host; it executes for real in the ios-simulator-test job
-      # below. This job still covers DebrisModels/DebrisSymbolsKit and the
-      # non-MetricKit Debris tests.
+      # The xcode-27 image runs macOS 27, so the @available(macOS 27)-gated
+      # DiagnosticMapper suite executes here too, not only in the
+      # ios-simulator-test job below.
       - name: Test
         run: swift test
 
   ios-simulator-test:
     name: iOS 27 simulator tests (full suite)
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
-        run: |
-          XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"
-          if [ -z "$XCODE" ]; then
-            echo "::error::No Xcode 27 on this runner image yet — the SDK needs the 27 SDKs (typed MetricKit) and cannot build with $(ls -d /Applications/Xcode_2* | sort -V | tail -n 1). Re-run once actions/runner-images ships an Xcode 27 beta."
-            exit 1
-          fi
-          sudo xcode-select -s "$XCODE"
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app
       # A freshly created device targeted by id is deterministic;
       # 'OS=27.0' destination matching against pre-provisioned devices is
       # not reliable across Xcode 27 betas.
@@ -95,17 +78,11 @@ jobs:
     # unavailable; Debris must keep compiling into tvOS targets as an empty
     # module so multiplatform packages that depend on it keep building.
     name: tvOS build (empty-module compatibility)
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
-        run: |
-          XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"
-          if [ -z "$XCODE" ]; then
-            echo "::error::No Xcode 27 on this runner image yet — the SDK needs the 27 SDKs (typed MetricKit) and cannot build with $(ls -d /Applications/Xcode_2* | sort -V | tail -n 1). Re-run once actions/runner-images ships an Xcode 27 beta."
-            exit 1
-          fi
-          sudo xcode-select -s "$XCODE"
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app
       - name: Build Debris for tvOS Simulator
         run: |
           xcodebuild build -scheme Debris \
@@ -116,17 +93,11 @@ jobs:
     # metrics wiring is #if !os(visionOS)-gated. This job keeps the
     # GettingStarted claim honest.
     name: visionOS build
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
-        run: |
-          XCODE="$(ls -d /Applications/Xcode_27* 2>/dev/null | sort -V | tail -n 1)"
-          if [ -z "$XCODE" ]; then
-            echo "::error::No Xcode 27 on this runner image yet — the SDK needs the 27 SDKs (typed MetricKit) and cannot build with $(ls -d /Applications/Xcode_2* | sort -V | tail -n 1). Re-run once actions/runner-images ships an Xcode 27 beta."
-            exit 1
-          fi
-          sudo xcode-select -s "$XCODE"
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app
       - name: Build Debris for visionOS Simulator
         run: |
           xcodebuild build -scheme Debris \

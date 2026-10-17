@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>Overview</h1>
-        <div class="sub">#(appCount) apps, production builds, last 30 days</div>
+        <div class="sub">#(appCount) apps, last 30 days. Rates and crash counts are production builds; diagnostics and groups include TestFlight.</div>
     </div>
 </div>
 
@@ -44,7 +44,7 @@
         <div>
             <div class="name-row">
                 <span class="name">#(card.name)</span>
-                #if(card.latestVersion != ""):<span class="badge #(card.pillClass)">#(card.latestVersion) latest</span>#endif
+                #if(card.latestVersion != ""):<span class="badge #(card.pillClass)">#(card.latestVersion) #(card.pillLabel)</span>#endif
                 #if(card.regressed > 0):<span class="badge badge-regressed">regressed #(card.regressed)</span>#endif
             </div>
             <div class="bundle">#(card.bundleID)</div>

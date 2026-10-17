@@ -37,8 +37,9 @@
         <input type="hidden" name="csrfToken" value="#(csrfToken)">
         <input type="hidden" name="app" value="#(selectedAppID)">
         <input type="hidden" name="action" value="resolve">
-        <label>Fixed in version
+        <label>Resolve in version
             <input type="text" name="version" value="#(latestVersion)">
+            <span class="field-note">Prefilled with the newest version that reported it. A report from any later version reopens the group.</span>
         </label>
         <label>Assignee
             <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix">

@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>#(appName)</h1>
-        <div class="sub">Production builds, last 30 days</div>
+        <div class="sub">Last 30 days. Rates and the ledger are production builds; diagnostics, groups and breakdowns include TestFlight.</div>
     </div>
     <a class="aside" href="/dashboard">All apps</a>
 </div>
@@ -46,6 +46,7 @@
         #if(latestVersion != ""):
         <div class="release-id">
             <span class="version">#(latestVersion)</span>
+            #if(latestIsBeta):<span class="badge pill-beta">beta</span>#endif
             #if(latestRegressed > 0):<span class="badge badge-regressed">regressed #(latestRegressed)</span>#endif
         </div>
         <div class="figures">
@@ -59,9 +60,14 @@
             </div>
         </div>
         <div class="links"><a href="/dashboard/apps/#(appID)/versions">Compare releases</a></div>
+        #if(latestIsBeta):
+        <p class="footnote">Only TestFlight builds have reported this version, so
+        it has no production sessions or devices to measure yet.</p>
+        #else:
         <p class="footnote">This version&rsquo;s own production sessions, and its
         share of production devices. The release date comes from the first
         <span class="mono">debris-symbols</span> upload or the Releases page.</p>
+        #endif
         #else:
         <p class="empty">No versions seen yet. The first crash or metric report will fill this in.</p>
         #endif
@@ -75,7 +81,7 @@
         <div class="caption">#if(betaCrashes > 0):Plus #(betaCrashes) on TestFlight#else:Production#endif</div>
     </div>
     <div>
-        <div class="label">Out-of-memory exits</div>
+        <div class="label">Out-of-memory reports</div>
         <div class="value">#(ooms)</div>
         <div class="caption">#if(betaOOMs > 0):Plus #(betaOOMs) on TestFlight#else:Production#endif</div>
     </div>
@@ -114,7 +120,7 @@
             #for(group in topGroups):
             <tr>
                 <td class="primary"><a href="/dashboard/groups/#(group.signature)?app=#(selectedAppID)">#(group.title)</a></td>
-                <td><span class="badge kind-#(group.kind)">#(group.kind)</span></td>
+                <td><span class="badge kind-#(group.kind)">#(group.kindLabel)</span></td>
                 <td class="trend-cell">#if(group.trendSpark != ""):#unsafeHTML(group.trendSpark)<span class="trend-label #(group.trend)">#(group.trend)</span>#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#(group.count)</td>
                 <td class="num">#if(group.users != ""):#(group.users)#else:<span class="muted">&mdash;</span>#endif</td>

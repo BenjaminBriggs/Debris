@@ -16,7 +16,7 @@
         <select name="kind">
             <option value="">All</option>
             #for(kind in kinds):
-            <option value="#(kind)" #if(kind == selectedKind):selected#endif>#(kind)</option>
+            <option value="#(kind.value)" #if(kind.value == selectedKind):selected#endif>#(kind.label)</option>
             #endfor
         </select>
     </label>
@@ -67,7 +67,7 @@
             #for(crash in crashes):
             <tr>
                 <td class="primary"><a href="/dashboard/crashes/#(crash.id)">#(crash.summary)</a></td>
-                <td><span class="badge kind-#(crash.kind)">#(crash.kind)</span></td>
+                <td><span class="badge kind-#(crash.kind)">#(crash.kindLabel)</span></td>
                 <td>#(crash.appVersion)</td>
                 <td>#(crash.osVersion)</td>
                 <td>#(crash.deviceModel)</td>

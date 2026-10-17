@@ -561,6 +561,44 @@ enum StatsQueries {
         return latest.mapValues(\.appVersion)
     }
 
+    /// The apps whose given version (normally `latestVersions`) has only
+    /// TestFlight reports, crash or metrics — the purple "beta" pill instead
+    /// of "latest", as on the Releases page, so a beta's em-dash production
+    /// figures read as "no production yet" rather than missing data. A NULL
+    /// channel counts as production, as everywhere else.
+    static func testFlightOnly(on db: Database, versions: [UUID: String]) async throws -> Set<UUID> {
+        guard let sql = db as? SQLDatabase, versions.isEmpty == false else { return [] }
+        struct Row: Codable {
+            let appID: UUID
+            let appVersion: String
+            let testFlightOnly: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case appID = "app_id"
+                case appVersion = "app_version"
+                case testFlightOnly = "testflight_only"
+            }
+        }
+        let appIDs = Array(versions.keys)
+        let names = Array(Set(versions.values))
+        let rows = try await sql.raw(
+            """
+            SELECT app_id, app_version, bool_and(testflight) AS testflight_only
+            FROM (
+                SELECT app_id, app_version, COALESCE(is_testflight_app, FALSE) AS testflight
+                FROM crash_reports
+                WHERE app_id IN (\(binds: appIDs)) AND app_version IN (\(binds: names))
+                UNION ALL
+                SELECT app_id, app_version, COALESCE(is_testflight_app, FALSE)
+                FROM metrics_reports
+                WHERE app_id IN (\(binds: appIDs)) AND app_version IN (\(binds: names))
+            ) u
+            GROUP BY app_id, app_version
+            """
+        ).all(decoding: Row.self)
+        return Set(rows.filter { $0.testFlightOnly && versions[$0.appID] == $0.appVersion }.map(\.appID))
+    }
+
     /// How many regressed groups have occurrences in each (app, version) —
     /// the overview's "did the latest release bring something back" marker.
     struct RegressedCount: Codable {

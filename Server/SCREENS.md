@@ -134,7 +134,7 @@ target), then crash-free users, TestFlight rate, and total diagnostics; a
 **latest release card** (version, regressed badge, that version's *own*
 production crash-free rate from its termination sums — a dash for a
 TestFlight-only build — device-share adoption, "shipped Nd ago" from the
-release marker, link to Releases); a **ledger** (crashes, OOM exits, open
+release marker, link to Releases); a **ledger** (crashes, out-of-memory reports, open
 groups, production sessions — production counts with a "Plus n on
 TestFlight" caption, never blended); the **diagnostics-per-day** debris
 field with the same trend headline as the fleet page; **top crash groups**
@@ -221,7 +221,8 @@ CSV export; link to the performance metrics page.
 
 "Performance metrics": daily MetricKit families with an optional version
 filter. Shows a ledger of the production crash-free session rate (tinted by
-threshold) and OOM exits, then histograms in two sections — Responsiveness
+threshold) and out-of-memory terminations (MetricKit's counts — not the
+overview's OOM diagnostic reports, which is why the labels differ), then histograms in two sections — Responsiveness
 (hang time, resume time) and Launch (time to first draw, prewarmed first
 draw, extended launch), each captioned with its unit — and Terminations
 (foreground/background bars with counts).

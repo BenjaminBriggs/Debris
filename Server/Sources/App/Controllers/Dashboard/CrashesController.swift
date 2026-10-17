@@ -11,13 +11,19 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         routes.get("crashes", ":id", use: crashDetail)
     }
 
+    struct KindOption: Codable {
+        let value: String
+        let label: String
+    }
+
     struct CrashListContext: Codable {
         let crashes: [CrashRow]
         /// Full query strings (leading "?") for the pagination links; empty
         /// string means the link is not shown.
         let newerQuery: String
         let olderQuery: String
-        let kinds: [String]
+        /// Filter options: raw value submitted, display name shown.
+        let kinds: [KindOption]
         let versions: [String]
         let devices: [String]
         let kindBars: String
@@ -113,11 +119,14 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             crashes: page.rows.map(crashRow),
             newerQuery: newerQuery,
             olderQuery: olderQuery,
-            kinds: DiagnosticKind.allCases.map(\.rawValue),
+            kinds: DiagnosticKind.allCases.map { KindOption(value: $0.rawValue, label: $0.displayName) },
             versions: versions.map(\.label),
             devices: devices.map(\.label),
             kindBars: SVGChart.rows(byKind.map {
-                .init(label: $0.label, count: $0.count, barClass: "kind-\($0.label)")
+                .init(
+                    label: DiagnosticKind.displayName(for: $0.label), count: $0.count,
+                    barClass: "kind-\($0.label)"
+                )
             }),
             selectedKind: kind,
             selectedVersion: version,
@@ -203,6 +212,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
     struct CrashDetailContext: Codable {
         let id: String
         let kind: String
+        let kindLabel: String
         let summary: String
         let signature: String
         let appVersion: String
@@ -266,6 +276,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let context = CrashDetailContext(
             id: model.id?.uuidString ?? "",
             kind: model.kind,
+            kindLabel: DiagnosticKind.displayName(for: model.kind),
             summary: summary(for: model),
             signature: model.signature ?? "",
             appVersion: model.appVersion,

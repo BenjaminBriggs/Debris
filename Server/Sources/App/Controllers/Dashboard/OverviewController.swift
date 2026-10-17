@@ -20,9 +20,13 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let bundleID: String
         /// "" when the app has no versioned reports yet (no pill).
         let latestVersion: String
-        /// "pill-latest" (teal) normally; "" leaves the default grey badge
-        /// for an app with no signal yet.
+        /// "pill-latest" (teal) normally, "pill-beta" (violet) when the latest
+        /// version is TestFlight-only; "" leaves the default grey badge for an
+        /// app with no signal yet.
         let pillClass: String
+        /// "latest", or "beta" for a TestFlight-only latest version — the
+        /// Releases page's pill, so the two pages never disagree.
+        let pillLabel: String
         /// Regressed groups in the latest release — the card's red badge.
         let regressed: Int
         /// "5,204 diagnostics, shipped 3d ago" / "registered 2026-03-03".
@@ -97,6 +101,9 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let betaOOMs: Int
         let openGroups: Int
         let latestVersion: String
+        /// The latest version is TestFlight-only: a violet "beta" pill, and
+        /// the card says why its production figures are dashes.
+        let latestIsBeta: Bool
         let latestRegressed: Int
         /// The latest version's own production crash-free sessions (its
         /// termination sums, not the app-wide rate) and tint; "" without a
@@ -164,6 +171,9 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             grouping: try await StatsQueries.perAppDailyCounts(on: req.db), by: \.appID
         )
         let pageAppIDs = pageApps.compactMap(\.id)
+        let betaLatest = try await StatsQueries.testFlightOnly(
+            on: req.db, versions: latestVersions.filter { pageAppIDs.contains($0.key) }
+        )
         let markers = pageAppIDs.isEmpty ? [] : try await ReleaseMarkerModel.query(on: req.db)
             .filter(\.$app.$id ~~ pageAppIDs).all()
 
@@ -202,6 +212,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let cards = pageApps.map { model -> AppCard in
             let id = model.id
             let latest = id.flatMap { latestVersions[$0] } ?? ""
+            let latestIsBeta = id.map { betaLatest.contains($0) } ?? false
             let regressed = id.flatMap { regressedByVersion[versionKey($0, latest)] } ?? 0
             let prod = id.flatMap { prodSessions[$0] }
             let prodRateValue = prod.flatMap {
@@ -242,7 +253,9 @@ struct OverviewController: RouteCollection, DashboardHelpers {
                 name: model.name,
                 bundleID: model.bundleID,
                 latestVersion: latest,
-                pillClass: prodRate.isEmpty && reports30 == 0 ? "" : "pill-latest",
+                pillClass: prodRate.isEmpty && reports30 == 0
+                    ? "" : (latestIsBeta ? "pill-beta" : "pill-latest"),
+                pillLabel: latestIsBeta ? "beta" : "latest",
                 regressed: regressed,
                 meta: metaParts.joined(separator: ", "),
                 degraded: prodRate.isEmpty && reports30 == 0,
@@ -371,6 +384,9 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         } ?? ""
 
         let latestVersion = latestVersions[appID] ?? ""
+        let latestIsBeta = latestVersion.isEmpty ? false : try await StatsQueries.testFlightOnly(
+            on: req.db, versions: [appID: latestVersion]
+        ).contains(appID)
         let latestRegressed = regressedCounts.first {
             $0.appID == appID && $0.appVersion == latestVersion
         }?.count ?? 0
@@ -411,6 +427,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             betaOOMs: betaOOMs,
             openGroups: openGroups[appID] ?? 0,
             latestVersion: latestVersion,
+            latestIsBeta: latestIsBeta,
             latestRegressed: latestRegressed,
             latestRate: latestSums.map { rate(sessions: $0.sessions, crashes: $0.crashes) } ?? "",
             latestRateClass: rateClass(latestSums.flatMap {
@@ -422,7 +439,10 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             perDayTrend: headline.word,
             perDayCaption: headline.caption,
             kindBars: SVGChart.rows(byKind.map {
-                .init(label: $0.label, count: $0.count, barClass: "kind-\($0.label)")
+                .init(
+                    label: DiagnosticKind.displayName(for: $0.label), count: $0.count,
+                    barClass: "kind-\($0.label)"
+                )
             }),
             osDonut: SVGChart.donut(
                 bars(osMajor),

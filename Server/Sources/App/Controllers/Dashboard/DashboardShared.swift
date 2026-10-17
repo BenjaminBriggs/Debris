@@ -43,7 +43,9 @@ struct NavApp: Codable {
 struct GroupRow: Codable {
     let signature: String
     let shortSignature: String
+    /// Raw kind (the badge's CSS class) and what the badge says.
     let kind: String
+    let kindLabel: String
     let count: Int
     let versions: Int
     let firstSeen: String
@@ -66,6 +68,7 @@ struct GroupRow: Codable {
 struct CrashRow: Codable {
     let id: String
     let kind: String
+    let kindLabel: String
     let summary: String
     let appVersion: String
     let osVersion: String
@@ -141,6 +144,7 @@ extension DashboardHelpers {
                 signature: summary.signature,
                 shortSignature: String(summary.signature.prefix(12)),
                 kind: summary.kind,
+                kindLabel: DiagnosticKind.displayName(for: summary.kind),
                 count: summary.count,
                 versions: summary.versions,
                 firstSeen: dayString(summary.firstSeen),
@@ -244,6 +248,7 @@ extension DashboardHelpers {
         CrashRow(
             id: row.id.uuidString,
             kind: row.kind,
+            kindLabel: DiagnosticKind.displayName(for: row.kind),
             summary: summary(for: row),
             appVersion: row.appVersion,
             osVersion: row.osVersion,

@@ -304,23 +304,30 @@ final class VersionsTests: XCTestCase {
                 // seeded), symbols coverage ("no maps" — nothing uploaded),
                 // crashes, OOMs, hangs, groups, new groups, first/last seen.
                 let channel = "<td class=\"chan-cell\"><span class=\"badge chan-prod\">Prod</span></td>"
-                let placeholders = "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
-                    + "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>"
-                    + "<td class=\"num\"><span class=\"badge\">no maps</span></td>"
+                // Rows are joined arrays, not `+` chains: long chains inside
+                // this closure exceed Swift 6.1's type-checker budget (the CI
+                // and Docker toolchain).
+                let placeholders = [
+                    "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>",
+                    "<td class=\"num\"><span class=\"muted\">&mdash;</span></td>",
+                    "<td class=\"num\"><span class=\"badge\">no maps</span></td>",
+                ].joined()
                 // 1.1.0 is the app's latest release: it carries the pill.
-                XCTAssertTrue(html.contains(
-                    ">1.1.0</a> <span class=\"badge pill-latest\">latest</span></td>"
-                        + "<td>2</td>" + channel + placeholders
-                        + "<td class=\"num\">2</td><td class=\"num\">0</td><td class=\"num\">1</td>"
-                        + "<td class=\"num\">2</td><td class=\"num\">1</td>"
-                        + "<td class=\"num\">2026-07-05</td><td class=\"num\">2026-07-05</td>"
-                ))
-                XCTAssertTrue(html.contains(
-                    ">1.0.0</a></td><td>1</td>" + channel + placeholders
-                        + "<td class=\"num\">2</td><td class=\"num\">0</td><td class=\"num\">0</td>"
-                        + "<td class=\"num\">1</td><td class=\"num\">1</td>"
-                        + "<td class=\"num\">2026-07-01</td><td class=\"num\">2026-07-01</td>"
-                ))
+                let latestRow: String = [
+                    ">1.1.0</a> <span class=\"badge pill-latest\">latest</span></td>",
+                    "<td>2</td>", channel, placeholders,
+                    "<td class=\"num\">2</td><td class=\"num\">0</td><td class=\"num\">1</td>",
+                    "<td class=\"num\">2</td><td class=\"num\">1</td>",
+                    "<td class=\"num\">2026-07-05</td><td class=\"num\">2026-07-05</td>",
+                ].joined()
+                XCTAssertTrue(html.contains(latestRow))
+                let olderRow: String = [
+                    ">1.0.0</a></td><td>1</td>", channel, placeholders,
+                    "<td class=\"num\">2</td><td class=\"num\">0</td><td class=\"num\">0</td>",
+                    "<td class=\"num\">1</td><td class=\"num\">1</td>",
+                    "<td class=\"num\">2026-07-01</td><td class=\"num\">2026-07-01</td>",
+                ].joined()
+                XCTAssertTrue(html.contains(olderRow))
                 XCTAssertTrue(html.contains("/dashboard/crashes?version=1.1.0"))
                 XCTAssertEqual(
                     res.headers.first(name: .contentSecurityPolicy),

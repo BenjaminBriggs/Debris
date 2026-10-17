@@ -598,6 +598,16 @@ tr.row-dim td { opacity: 0.62; }
 /* Channel badge pairs (versions page). */
 td.chan-cell .badge + .badge { margin-left: 5px; }
 
+/* Laptop widths: the groups and releases tables ran ~56px past their card
+   at 1024px, hiding the last column behind an invisible scrollbar. Tighter
+   cells fit them; the flush first/last-column gutters are unchanged. */
+@media (max-width: 1200px) {
+    thead th, tbody td { padding-left: 10px; padding-right: 10px; }
+    /* Group tables still ran 45px over (badges, sparkline and dates don't
+       wrap); first seen is on the group page, and "new" marks fresh groups. */
+    table.group-table .g-first { display: none; }
+}
+
 /* Nested symbol-map table on the apps page. */
 table.symbol-maps { width: auto; min-width: 320px; }
 table.symbol-maps th:first-child, table.symbol-maps td:first-child { padding-left: 0; }
@@ -986,6 +996,11 @@ progress.bar-meter.kind-nonFatal::-moz-progress-bar { background: var(--good); }
 
 /* Row sparklines + climbing/steady/falling labels. More crashes is bad. */
 .trend-cell { white-space: nowrap; }
+
+/* A histogram whose counts all sit in one bucket: a sentence, not a bar. */
+.hist-single { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 18px 0 6px; }
+.hist-single .n { font: 600 28px var(--font-disp); color: var(--text-primary); }
+.hist-single .t { font-size: 14px; color: var(--text-secondary); }
 .trend-cell .chart.sparkline { display: inline-block; width: 88px; vertical-align: middle; }
 .trend-label { font-size: 12.5px; font-weight: 600; margin-left: 8px; color: var(--text-muted); vertical-align: middle; }
 .trend-label.climbing { color: var(--danger-ink); }
@@ -1120,6 +1135,31 @@ main > .footnote { margin-top: 4px; }
     input[type="file"] { max-width: 100%; }
     .kv-row { grid-template-columns: 1fr; gap: 2px; }
     .debris-axis span:first-child, .debris-axis span:last-child { font-size: 11.5px; }
+
+    /* Group tables become stacked rows: title; kind, state and count; trend.
+       Side-scrolling hid state and count, so nothing said what regressed. */
+    table.group-table thead { display: none; }
+    table.group-table, table.group-table tbody { display: block; }
+    table.group-table tbody tr {
+        display: grid;
+        grid-template-columns: auto auto 1fr;
+        grid-template-areas: "title title title" "kind state count" "trend trend trend";
+        align-items: center;
+        gap: 8px 8px;
+        padding: 14px 18px;
+        border-top: 1px solid var(--border-soft);
+    }
+    table.group-table tbody tr:first-child { border-top: none; }
+    table.group-table tbody td { display: none; padding: 0; border: 0; }
+    .card.flush table.group-table td:first-child,
+    .card.flush table.group-table td:last-child { padding: 0; }
+    table.group-table td.primary { display: block; grid-area: title; }
+    table.group-table td.g-kind { display: block; grid-area: kind; }
+    table.group-table td.g-state { display: block; grid-area: state; }
+    table.group-table td.g-count { display: block; grid-area: count; }
+    table.group-table td.g-count::before { content: "Count "; color: var(--text-muted); font-weight: 400; }
+    table.group-table td.trend-cell { display: block; grid-area: trend; }
+    table.group-table td[colspan] { display: block; grid-column: 1 / -1; }
 }
 
 /* ---- Sign-in --------------------------------------------------------- */

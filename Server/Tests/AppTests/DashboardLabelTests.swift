@@ -58,6 +58,23 @@ final class DashboardLabelTests: DashboardTestCase {
         XCTAssertFalse(crashes.contains(">diskWriteException<"))
     }
 
+    /// At phone width group tables restack into title / kind, state, count /
+    /// trend rows (styles.css, `table.group-table`); the cells the CSS places
+    /// must keep their classes on both tables that list groups.
+    func testGroupTablesCarryThePhoneLayoutHooks() async throws {
+        try await insertCrash()
+        let cookie = try await login()
+        let appID = registeredApp.id!.uuidString
+        for path in ["/dashboard/groups?app=\(appID)", "/dashboard?app=\(appID)"] {
+            let html = try await page(path, cookie: cookie)
+            XCTAssertTrue(html.contains(#"<table class="group-table">"#), path)
+            XCTAssertTrue(html.contains(#"<td class="g-kind">"#), path)
+            XCTAssertTrue(html.contains(#"<td class="num g-count">"#), path)
+            XCTAssertTrue(html.contains(#"<td class="trend-cell">"#), path)
+        }
+        let groups = try await page("/dashboard/groups?app=\(appID)", cookie: cookie)
+        XCTAssertTrue(groups.contains(#"<td class="g-state">"#))
+    }
 
     /// The version field is the Resolve action's input, not the group's
     /// current resolution — it sat under "resolved in 2.3.2" reading

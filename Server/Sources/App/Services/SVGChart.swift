@@ -78,6 +78,18 @@ enum SVGChart {
         """
     }
 
+    /// A metrics histogram: `columns`, unless every count sits in one bucket.
+    /// One full-width bar says nothing a sentence doesn't, so that case is
+    /// the count and its bucket ("832, all in 0.25–0.5 s").
+    static func histogram(_ bars: [Bar]) -> String {
+        let filled = bars.filter { $0.count > 0 }
+        guard filled.count == 1, let only = filled.first else { return columns(bars) }
+        return """
+        <div class="hist-single"><span class="n">\(grouped(only.count))</span>\
+        <span class="t">all in \(escape(only.label))</span></div>
+        """
+    }
+
     /// Horizontal bars for categorical breakdowns (kind, app/OS version). Built
     /// as HTML `<progress>` bars rather than a scaled SVG so text stays a fixed
     /// size regardless of card width and the bar length is data-driven via the

@@ -30,9 +30,9 @@
 
 <div class="card flush">
     <div class="table-wrap">
-    <table>
+    <table class="group-table">
         <thead>
-            <tr><th>Group</th><th>Kind</th><th>State</th><th>Assignee</th><th>Trend</th><th class="num">Count</th><th class="num">Users</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
+            <tr><th>Group</th><th>Kind</th><th>State</th><th>Assignee</th><th>Trend</th><th class="num">Count</th><th class="num">Users</th><th class="num">Versions</th><th class="num g-first">First seen</th><th class="num">Last seen</th></tr>
         </thead>
         <tbody>
             #if(count(groups) == 0):
@@ -41,14 +41,14 @@
             #for(group in groups):
             <tr#if(group.state == "resolved" || group.state == "ignored"): class="row-dim"#endif>
                 <td class="primary"><a href="/dashboard/groups/#(group.signature)?app=#(selectedAppID)">#(group.title)</a></td>
-                <td><span class="badge kind-#(group.kind)">#(group.kindLabel)</span></td>
-                <td><span class="badge badge-#(group.state)">#(group.state)</span></td>
+                <td class="g-kind"><span class="badge kind-#(group.kind)">#(group.kindLabel)</span></td>
+                <td class="g-state"><span class="badge badge-#(group.state)">#(group.state)</span></td>
                 <td>#if(group.assignee != ""):#(group.assignee)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="trend-cell">#if(group.trendSpark != ""):#unsafeHTML(group.trendSpark)<span class="trend-label #(group.trend)">#(group.trend)</span>#else:<span class="muted">&mdash;</span>#endif</td>
-                <td class="num">#(group.count)</td>
+                <td class="num g-count">#(group.count)</td>
                 <td class="num">#if(group.users != ""):#(group.users)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#(group.versions)</td>
-                <td class="num">#(group.firstSeen)</td>
+                <td class="num g-first">#(group.firstSeen)</td>
                 <td class="num">#(group.lastSeen)</td>
             </tr>
             #endfor

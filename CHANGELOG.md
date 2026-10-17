@@ -13,7 +13,7 @@ than silent traffic decay.
 | 0.2.0 | 2 | DebrisServer speaking schema 2 |
 | 0.1.0 | 1 | DebrisServer speaking schema 1 |
 
-## 0.2.0 (unreleased — tag pending)
+## 0.2.0 — 2026-10-17
 
 Wire schema **2**: typed call-stack tree with deduplicated `binaryInfo`,
 environment fields (platform, TestFlight flag, low-power mode), breadcrumbs,

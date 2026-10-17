@@ -103,6 +103,9 @@ touch admin surfaces (`AccessListTests.testMemberCannotManageAccessOrApps`).
     lift a bucket over it (`GroupTriageTests.testGroupDetailBreakdownsAreFloored`,
     `KFloorTests.testOneUserCrashingRepeatedlyStaysFloored`,
     `testFiveUsersShowTheExactReportCount`, `testTokenlessReportsStayFloored`).
+    Floored buckets sort after the rest, by label, so neither their place in
+    the list nor the 12-bucket cut-off ranks them by their hidden report
+    count (`KFloorTests.testFlooredBucketsSortLastWhateverTheirReportCount`).
 - **What members see by design:** individual reports. The crashes list,
   its version/device/kind filters, a group's "Recent occurrences" table and
   crash detail show each report's app version, OS, device model and

@@ -48,6 +48,39 @@ final class KFloorTests: DashboardTestCase {
         XCTAssertTrue(html.contains(Self.flooredBar))
     }
 
+    /// A floored bucket's position must not reveal its count: ranked by
+    /// reports, one person crashing ten times on 2.0.0 sat between 12 and 5,
+    /// so the "<5" read as "between 5 and 12 crashes". Floored buckets sort
+    /// last, by label, on the page and under the query's LIMIT.
+    func testFlooredBucketsSortLastWhateverTheirReportCount() async throws {
+        for _ in 0..<6 {
+            let token = UUID()
+            try await insertCrash(appVersion: "1.0.0", installToken: token)
+            try await insertCrash(appVersion: "1.0.0", installToken: token)
+        }
+        let loner = UUID()
+        for _ in 0..<10 {
+            try await insertCrash(appVersion: "2.0.0", installToken: loner)
+        }
+        for _ in 0..<5 {
+            try await insertCrash(appVersion: "3.0.0", installToken: UUID())
+        }
+
+        let html = try await groupPage(cookie: try await login())
+        func position(_ version: String) throws -> String.Index {
+            try XCTUnwrap(html.range(of: #"<span class="bar-name">\#(version)</span>"#)).lowerBound
+        }
+        XCTAssertLessThan(try position("1.0.0"), try position("3.0.0"))
+        XCTAssertLessThan(try position("3.0.0"), try position("2.0.0"))
+
+        let signature = try XCTUnwrap(CrashSignature.compute(for: try crashReport().diagnostics[0]))
+        let topTwo = try await StatsQueries.groupBreakdown(
+            on: app.db, column: "app_version", signature: signature,
+            appID: registeredApp.id!, limit: 2
+        )
+        XCTAssertEqual(topTwo.map(\.label), ["1.0.0", "3.0.0"])
+    }
+
     /// By design: members are developers debugging, so each occurrence's
     /// version, OS and device stay readable even in a one-user group.
     func testOccurrenceRowsStayVisibleUnderTheFloor() async throws {

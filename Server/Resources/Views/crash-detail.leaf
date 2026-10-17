@@ -5,7 +5,7 @@
 <div class="page-head">
     <div class="name-row">
         <h1>#(summary)</h1>
-        <span class="badge kind-#(kind)">#(kind)</span>
+        <span class="badge kind-#(kind)">#(kindLabel)</span>
     </div>
 </div>
 

@@ -1305,8 +1305,9 @@ final class DashboardTests: XCTestCase {
                 // = 96.078…%, truncated for display.
                 XCTAssertTrue(html.contains("96.07%"))
                 XCTAssertTrue(html.contains("Crash-free sessions"))
-                // OOM callout: fg 2 + bg 3.
-                XCTAssertTrue(html.contains("Out-of-memory exits"))
+                // OOM callout: fg 2 + bg 3 — terminations, named apart from
+                // the app overview's OOM *reports* (diagnostics).
+                XCTAssertTrue(html.contains("Out-of-memory terminations"))
                 XCTAssertTrue(html.contains("<h2>Foreground</h2>"))
                 XCTAssertTrue(html.contains("<h2>Background</h2>"))
                 XCTAssertTrue(html.contains("memory limit (OOM)"))
@@ -1581,6 +1582,8 @@ final class DashboardTests: XCTestCase {
             let html = res.body.string
             XCTAssertTrue(html.contains("Plus 1 on TestFlight"))
             XCTAssertTrue(html.contains("big-trend new"))
+            // Diagnostic OOM reports, not the metrics page's terminations.
+            XCTAssertTrue(html.contains("Out-of-memory reports"))
             XCTAssertTrue(html.contains("under two weeks of history to compare"))
         })
     }
@@ -1796,9 +1799,15 @@ final class DashboardTests: XCTestCase {
         // (AppVersion.compare), matching regression detection.
         _ = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
             submission.reports[0].appVersion = "10.0"
+            // Production, so the pill reads "latest" (a TestFlight-only
+            // version reads "beta").
+            submission.reports[0].isTestFlightApp = false
         }
         _ = try await seedFixtureCrash(apiKey: registered.apiKey) { submission in
             submission.reports[0].appVersion = "9.9"
+            // Production, so the pill reads "latest" (a TestFlight-only
+            // version reads "beta").
+            submission.reports[0].isTestFlightApp = false
         }
 
         let latest = try await StatsQueries.latestVersions(on: app.db)

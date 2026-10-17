@@ -64,6 +64,9 @@ jobs:
           repository: BenjaminBriggs/Debris
           ssh-key: ${{ secrets.DEBRIS_DEPLOY_KEY }}
           path: Debris
+          # A v* tag builds against the SDK's same-named tag (tag the SDK
+          # first); everything else builds against the SDK's main.
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
       - name: Cache SwiftPM dependencies
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -94,7 +97,8 @@ jobs:
 
   # Builds always; publishes to GHCR on main pushes (git-sha + latest) and
   # on v* tags (semver). The image is the sibling-checkout build — the two
-  # repos are built at their concurrent mains, and the exact SDK commit is
+  # repos are built at their concurrent mains (or, for a v* tag, at the
+  # same tag in both), and the exact SDK commit is
   # recorded in the io.debris.sdk-commit OCI label — rather than pinning
   # DebrisModels to a tagged git URL, which would demand an SDK release tag
   # per server build for no reproducibility gain over the recorded SHA.
@@ -118,6 +122,9 @@ jobs:
           repository: BenjaminBriggs/Debris
           ssh-key: ${{ secrets.DEBRIS_DEPLOY_KEY }}
           path: Debris
+          # A v* tag builds against the SDK's same-named tag (tag the SDK
+          # first); everything else builds against the SDK's main.
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
       - name: Record sibling SDK commit
         id: sdk

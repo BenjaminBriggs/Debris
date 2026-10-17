@@ -171,6 +171,7 @@ extension AppleFixture {
         for excluded in [
             "locationActivity",
             "tenMeters",
+            "reducedAccuracy",  // required since the iOS 27.1 SDK
             "cellularCondition",
             "pixelLuminance",
             "totalFileSize",

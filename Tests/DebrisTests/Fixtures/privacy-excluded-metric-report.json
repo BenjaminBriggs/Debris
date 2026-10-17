@@ -46,7 +46,8 @@
             "tenMeters": { "value": 60, "unit": "s" },
             "oneHundredMeter": { "value": 0, "unit": "s" },
             "oneKilometer": { "value": 0, "unit": "s" },
-            "threeKilometers": { "value": 0, "unit": "s" }
+            "threeKilometers": { "value": 0, "unit": "s" },
+            "reducedAccuracy": { "value": 45, "unit": "s" }
           }
         },
         {

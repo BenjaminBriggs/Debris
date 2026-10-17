@@ -922,7 +922,7 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             XCTAssertTrue(res.body.string.contains("debris-symbols"))
-            XCTAssertTrue(res.body.string.contains("No symbol maps uploaded"))
+            XCTAssertTrue(res.body.string.contains("No symbol maps yet"))
         })
 
         try await uploadSymbolMaps(
@@ -1225,7 +1225,7 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            XCTAssertTrue(html.contains("OK &mdash; purged") || html.contains("OK — purged"))
+            XCTAssertTrue(html.contains("Succeeded. Purged"))
             XCTAssertFalse(html.contains("FAILED"))
         })
     }
@@ -1305,9 +1305,9 @@ final class DashboardTests: XCTestCase {
                 XCTAssertTrue(html.contains("96.07%"))
                 XCTAssertTrue(html.contains("Crash-free sessions"))
                 // OOM callout: fg 2 + bg 3.
-                XCTAssertTrue(html.contains("OOM terminations"))
-                XCTAssertTrue(html.contains("Foreground terminations"))
-                XCTAssertTrue(html.contains("Background terminations"))
+                XCTAssertTrue(html.contains("Out-of-memory exits"))
+                XCTAssertTrue(html.contains("<h2>Foreground</h2>"))
+                XCTAssertTrue(html.contains("<h2>Background</h2>"))
                 XCTAssertTrue(html.contains("memory limit (OOM)"))
             }
         )
@@ -1403,7 +1403,7 @@ final class DashboardTests: XCTestCase {
 
     /// The overview app-health card for the named app; "" when absent.
     func overviewCard(named name: String, in html: String) -> String {
-        for chunk in html.components(separatedBy: "class=\"card app-card\"").dropFirst() {
+        for chunk in html.components(separatedBy: "class=\"app-row\"").dropFirst() {
             let card = chunk.components(separatedBy: "</a>")[0]
             if card.contains("<span class=\"name\">\(name)</span>") {
                 return card
@@ -1576,7 +1576,7 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            XCTAssertTrue(html.contains("+1 TestFlight"))
+            XCTAssertTrue(html.contains("Plus 1 on TestFlight"))
             XCTAssertTrue(html.contains("climbing"))
         })
     }
@@ -1641,7 +1641,7 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
             // The single-app template renders (not the fleet template).
-            XCTAssertTrue(html.contains("Single-app overview"))
+            XCTAssertTrue(html.contains("class=\"card hero\""))
             XCTAssertTrue(html.contains("Alpha"))
             // Hero crash-free (production) at display size.
             XCTAssertTrue(html.contains("96.07%"))  // 98/102, truncated
@@ -1966,7 +1966,7 @@ final class DashboardTests: XCTestCase {
             let html = res.body.string
             XCTAssertTrue(html.contains("Weekly digest"))
             XCTAssertTrue(html.contains("1 this week"))
-            XCTAssertTrue(html.contains("0 prior week"))
+            XCTAssertTrue(html.contains("0 the week before"))
             XCTAssertTrue(html.contains("90.00%"))
             // The group first appeared this week.
             XCTAssertTrue(html.contains("1 first seen this week"))
@@ -2063,8 +2063,7 @@ final class DashboardTests: XCTestCase {
             afterResponse: { res async in
                 XCTAssertEqual(res.status, .ok)
                 let html = res.body.string
-                XCTAssertTrue(html.contains("this build&#39;s binaries (1.2.0 (42))")
-                    || html.contains("this build's binaries (1.2.0 (42))"))
+                XCTAssertTrue(html.contains("binaries (1.2.0 (42)) have no symbol map"))
                 // The mapped binary is not listed; unmapped ones are, by UUID.
                 XCTAssertFalse(html.contains("(8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A)"))
                 XCTAssertTrue(html.contains("(1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77)"))

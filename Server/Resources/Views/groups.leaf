@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>Crash groups</h1>
-        <div class="sub">Same signature = same failure · <a href="/dashboard/crashes?app=#(selectedAppID)">All crashes →</a></div>
+        <div class="sub">Reports with the same signature are one failure. <a href="/dashboard/crashes?app=#(selectedAppID)">See every crash</a></div>
     </div>
     <form method="get" action="/dashboard/groups" class="filters">
         #if(selectedAppID != ""):
@@ -24,11 +24,12 @@
             <input type="search" name="q" value="#(searchQuery)" placeholder="reason, exception, binary…">
         </label>
         <button type="submit" class="btn-primary">Filter</button>
-        <a class="btn-ghost" href="/dashboard/groups.csv?download=1#(filterQuery)">⤓ CSV</a>
+        <a class="btn btn-ghost" href="/dashboard/groups.csv?download=1#(filterQuery)">Export CSV</a>
     </form>
 </div>
 
 <div class="card flush">
+    <div class="table-wrap">
     <table>
         <thead>
             <tr><th>Group</th><th>Kind</th><th>State</th><th>Assignee</th><th>Trend</th><th class="num">Count</th><th class="num">Users</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
@@ -54,18 +55,19 @@
             #endif
         </tbody>
     </table>
+    </div>
     <p class="footnote">Users is distinct devices in the last 30 days, counted
-    via a 30-day rotating install token — reports more than a month apart are
-    unlinkable by design, so counts read slightly high across a rotation. An
-    em dash means no token-carrying reports yet.</p>
+    with a 30-day rotating install token. Reports more than a month apart are
+    unlinkable by design, so counts read slightly high across a rotation. A
+    dash means no token-carrying reports yet.</p>
     <nav class="pagination in-card">
         #if(hasPrevious):
-        <a href="/dashboard/groups?page=#(page - 1)#(filterQuery)">← Prev</a>
-                #endif
+        <a href="/dashboard/groups?page=#(page - 1)#(filterQuery)">Previous</a>
+        #endif
         <span>Page #(page)</span>
         #if(hasNext):
-        <a href="/dashboard/groups?page=#(page + 1)#(filterQuery)">Next →</a>
-                #endif
+        <a href="/dashboard/groups?page=#(page + 1)#(filterQuery)">Next</a>
+        #endif
     </nav>
 </div>
 #endexport

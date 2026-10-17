@@ -30,6 +30,15 @@ enum UTCDay {
         calendar.date(byAdding: .day, value: days, to: day) ?? day.addingTimeInterval(Double(days) * 86_400)
     }
 
+    /// "Oct 9": a chart label for the UTC day containing `date`, in a fixed
+    /// English locale so labels never shift with the host's zone or language.
+    static func shortLabel(_ date: Date) -> String {
+        var style = Date.FormatStyle().month(.abbreviated).day()
+        style.timeZone = calendar.timeZone
+        style.locale = Locale(identifier: "en_US_POSIX")
+        return date.formatted(style)
+    }
+
     /// Whole UTC days from `from` to `to`.
     static func days(from: Date, to: Date) -> Int {
         calendar.dateComponents([.day], from: start(of: from), to: start(of: to)).day ?? 0

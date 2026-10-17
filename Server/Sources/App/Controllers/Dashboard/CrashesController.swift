@@ -116,7 +116,9 @@ struct CrashesController: RouteCollection, DashboardHelpers {
             kinds: DiagnosticKind.allCases.map(\.rawValue),
             versions: versions.map(\.label),
             devices: devices.map(\.label),
-            kindBars: SVGChart.rows(byKind.map { .init(label: $0.label, count: $0.count) }),
+            kindBars: SVGChart.rows(byKind.map {
+                .init(label: $0.label, count: $0.count, barClass: "kind-\($0.label)")
+            }),
             selectedKind: kind,
             selectedVersion: version,
             selectedDevice: device,

@@ -266,7 +266,7 @@ extension DashboardHelpers {
         return (0..<days).reversed().map { offset in
             let day = UTCDay.adding(days: -offset, to: today)
             return SVGChart.Bar(
-                label: day.formatted(Date.ISO8601FormatStyle(dateSeparator: .dash).month().day()),
+                label: UTCDay.shortLabel(day),
                 count: countsByDay[day] ?? 0
             )
         }

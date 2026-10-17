@@ -87,8 +87,8 @@ final class UTCBucketingTests: XCTestCase {
         )
         XCTAssertEqual(bars.map(\.count), [0, 0, 3, 0, 7])
 
-        let label = Date.ISO8601FormatStyle(dateSeparator: .dash).month().day()
-        XCTAssertEqual(bars.last?.label, today.formatted(label))
+        XCTAssertEqual(bars.last?.label, UTCDay.shortLabel(today))
+        XCTAssertEqual(UTCDay.shortLabel(TestFixtures.utcDay().addingTimeInterval(86_399)), UTCDay.shortLabel(today))
     }
 
     func testSecondsUntilNextDayCountsToUTCMidnight() {

@@ -33,14 +33,14 @@ enum SVGChart {
         let plotBottom = height - 1
         let plotHeight = plotBottom - plotTop
         let slot = width / Double(bars.count)
-        let barWidth = max(slot - 4, 1)
+        let barWidth = max(slot * 0.86, 1)
         let mark = markClass.isEmpty ? "mark" : "mark \(markClass)"
 
         var marks = ""
         var labels = ""
         let labelStride = max(bars.count / 8, 1)
         for (index, bar) in bars.enumerated() {
-            let x = Double(index) * slot + 2
+            let x = Double(index) * slot + (slot - barWidth) / 2
             let barHeight = max(plotHeight * Double(bar.count) / Double(maxCount), bar.count > 0 ? 2 : 0)
             let y = plotBottom - barHeight
             let radius = min(4, barWidth / 2, barHeight)
@@ -93,7 +93,7 @@ enum SVGChart {
             rows += """
             <div class="bar-row">\
             <div class="bar-head"><span class="bar-name">\(escape(bar.label))</span>\
-            <span class="bar-count mono">\(escape(bar.displayCount ?? grouped(bar.count)))</span></div>\
+            <span class="bar-count">\(escape(bar.displayCount ?? grouped(bar.count)))</span></div>\
             <progress class="\(meterClass)" value="\(bar.count)" max="\(maxCount)"></progress>\
             </div>
             """
@@ -101,69 +101,82 @@ enum SVGChart {
         return "<div class=\"bars\">\(rows)</div>"
     }
 
-    /// Smoothed area + trend line for a daily series (reports/diagnostics per
-    /// day) whose last element is today. Today is still filling, so its
-    /// segment is a faint dashed tail and the arrowhead marks the last complete
-    /// day — a solid line plunged at the end of every chart. `id`
-    /// disambiguates the arrow marker when several areas share a page. Values
-    /// that matter are captioned as text next to the chart in the template,
-    /// per the "never encode only in geometry" rule.
-    static func area(
-        _ series: [Int], id: String, width: Double = 1140, height: Double = 150
-    ) -> String {
-        guard series.isEmpty == false, series.contains(where: { $0 > 0 }) else {
+    /// The daily "debris field" (diagnostics per day; the last day is today).
+    /// Each day is a column of fragments, each fragment standing for `unit`
+    /// reports — a round number picked so the busiest day needs at most
+    /// `maxRows`. A remainder is a shorter shard on top, tilted like the
+    /// wordmark's debris, so a column's height stays proportional to its
+    /// count. Today is still filling, so its fragments are outlined rather
+    /// than solid (a line chart plunged at its end). Exact counts ride on each
+    /// column's <title>; the key under the chart says what a fragment is worth.
+    static func fragments(_ days: [Bar], maxRows: Int = 8) -> String {
+        guard days.contains(where: { $0.count > 0 }) else {
             return #"<p class="empty">No data yet</p>"#
         }
-        let maxValue = max(series.max() ?? 1, 1)
-        let padX = 16.0
-        let top = 12.0
-        let baseline = height - 18
-        let plotW = width - padX * 2
-        let plotH = baseline - top
-        let stepX = series.count > 1 ? plotW / Double(series.count - 1) : 0
+        let peak = days.map(\.count).max() ?? 1
+        let unit = fragmentUnit(peak: peak, maxRows: maxRows)
+        let rows = (peak + unit - 1) / unit
+        let size = 20.0, gap = 4.0, pitch = size + gap, slot = 38.0
+        let headroom = 6.0
+        let width = slot * Double(days.count)
+        let height = headroom + Double(rows) * pitch - gap
+        // Fixed, varied tilts so shards scatter the same way on every render.
+        let tilts = [-11.0, 7.0, -4.0, 12.0, -8.0, 5.0, -13.0, 9.0]
 
-        func point(_ index: Int) -> (Double, Double) {
-            let x = padX + Double(index) * stepX
-            let y = baseline - plotH * Double(series[index]) / Double(maxValue)
-            return (x, y)
-        }
-
-        var line = ""
-        for index in series.indices {
-            let (x, y) = point(index)
-            line += index == 0 ? "M\(f(x)),\(f(y)) " : "L\(f(x)),\(f(y)) "
-        }
-        let (lastX, _) = point(series.count - 1)
-        let (firstX, _) = point(0)
-        let areaPath = line + "L\(f(lastX)),\(f(baseline)) L\(f(firstX)),\(f(baseline)) Z"
-        let markerID = "arw-\(escapeAttr(id))"
-
-        var complete = line
-        var partial = ""
-        if series.count > 2 {
-            complete = ""
-            for index in series.indices.dropLast() {
-                let (x, y) = point(index)
-                complete += index == 0 ? "M\(f(x)),\(f(y)) " : "L\(f(x)),\(f(y)) "
+        var columns = ""
+        for (index, day) in days.enumerated() {
+            let isToday = index == days.count - 1
+            let fragment = isToday ? "frag partial" : "frag"
+            let x = Double(index) * slot + (slot - size) / 2
+            let whole = day.count / unit
+            let remainder = day.count % unit
+            var shapes = ""
+            for row in 0..<whole {
+                let y = height - Double(row) * pitch - size
+                shapes += #"<rect class="\#(fragment)" x="\#(f(x))" y="\#(f(y))" width="\#(f(size))" height="\#(f(size))" rx="3"/>"#
             }
-            let (fromX, fromY) = point(series.count - 2)
-            let (toX, toY) = point(series.count - 1)
-            partial = """
-            <path class="trend partial" d="M\(f(fromX)),\(f(fromY)) L\(f(toX)),\(f(toY))"><title>today so far</title></path>
-            """
+            if remainder > 0 {
+                let shard = max(size * Double(remainder) / Double(unit), 4)
+                let y = height - Double(whole) * pitch - shard
+                let tilt = tilts[index % tilts.count]
+                shapes += """
+                <rect class="\(fragment)" x="\(f(x))" y="\(f(y))" width="\(f(size))" height="\(f(shard))" rx="2" \
+                transform="rotate(\(f(tilt)) \(f(x + size / 2)) \(f(y + shard / 2)))"/>
+                """
+            }
+            if day.count == 0 {
+                shapes = #"<rect class="frag-zero" x="\#(f(x))" y="\#(f(height - 2))" width="\#(f(size))" height="2" rx="1"/>"#
+            }
+            let label = isToday ? "today so far" : day.label
+            columns += "<g><title>\(escape(label)): \(grouped(day.count))</title>\(shapes)</g>"
         }
 
+        let key = unit == 1 ? "1 report" : "\(grouped(unit)) reports"
         return """
+        <div class="debris">\
         <svg viewBox="0 0 \(f(width)) \(f(height))" role="img" \
-        aria-label="Daily trend, peak \(maxValue)" class="chart">
-        <defs><marker id="\(markerID)" viewBox="0 0 12 12" markerWidth="24" markerHeight="24" \
-        refX="8.5" refY="6" orient="auto" markerUnits="userSpaceOnUse">\
-        <path d="M1,1 L11,6 L1,11 L4,6 Z" class="mark danger"/></marker></defs>
-        <line class="grid" x1="\(f(padX))" y1="\(f(baseline))" x2="\(f(width - padX))" y2="\(f(baseline))"/>
-        <path class="area" d="\(areaPath)"/>
-        \(partial)<path class="trend" d="\(complete)" marker-end="url(#\(markerID))"/>
-        </svg>
+        aria-label="Reports per day, peak \(peak)" class="chart debris-plot">\(columns)</svg>\
+        <div class="debris-axis"><span>\(escape(days.first?.label ?? ""))</span>\
+        <span class="debris-key"><i></i>\(key)</span><span>Today</span></div>\
+        </div>
         """
+    }
+
+    /// The smallest round number of reports per fragment that keeps the
+    /// busiest day within `maxRows` fragments: 1–5, then 10, 15, 20, 25, 30,
+    /// 40, 50, 75, 100, 150, …
+    static func fragmentUnit(peak: Int, maxRows: Int) -> Int {
+        for step in [1, 2, 3, 4, 5] where (peak + step - 1) / step <= maxRows {
+            return step
+        }
+        var scale = 10.0
+        while true {
+            for mantissa in [1, 1.5, 2, 2.5, 3, 4, 5, 7.5] {
+                let step = Int(mantissa * scale)
+                if (peak + step - 1) / step <= maxRows { return step }
+            }
+            scale *= 10
+        }
     }
 
     /// Tiny inline trend line for table rows and cards — no axes, grid, or

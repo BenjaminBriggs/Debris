@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>Crashes</h1>
-        <div class="sub">Individual diagnostics · newest first</div>
+        <div class="sub">Every diagnostic, newest first. <a href="/dashboard/groups?app=#(selectedAppID)">Back to groups</a></div>
     </div>
 </div>
 
@@ -50,11 +50,12 @@
 </form>
 
 <div class="card">
-    <div class="card-head"><h2>By kind</h2><span class="card-note">all diagnostics · last 30 days</span></div>
+    <div class="card-head"><h2>By kind</h2><span class="card-note">All diagnostics, last 30 days</span></div>
     #unsafeHTML(kindBars)
 </div>
 
 <div class="card flush">
+    <div class="table-wrap">
     <table>
         <thead>
             <tr><th>Summary</th><th>Kind</th><th>Version</th><th>OS</th><th>Device</th><th class="num">Received</th></tr>
@@ -76,15 +77,16 @@
             #endif
         </tbody>
     </table>
+    </div>
     <nav class="pagination in-card">
         #if(newerQuery != ""):
-        <a href="/dashboard/crashes#(newerQuery)">← Newer</a>
-                #endif
+        <a href="/dashboard/crashes#(newerQuery)">Newer</a>
+        #endif
         #if(olderQuery != ""):
-        <a href="/dashboard/crashes#(olderQuery)">Older →</a>
-                #endif
+        <a href="/dashboard/crashes#(olderQuery)">Older</a>
+        #endif
     </nav>
 </div>
-<p class="footnote">Dates are day-coarse by design — Debris never stores the exact minute a user crashed.</p>
+<p class="footnote">Dates are day-coarse by design: Debris never stores the minute a user crashed.</p>
 #endexport
 #endextend

@@ -22,14 +22,31 @@ Global display rules:
   k-suppression floor render `<5`, never exact (privacy).
 - All dates are day-coarse; breadcrumb times are offsets from session start.
 
+Visual language (all in `Public/styles.css` tokens, light and dark):
+
+- **Type** — Bricolage Grotesque for headings and figures, Hanken Grotesk
+  for everything else (its digits are tabular, so tables line up without a
+  mono face), JetBrains Mono only for code: stack frames, signatures, bundle
+  IDs, CLI commands. Labels are sentence case.
+- **Tone** — crash-free rates are tinted green ≥ 99.5%, amber ≥ 98%, red
+  below, everywhere they appear; text uses the darker `-ink` variant of each
+  tone for contrast. Open is the quiet default state; only `regressed`
+  shouts.
+- **Ledger** — headline figures sit in one ruled strip rather than separate
+  tiles.
+- **Debris field** — the diagnostics-per-day chart stacks fragments (each
+  worth a round number of reports, keyed under the chart), with a remainder
+  as a tilted shard on top; today's column is outlined because it is still
+  filling.
+
 ## Navigation
 
 The nav is **app-first**: there is no app selector control — the all-apps
 Overview *is* the app switcher, and the tab row changes with context.
 
 ```
-no app in context:   [logo]  Overview                                    More ▾   email · Logout
-app in context:      [logo]  Overview  ┃ ● App Name │ Crashes  Releases ┃ More ▾   email · Logout
+no app in context:   [logo]  Overview                                    More ⌄   email · Logout
+app in context:      [logo]  Overview  ┃ ◆ App Name │ Crashes  Releases ┃ More ⌄   email · Logout
                                         └───────── app pill ───────────┘
 ```
 
@@ -38,19 +55,19 @@ app in context:      [logo]  Overview  ┃ ● App Name │ Crashes  Releases �
   only underline in the nav.
 - **The app pill** appears once an app is in context (`?app=<id>` rides the
   URLs; there is no session-stored selection): a bordered rounded group
-  holding the **app name** (bold, with a leading teal dot that always marks
-  app context), a hairline divider, then **Crashes** and **Releases**.
+  holding the **app name** (bold, with a leading teal fragment — a tilted
+  square from the wordmark — that always marks app context), a hairline divider, then **Crashes** and **Releases**.
   Items inside the pill mark active with teal text + weight, never an
   underline — everything inside the pill is "this app", Overview outside
   it is "all apps".
 - **App name** links to the app's overview; teal when that screen is open.
 - **Crashes** links to the app's **groups list** (`/dashboard/groups?app=`)
   — groups are the unit of triage; the raw crash list is one click further
-  ("All crashes →" on the groups page). Active on the groups list/detail
+  ("See every crash" on the groups page). Active on the groups list/detail
   and crashes list/detail.
 - **Releases** links to the app's versions page
   (`/dashboard/apps/<id>/versions`). Active there and on the metrics page.
-- **More ▾** sits in the right cluster before the email: a zero-JS
+- **More** (with a drawn chevron) sits in the right cluster before the email: a zero-JS
   `details`/`summary` menu holding the secondary screens — Digest, Apps,
   Access, Ops. Its summary goes bold-ink while one of them is open.
 - **email · Logout** far right. Logout stays a CSRF-checked POST, styled
@@ -74,46 +91,49 @@ identity claims admin.
 
 The landing page and the app switcher.
 
-Shows: a **fleet strip** of four stat tiles — fleet crash-free sessions
+Shows: a **fleet ledger** of four figures — fleet crash-free sessions
 (production session sums weighted across every app, tinted by the traffic
-thresholds), diagnostics (30 days), open groups, regressed count — then
-**app-health cards**, one full-width card per app (paginated at 50), each a
+thresholds), diagnostics (30 days), open groups, regressed count — then the
+**Apps** list, one row per app in a single card (paginated at 50), each a
 four-column grid:
 
 - **identity** — name, a `version latest` pill (teal; grey before the app
   has signal), a red `regressed n` badge when the latest release brought a
-  group back, bundle id, and "N diagnostics · shipped 3d ago" (release
+  group back, bundle id, and "N diagnostics, shipped 3d ago" (release
   marker; falls back to the registration date).
 - **crash-free sessions** — the app-wide production rate at display size,
   tinted green ≥ 99.5% / amber ≥ 98% / red below, with the TestFlight rate
   and production session count as separate labeled figures — beta never
   blends into the headline.
-- **reports · 30d** — a sparkline with an arrowhead, tinted by direction
-  (climbing orange / falling green), captioned "climbing · 2,190".
-- **tiles** — production crashes (red ink while regressed), OOMs, open
+- **reports, 30 days** — a sparkline with an arrowhead, tinted by direction
+  (climbing orange / falling green), captioned "Climbing, 2,190 total".
+- **counts** — production crashes (red ink while regressed), OOMs, open
   groups.
 
 An app with neither sessions nor reports collapses the last three columns
-into a "no session metrics yet" explainer. The whole card links to the
-app's overview. Below the cards: a fleet **diagnostics-per-day** chart with
-a Climbing/Steady/Falling headline and a "5,921 reports · up ~6% on the
-previous 30 days" comparison against the prior 30-day window.
+into a "no session metrics yet" explainer. The whole row links to the
+app's overview. Below the list: the fleet **diagnostics-per-day** debris
+field under a Climbing/Steady/Falling headline and a "5,921 reports, up 6%
+on the previous 30 days" comparison against the prior 30-day window.
 
 ## Overview (single app) — `/dashboard?app=<id>`
 
 The app's home; where selecting a card lands.
 
-Shows: **hero** — production crash-free session rate with crash-free users,
-TestFlight rate, and total diagnostics; a **latest release card** (version,
-regressed badge, device-share adoption, "shipped Nd ago" from the release
-marker, link to version health); four **stat tiles** (crashes, OOM
-terminations, open groups, production sessions — production counts with a
-`+n TestFlight` caption, never blended); **diagnostics-per-day** chart with
-the same trend headline as the fleet page; **by-kind bars** (each bar
-tinted like its kind badge), **OS-major / app-version donuts** with the
-total in the hole, plus an uncapped full-OS-version breakdown; and **top
-crash groups** for this app (direction-tinted trend sparkline, k-floored
-users column, a "View all groups →" link, links carrying the app scope).
+Shows: **hero** — production crash-free session rate at display size,
+tinted by threshold with a word verdict beside it (Healthy / Watch / Below
+target), then crash-free users, TestFlight rate, and total diagnostics; a
+**latest release card** (version, regressed badge, that version's *own*
+production crash-free rate from its termination sums — a dash for a
+TestFlight-only build — device-share adoption, "shipped Nd ago" from the
+release marker, link to Releases); a **ledger** (crashes, OOM exits, open
+groups, production sessions — production counts with a "Plus n on
+TestFlight" caption, never blended); the **diagnostics-per-day** debris
+field with the same trend headline as the fleet page; **top crash groups**
+for this app (direction-tinted trend sparkline, k-floored users column, a
+"View all groups" link, links carrying the app scope); then **by-kind bars**
+(each bar tinted like its kind badge), **OS-major / app-version donuts**
+with the total in the hole, and an uncapped full-OS-version breakdown.
 
 ## Crashes (groups list) — `/dashboard/groups?app=<id>`
 
@@ -124,7 +144,7 @@ Shows: state filter (open+regressed default / all / open / regressed /
 resolved / ignored), **free-text search** (`?q=` over termination reasons,
 exception names, non-fatal messages/keys, and stack binary names — a group
 matches when any member report matches; signatures are deliberately not
-searchable), an "All crashes →" link, and a **CSV export** honoring the
+searchable), a "See every crash" link, and a **CSV export** honoring the
 current filters. Rows: title (sample summary), kind and state badges,
 **assignee**, 30-day trend sparkline with direction label, estimated count,
 distinct users (k-floored, em dash for pre-token clients), versions,
@@ -138,7 +158,7 @@ Individual diagnostics, newest first, keyset-paginated on
 
 Shows: filters for kind, version, device model, and channel (production
 deliberately includes reports with no channel flag), the same free-text
-search, a by-kind chart, and rows of summary / kind badge / version / OS /
+search, a by-kind chart (tinted per kind), and rows of summary / kind badge / version / OS /
 device / received date. Filter and search state rides the pagination links.
 
 ## Crash detail — `/dashboard/crashes/<id>`
@@ -151,7 +171,8 @@ exception name/class, hang and launch durations, Low Power Mode, VM region,
 and a link to the crash's group (app-scoped). **Context card** for
 developer-set non-fatal pairs. **Breadcrumbs** with humanized pacing
 ("1h 2m 3s", the delta since the previous crumb, sub-10s keeps a decimal)
-and the last crumb before termination badged. **Call stacks** — lazily
+and the last crumb before termination badged. **Call stacks** — frames
+numbered from 0 as in a crash log, lazily
 symbolicated (cached per crash; any symbol upload invalidates), resolved
 symbols beside raw `binary + offset`, plus a callout naming exactly which of
 this build's binaries lack symbol maps. Collapsed **raw diagnostic JSON**.
@@ -163,14 +184,15 @@ filter to it. Unscoped deep links resolve the signature's only app; a
 signature genuinely spanning apps falls back to the cross-app view so old
 bookmarks keep working.
 
-Shows: title with state badge, occurrence count; **triage card** — read-only
+Shows: title with state badge, occurrence count and signature; **triage card** — read-only
 assignee / issue link (validated https, plain anchor) / notes when set, and
 the Resolve form (fixed-in version, assignee, issue URL, notes) plus Ignore
 and Reopen. Resolving without a version means resolved for good; the ingest
-regression flip preserves the workflow fields. **By app version / OS /
-device charts**, k-floored. **Sample call stack** of the most recent
-occurrence (symbolicated, linked to its full detail). **Recent occurrences**
-table, paginated, app scope carried.
+regression flip preserves the workflow fields. **Sample call stack** of the
+most recent occurrence (symbolicated, linked to its full detail) — directly
+under triage, since it's what a fix starts from. **By app version / OS /
+device charts**, k-floored. **Recent occurrences** table (received date as
+the link, then version / OS / device), paginated, app scope carried.
 
 ## Releases (versions) — `/dashboard/apps/<id>/versions`
 
@@ -185,28 +207,29 @@ coverage** (uploaded binary count, or a "no maps" badge). The latest
 release carries a teal `latest` pill; a TestFlight-only version carries a
 purple `beta` pill instead, and its bar on the reports-by-version chart
 takes the same purple. Crash counts link into the app-scoped crashes list;
-CSV export; link to Metrics.
+CSV export; link to the performance metrics page.
 
 ## Metrics — `/dashboard/apps/<id>/metrics`
 
-Daily MetricKit performance families with an optional version filter.
-Shows: production crash-free session rate, OOM count, histograms (hang
-time, resume time, time to first draw, optimized first draw, extended
-launch — each captioned with its unit), and foreground/background
-termination charts with count rows.
+"Performance metrics": daily MetricKit families with an optional version
+filter. Shows a ledger of the production crash-free session rate (tinted by
+threshold) and OOM exits, then histograms in two sections — Responsiveness
+(hang time, resume time) and Launch (time to first draw, prewarmed first
+draw, extended launch), each captioned with its unit — and Terminations
+(foreground/background bars with counts).
 
-## Digest — `/dashboard/digest` (More ▾)
+## Digest — `/dashboard/digest` (More)
 
 "What changed since last Monday": per app, the last 7 days vs the prior 7 —
 report counts, production crash-free rate per window, groups first seen this
 week (from the group's first report ever, not version attribution),
-currently regressed groups, and the top 5 climbers (week-over-week delta,
+currently regressed groups, and the top 5 fastest-growing groups (week-over-week delta,
 gated on a climbing trend), linked into the app-scoped group pages.
 
-## Apps — `/dashboard/apps` (More ▾)
+## Apps — `/dashboard/apps` (More)
 
 App management. Shows per app: report count, registration date, links to
-Versions/Metrics/Overview, **wire-schema rejection warnings** (fielded
+Releases/Metrics/Overview, **wire-schema rejection warnings** (fielded
 builds whose submissions the server 422s), uploaded symbol maps, and the
 admin controls: sampling percent, **Rotate key** (ingest `dbr_…`),
 **Rotate symbols key** (CI-side `dbrs_…`), and a **symbols upload** form
@@ -214,13 +237,13 @@ accepting `debris-symbols --output` JSON. Registration form (admin) at the
 top. Keys and the generated `DebrisConfig.plist` are shown **once** on a
 dedicated page — storage holds digests only.
 
-## Access — `/dashboard/access` (More ▾, admin)
+## Access — `/dashboard/access` (More, admin)
 
 The DB-backed access list: full addresses or `@domain` entries, each admin
 or member. Changes apply immediately; the last admin entry cannot be
 removed.
 
-## Ops — `/dashboard/ops` (More ▾, admin)
+## Ops — `/dashboard/ops` (More, admin)
 
 Operational state that otherwise lives only in logs: the last retention
 purge's outcome (day-coarse date, per-purge counts, failure text when it

@@ -4,83 +4,79 @@
 <div class="page-head">
     <div>
         <h1>Overview</h1>
-        <div class="sub">#(appCount) apps · production · last 30 days</div>
+        <div class="sub">#(appCount) apps, production builds, last 30 days</div>
     </div>
-    <div class="aside">Dates are day-coarse by design</div>
 </div>
 
-<div class="grid-4 fleet-strip">
-    <div class="stat-tile">
-        <div class="eyebrow">Fleet crash-free</div>
+<div class="ledger">
+    <div>
+        <div class="label">Fleet crash-free sessions</div>
         <div class="value #(fleetRateClass)">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
-        <div class="caption">production sessions · weighted</div>
+        <div class="caption">Weighted across every app</div>
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">Diagnostics</div>
+    <div>
+        <div class="label">Diagnostics</div>
         <div class="value">#(totalReports)</div>
-        <div class="caption">across #(appCount) apps · 30 days</div>
+        <div class="caption">From #(appCount) apps</div>
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">Open groups</div>
+    <div>
+        <div class="label">Open groups</div>
         <div class="value">#(totalOpenGroups)</div>
-        <div class="caption">open + regressed</div>
+        <div class="caption">Open or regressed</div>
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">Regressed</div>
+    <div>
+        <div class="label">Regressed</div>
         <div class="value #if(totalRegressed > 0):danger#endif">#(totalRegressed)</div>
-        <div class="caption">reappeared in newer builds</div>
+        <div class="caption">Came back after a fix</div>
     </div>
 </div>
 
 #if(count(cards) == 0):
-<div class="card"><p class="empty">No apps registered yet &mdash; an admin can register one under More ▾ Apps.</p></div>
+<div class="card"><p class="empty">No apps registered yet. An admin can register one under More, then Apps.</p></div>
 #else:
 <div class="section-head">
-    <h2>App health</h2>
-    <span class="card-note">one card per registered app · sorted by name</span>
+    <h2>Apps</h2>
+    <span class="card-note">Select an app to open its overview</span>
 </div>
-<div class="card-stack">
+<div class="card flush app-list">
     #for(card in cards):
-    <a class="card app-card" href="/dashboard?app=#(card.id)">
+    <a class="app-row" href="/dashboard?app=#(card.id)">
         <div>
             <div class="name-row">
                 <span class="name">#(card.name)</span>
-                #if(card.latestVersion != ""):<span class="badge mono #(card.pillClass)">#(card.latestVersion) latest</span>#endif
+                #if(card.latestVersion != ""):<span class="badge #(card.pillClass)">#(card.latestVersion) latest</span>#endif
                 #if(card.regressed > 0):<span class="badge badge-regressed">regressed #(card.regressed)</span>#endif
             </div>
             <div class="bundle">#(card.bundleID)</div>
             <div class="meta">#(card.meta)</div>
         </div>
         #if(card.degraded):
-        <div class="span-rest">No session metrics in the window yet &mdash; the
+        <div class="span-rest">No session metrics in the window yet, so the
         crash-free rate shows a dash until there&rsquo;s a denominator. First
         reports appear after a device crashes once with
         <span class="mono">DebrisConfig.plist</span> bundled.</div>
         #else:
         <div>
-            <div class="microlabel">Crash-free sessions</div>
-            <div class="rate-row">
-                <span class="cf #(card.rateClass)">#if(card.prodRate != ""):#(card.prodRate)#else:&mdash;#endif</span>
-                <span class="chan">prod</span>
-            </div>
+            <div class="label">Crash-free sessions</div>
+            <div class="cf #(card.rateClass)">#if(card.prodRate != ""):#(card.prodRate)#else:&mdash;#endif</div>
             <div class="cf-sub">
                 <span>TestFlight #if(card.betaRate != ""):<b>#(card.betaRate)</b>#else:&mdash;#endif</span>
                 #if(card.sessions != ""):<span>#(card.sessions)</span>#endif
             </div>
         </div>
         <div>
-            <div class="microlabel">Reports · 30d</div>
+            <div class="label">Reports, 30 days</div>
             #if(card.spark != ""):
             <div class="health-spark">#unsafeHTML(card.spark)</div>
-            <div class="spark-caption"><span class="trend-word #(card.trend)">#(card.trend)</span> · #(card.reports30)</div>
+            <div class="spark-caption"><span class="trend-word #(card.trend)">#(card.trend)</span>, #(card.reports30) total</div>
             #else:
-            <div class="spark-caption muted">&mdash;</div>
+            <div class="spark-caption">&mdash;</div>
             #endif
         </div>
         <div class="counts">
-            <div><div class="microlabel">Crashes</div><div class="n #(card.crashesClass)">#(card.crashes)</div></div>
-            <div><div class="microlabel">OOMs</div><div class="n">#(card.ooms)</div></div>
-            <div><div class="microlabel">Groups</div><div class="n">#(card.openGroups)</div></div>
+            <div><div class="label">Crashes</div><div class="n #(card.crashesClass)">#(card.crashes)</div></div>
+            <div><div class="label">OOMs</div><div class="n">#(card.ooms)</div></div>
+            <div><div class="label">Groups</div><div class="n">#(card.openGroups)</div></div>
         </div>
         #endif
     </a>
@@ -89,28 +85,31 @@
 #if(hasPrevious || hasNext):
 <nav class="pagination">
     #if(hasPrevious):
-    <a href="/dashboard?page=#(page - 1)">← Prev</a>
+    <a href="/dashboard?page=#(page - 1)">Previous</a>
     #endif
     <span>Page #(page)</span>
     #if(hasNext):
-    <a href="/dashboard?page=#(page + 1)">Next →</a>
+    <a href="/dashboard?page=#(page + 1)">Next</a>
     #endif
 </nav>
 #endif
 
+<div class="section-head">
+    <h2>Diagnostics per day</h2>
+    <span class="card-note">All apps, last 30 days</span>
+</div>
 <div class="card fleet-chart">
-    <div class="card-head"><h2>Diagnostics per day</h2><span class="card-note">all apps · last 30 days</span></div>
-    #unsafeHTML(fleetChart)
     <div class="trend-headline">
         <span class="big-trend #(fleetTrend)">#(fleetTrend)</span>
         <span class="trend-caption">#(fleetTrendCaption)</span>
     </div>
+    #unsafeHTML(fleetChart)
 </div>
 
-<p class="footnote">Select a card to open the app&rsquo;s overview. Crash-free
-sessions come from Apple&rsquo;s daily metric aggregates, production only —
-TestFlight never blends in. A missing rate is an em dash, never 0%/100%;
-under sampling, counts are estimates scaled by 1/rate.</p>
+<p class="footnote">Crash-free sessions come from Apple&rsquo;s daily metric
+aggregates, production builds only; TestFlight never blends in. A missing rate
+is a dash, never 0% or 100%. Under sampling, counts are estimates scaled by
+1/rate. Dates are day-coarse by design.</p>
 #endif
 #endexport
 #endextend

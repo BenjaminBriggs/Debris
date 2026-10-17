@@ -1,20 +1,19 @@
 #extend("layout"):
 #export("title"):#(heading)#endexport
-#export("mainClass"):narrow#endexport
 #export("body"):
 <div class="page-head">
     <div>
         <h1>#(heading)</h1>
-        <div class="sub">#(appName) · <span class="mono">#(bundleID)</span></div>
+        <div class="sub">#(appName), <span class="mono">#(bundleID)</span></div>
     </div>
-    <a class="aside" href="/dashboard/apps">← Back to apps</a>
+    <a class="aside" href="/dashboard/apps">Back to apps</a>
 </div>
 
 <div class="card">
-    <div class="callout">Keys are shown once. They are stored hashed, so they cannot be retrieved later — save them now, or rotate to get new ones.</div>
+    <div class="callout">Save these keys now. They are stored hashed and can&rsquo;t be shown again; if you lose one, rotate it to get a new one.</div>
     #if(apiKey != ""):
     <div class="kv-row"><span class="k">Ingest API key</span><span class="v mono">#(apiKey)</span></div>
-    <p><a href="data:application/x-plist;base64,#(plistBase64)" download="DebrisConfig.plist" class="btn btn-outline">⤓ Download DebrisConfig.plist</a></p>
+    <p><a href="data:application/x-plist;base64,#(plistBase64)" download="DebrisConfig.plist" class="btn btn-primary">Download DebrisConfig.plist</a></p>
     <p class="hint">Bundle the plist with the app. The ingest key only submits reports; it cannot upload symbol maps.</p>
     #endif
     #if(symbolsKey != ""):

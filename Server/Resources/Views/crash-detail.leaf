@@ -1,8 +1,7 @@
 #extend("layout"):
 #export("title"):#(summary)#endexport
-#export("mainClass"):narrow#endexport
 #export("body"):
-<div class="crumbs"><a href="/dashboard/crashes?app=#(selectedAppID)">Crashes</a><span class="sep">/</span>detail</div>
+<div class="crumbs"><a href="/dashboard/crashes?app=#(selectedAppID)">Crashes</a><span class="sep">/</span>Crash</div>
 <div class="page-head">
     <div class="name-row">
         <h1>#(summary)</h1>
@@ -10,7 +9,7 @@
     </div>
 </div>
 
-<div class="grid-2">
+<div class="grid-2 grid-top">
     <div class="card">
         <h2>Details</h2>
         <div class="kv-row"><span class="k">App version</span><span class="v">#(appVersion) (#(buildNumber))#if(isTestFlightApp): <span class="badge chan-tf">TestFlight</span>#endif</span></div>
@@ -21,7 +20,7 @@
         #endif
         <div class="kv-row"><span class="k">Device</span><span class="v">#(deviceModel)</span></div>
         <div class="kv-row"><span class="k">Received</span><span class="v">#(receivedOn)</span></div>
-        <div class="kv-row"><span class="k">Window</span><span class="v">#(windowStart) &ndash; #(windowEnd)</span></div>
+        <div class="kv-row"><span class="k">Window</span><span class="v">#(windowStart) to #(windowEnd)</span></div>
         #if(terminationReason != ""):
         <div class="kv-row"><span class="k">Termination</span><span class="v mono">#(terminationReason)</span></div>
         #endif
@@ -59,7 +58,7 @@
 
     #if(count(eventContext) > 0):
     <div class="card">
-        <div class="card-head"><h2>Context</h2><span class="card-note">developer-set</span></div>
+        <div class="card-head"><h2>Context</h2><span class="card-note">Set by the app</span></div>
         #for(pair in eventContext):
         <div class="kv-row"><span class="k mono">#(pair.key)</span><span class="v">#(pair.value)</span></div>
         #endfor
@@ -68,7 +67,7 @@
 
     #if(count(breadcrumbs) > 0):
     <div class="card">
-        <div class="card-head"><h2>Breadcrumbs</h2><span class="card-note">oldest first · offsets from session start</span></div>
+        <div class="card-head"><h2>Breadcrumbs</h2><span class="card-note">Oldest first, timed from session start</span></div>
         <ol class="breadcrumbs">
             #for(crumb in breadcrumbs):
             <li#if(crumb.isLast): class="last-crumb"#endif><span class="off">#(crumb.offset)#if(crumb.delta != ""): <span class="muted">(#(crumb.delta))</span>#endif</span><span>#(crumb.message)#if(crumb.isLast): <span class="badge">last before termination</span>#endif</span></li>
@@ -80,9 +79,9 @@
 
 <div class="card">
     <h2>Call stacks</h2>
-    <p class="hint">Symbolicated frames show the resolved symbol next to the raw <span class="mono">binary + offset</span>.</p>
+    <p class="hint">Where a symbol map exists, the resolved symbol follows the raw <span class="mono">binary + offset</span>.</p>
     #if(count(missingSymbols) > 0):
-    <div class="callout">No symbol maps for #(count(missingSymbols)) of this build's binaries (#(buildLabel)) — run <span class="mono">debris-symbols</span> with this build's dSYMs to resolve them:
+    <div class="callout">#(count(missingSymbols)) of this build&rsquo;s binaries (#(buildLabel)) have no symbol map. Run <span class="mono">debris-symbols</span> with the build&rsquo;s dSYMs to resolve them:
         <ul>
             #for(binary in missingSymbols):
             <li class="mono">#(binary)</li>

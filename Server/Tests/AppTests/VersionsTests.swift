@@ -311,13 +311,15 @@ final class VersionsTests: XCTestCase {
                 XCTAssertTrue(html.contains(
                     ">1.1.0</a> <span class=\"badge pill-latest\">latest</span></td>"
                         + "<td>2</td>" + channel + placeholders
-                        + "<td>2</td><td>0</td><td>1</td><td>2</td><td>1</td>"
-                        + "<td>2026-07-05</td><td>2026-07-05</td>"
+                        + "<td class=\"num\">2</td><td class=\"num\">0</td><td class=\"num\">1</td>"
+                        + "<td class=\"num\">2</td><td class=\"num\">1</td>"
+                        + "<td class=\"num\">2026-07-05</td><td class=\"num\">2026-07-05</td>"
                 ))
                 XCTAssertTrue(html.contains(
                     ">1.0.0</a></td><td>1</td>" + channel + placeholders
-                        + "<td>2</td><td>0</td><td>0</td><td>1</td><td>1</td>"
-                        + "<td>2026-07-01</td><td>2026-07-01</td>"
+                        + "<td class=\"num\">2</td><td class=\"num\">0</td><td class=\"num\">0</td>"
+                        + "<td class=\"num\">1</td><td class=\"num\">1</td>"
+                        + "<td class=\"num\">2026-07-01</td><td class=\"num\">2026-07-01</td>"
                 ))
                 XCTAssertTrue(html.contains("/dashboard/crashes?version=1.1.0"))
                 XCTAssertEqual(

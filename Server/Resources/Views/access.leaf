@@ -1,11 +1,10 @@
 #extend("layout"):
 #export("title"):Access#endexport
-#export("mainClass"):narrow#endexport
 #export("body"):
 <div class="page-head">
     <div>
         <h1>Access</h1>
-        <div class="sub">Who can sign in, and as what role</div>
+        <div class="sub">Who can sign in, and what they can change</div>
     </div>
 </div>
 
@@ -27,7 +26,7 @@
         </div>
         <button type="submit" class="btn-primary">Add</button>
     </form>
-    <p class="footnote">Entries are full addresses or whole domains (<span class="mono">@domain.com</span>); a full-address entry wins over its domain. Changes apply immediately — removing an entry ends that user's session on their next request.</p>
+    <p class="footnote">Add a full address or a whole domain (<span class="mono">@domain.com</span>); an address entry wins over its domain. Members can view and triage crashes; admins can also manage apps, keys, release dates and this list. Changes apply at once: removing an entry ends that person&rsquo;s session on their next request.</p>
 </div>
 
 <div class="card flush">
@@ -41,7 +40,7 @@
             #else:
             #for(entry in entries):
             <tr>
-                <td class="mono primary">#(entry.entry)</td>
+                <td class="primary">#(entry.entry)</td>
                 <td><span class="badge #if(entry.role == "admin"):pill-latest#endif">#(entry.role)</span></td>
                 <td>#(entry.createdOn)</td>
                 <td class="actions">

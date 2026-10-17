@@ -1,15 +1,14 @@
 #extend("layout"):
 #export("title"):#(title)#endexport
-#export("mainClass"):narrow#endexport
 #export("body"):
-<div class="crumbs"><a href="/dashboard/groups?app=#(selectedAppID)">Groups</a><span class="sep">/</span>detail</div>
+<div class="crumbs"><a href="/dashboard/groups?app=#(selectedAppID)">Groups</a><span class="sep">/</span>Group</div>
 <div class="page-head">
     <div>
         <div class="name-row">
             <h1>#(title)</h1>
             #if(state != ""):<span class="badge badge-#(state)">#(state)</span>#endif
         </div>
-        <div class="sub"><span class="mono">#(signature)</span> · #(count) occurrences#if(resolvedInVersion != ""):  · Resolved in #(resolvedInVersion)#endif</div>
+        <div class="sub">#(count) occurrences#if(resolvedInVersion != ""):, resolved in #(resolvedInVersion)#endif. Signature <span class="mono">#(signature)</span></div>
     </div>
 </div>
 
@@ -22,7 +21,7 @@
 <div class="card">
     <h2>Triage</h2>
     #if(state == "regressed"):
-    <div class="callout">This group was resolved#if(resolvedInVersion != ""): in <b>#(resolvedInVersion)</b>#endif, then reappeared — automatically flipped to regressed.</div>
+    <div class="callout">Resolved#if(resolvedInVersion != ""): in <b>#(resolvedInVersion)</b>#endif, then reported again by a newer build, so it reopened as regressed.</div>
     #endif
     #if(assignee != "" || issueURL != ""):
     <div class="kv-rows">
@@ -45,7 +44,7 @@
             <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix">
         </label>
         <label>Issue URL
-            <input type="url" name="issueURL" value="#(issueURL)" placeholder="https://…">
+            <input type="url" name="issueURL" value="#(issueURL)" placeholder="https://github.com/…">
         </label>
         <label class="span-all">Notes
             <textarea name="notes" rows="2">#(notes)</textarea>
@@ -71,6 +70,22 @@
 </div>
 #endif
 
+#if(count(sampleThreads) > 0):
+<div class="card">
+    <div class="card-head"><h2>Sample call stack</h2><span class="card-note">From the most recent occurrence#if(sampleID != ""):. <a href="/dashboard/crashes/#(sampleID)">Open it</a>#endif</span></div>
+    #for(thread in sampleThreads):
+    <details class="thread #if(thread.attributed):attributed#endif" #if(thread.attributed):open#endif>
+        <summary>#(thread.title)</summary>
+        <ol class="stack">
+            #for(frame in thread.frames):
+            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#endif</li>
+            #endfor
+        </ol>
+    </details>
+    #endfor
+</div>
+#endif
+
 <div class="grid-3">
     <div class="card">
         <h2>By app version</h2>
@@ -86,47 +101,32 @@
     </div>
 </div>
 
-#if(count(sampleThreads) > 0):
-<div class="card">
-    <div class="card-head"><h2>Sample call stack</h2><span class="card-note">most recent occurrence#if(sampleID != ""): · <a href="/dashboard/crashes/#(sampleID)">full detail</a>#endif</span></div>
-    #for(thread in sampleThreads):
-    <details class="thread #if(thread.attributed):attributed#endif" #if(thread.attributed):open#endif>
-        <summary>#(thread.title)</summary>
-        <ol class="stack">
-            #for(frame in thread.frames):
-            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#endif</li>
-            #endfor
-        </ol>
-    </details>
-    #endfor
-</div>
-#endif
-
 <div class="card flush">
     <h2>Recent occurrences</h2>
+    <div class="table-wrap">
     <table>
         <thead>
-            <tr><th>Summary</th><th>Version</th><th>OS</th><th>Device</th><th class="num">Received</th></tr>
+            <tr><th>Received</th><th>Version</th><th>OS</th><th>Device</th></tr>
         </thead>
         <tbody>
             #for(crash in crashes):
             <tr>
-                <td class="primary"><a href="/dashboard/crashes/#(crash.id)">#(crash.summary)</a></td>
-                <td class="mono">#(crash.appVersion)</td>
+                <td class="primary"><a href="/dashboard/crashes/#(crash.id)">#(crash.receivedOn)</a></td>
+                <td>#(crash.appVersion)</td>
                 <td>#(crash.osVersion)</td>
                 <td>#(crash.deviceModel)</td>
-                <td class="num">#(crash.receivedOn)</td>
             </tr>
             #endfor
         </tbody>
     </table>
+    </div>
     #if(newerQuery != "" || olderQuery != ""):
     <nav class="pagination in-card">
         #if(newerQuery != ""):
-        <a href="/dashboard/groups/#(signature)#(newerQuery)">← Newer</a>
+        <a href="/dashboard/groups/#(signature)#(newerQuery)">Newer</a>
         #endif
         #if(olderQuery != ""):
-        <a href="/dashboard/groups/#(signature)#(olderQuery)">Older →</a>
+        <a href="/dashboard/groups/#(signature)#(olderQuery)">Older</a>
         #endif
     </nav>
     #endif

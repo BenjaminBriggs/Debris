@@ -1,23 +1,24 @@
 #extend("layout"):
-#export("title"):Versions — #(appName)#endexport
+#export("title"):Releases, #(appName)#endexport
 #export("body"):
 <div class="page-head">
     <div>
-        <h1>Versions — #(appName)</h1>
-        <div class="sub">Release-centric health · latest first</div>
+        <h1>Releases</h1>
+        <div class="sub">Health of each version of #(appName), most recently reported first</div>
     </div>
     <div class="head-actions">
-        <a class="aside" href="/dashboard/apps/#(appID)/versions.csv">⤓ CSV</a>
-        <a class="aside" href="/dashboard/apps/#(appID)/metrics">Metrics →</a>
+        <a class="aside" href="/dashboard/apps/#(appID)/metrics">Performance metrics</a>
+        <a class="btn btn-ghost" href="/dashboard/apps/#(appID)/versions.csv">Export CSV</a>
     </div>
 </div>
 
 <div class="card">
-    <h2>Reports by version</h2>
+    <div class="card-head"><h2>Reports by version</h2><span class="card-note">Beta-only versions in violet</span></div>
     #unsafeHTML(versionChart)
 </div>
 
 <div class="card flush">
+    <div class="table-wrap">
     <table>
         <thead>
             <tr>
@@ -35,32 +36,33 @@
             #else:
             #for(v in versions):
             <tr>
-                <td class="primary"><a href="#(v.crashesLink)" class="mono">#(v.appVersion)</a>#if(v.isBeta): <span class="badge pill-beta">beta</span>#elseif(v.isLatest): <span class="badge pill-latest">latest</span>#endif</td>
+                <td class="primary"><a href="#(v.crashesLink)">#(v.appVersion)</a>#if(v.isBeta): <span class="badge pill-beta">beta</span>#elseif(v.isLatest): <span class="badge pill-latest">latest</span>#endif</td>
                 <td>#(v.buildNumber)</td>
                 <td class="chan-cell">#if(v.hasProduction):<span class="badge chan-prod">Prod</span>#endif#if(v.hasTestFlight):<span class="badge chan-tf">TestFlight</span>#endif</td>
                 <td class="num">#if(v.adoption != ""):#(v.adoption)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#if(v.released != ""):#(v.released)#else:<span class="muted">&mdash;</span>#endif</td>
                 <td class="num">#if(v.symbolBinaries > 0):#(v.symbolBinaries)#else:<span class="badge">no maps</span>#endif</td>
-                <td>#(v.crashes)</td>
-                <td>#(v.ooms)</td>
-                <td>#(v.hangs)</td>
-                <td>#(v.groups)</td>
-                <td>#(v.newGroups)</td>
-                <td>#(v.firstSeen)</td>
-                <td>#(v.lastSeen)</td>
+                <td class="num">#(v.crashes)</td>
+                <td class="num">#(v.ooms)</td>
+                <td class="num">#(v.hangs)</td>
+                <td class="num">#(v.groups)</td>
+                <td class="num">#(v.newGroups)</td>
+                <td class="num">#(v.firstSeen)</td>
+                <td class="num">#(v.lastSeen)</td>
             </tr>
             #endfor
             #endif
         </tbody>
     </table>
+    </div>
     <nav class="pagination in-card">
         #if(hasPrevious):
-        <a href="/dashboard/apps/#(appID)/versions?page=#(page - 1)">← Prev</a>
-                #endif
+        <a href="/dashboard/apps/#(appID)/versions?page=#(page - 1)">Previous</a>
+        #endif
         <span>Page #(page)</span>
         #if(hasNext):
-        <a href="/dashboard/apps/#(appID)/versions?page=#(page + 1)">Next →</a>
-                #endif
+        <a href="/dashboard/apps/#(appID)/versions?page=#(page + 1)">Next</a>
+        #endif
     </nav>
 </div>
 #if(isAdmin):
@@ -77,16 +79,17 @@
         <button type="submit" class="btn-primary">Set</button>
     </form>
     <p class="footnote">The first <span class="mono">debris-symbols</span> upload
-    for a version stamps its release date automatically; setting one here
-    overrides it.</p>
+    for a version stamps its release date automatically. A date set here
+    replaces it.</p>
 </div>
 #endif
-<p class="footnote">Channel comes from the SDK flag on each report — a version
+<p class="footnote">Channel comes from the SDK flag on each report: a version
 shows <b>TestFlight</b> while it&rsquo;s beta-only and gains <b>Prod</b> once App
 Store builds report in. Adoption is each version&rsquo;s share of distinct
-production devices over the last 30 days (via the rotating install token,
-day-delayed), shown as &mdash; until token-carrying clients report. Crash-free
-rate lives on the <a href="/dashboard/apps/#(appID)/metrics">Metrics</a> page —
-it comes from Apple's daily termination aggregates, not a launch ping.</p>
+production devices over the last 30 days (counted with the rotating install
+token, a day behind), and shows a dash until token-carrying clients report.
+Crash-free rates per version are on the
+<a href="/dashboard/apps/#(appID)/metrics">performance metrics</a> page; they
+come from Apple&rsquo;s daily termination aggregates, not a launch ping.</p>
 #endexport
 #endextend

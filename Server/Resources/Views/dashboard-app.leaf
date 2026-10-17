@@ -4,120 +4,108 @@
 <div class="page-head">
     <div>
         <h1>#(appName)</h1>
-        <div class="sub">Single-app overview · last 30 days</div>
+        <div class="sub">Production builds, last 30 days</div>
     </div>
-    <a class="aside" href="/dashboard">← All apps</a>
+    <a class="aside" href="/dashboard">All apps</a>
 </div>
 
 <div class="hero-grid">
-    <div class="card hero-cf">
-        <div class="eyebrow">Crash-free sessions</div>
-        <div class="big">#if(prodRate != ""):#(prodRate)#else:&mdash;#endif</div>
-        <div class="caption">production · last 30 days</div>
-        <div class="hero-stats">
-            <div>
-                <div class="eyebrow">Crash-free users</div>
+    <section class="card hero">
+        <div class="label">Crash-free sessions</div>
+        <div class="hero-rate">
+            <span class="big #(prodRateClass)">#if(prodRate != ""):#(prodRate)#else:&mdash;#endif</span>
+            #if(prodRateClass == "good"):<span class="verdict good">Healthy</span>#endif
+            #if(prodRateClass == "warn"):<span class="verdict warn">Watch</span>#endif
+            #if(prodRateClass == "danger"):<span class="verdict danger">Below target</span>#endif
+        </div>
+        <div class="caption">Target is 99.5% or better; below 98% needs attention.</div>
+        <div class="figures">
+            <div class="figure">
+                <div class="label">Crash-free users</div>
                 <div class="n">#if(usersRate != ""):#(usersRate)#else:&mdash;#endif</div>
             </div>
-            <div>
-                <div class="eyebrow">TestFlight</div>
+            <div class="figure">
+                <div class="label">TestFlight sessions</div>
                 <div class="n">#if(betaRate != ""):#(betaRate)#else:&mdash;#endif</div>
             </div>
-            <div>
-                <div class="eyebrow">Diagnostics</div>
+            <div class="figure">
+                <div class="label">Diagnostics</div>
                 <div class="n">#(totalReports)</div>
             </div>
         </div>
-        <p class="footnote">Users are distinct devices via a 30-day rotating
-        install token; production only. &mdash; until token-carrying clients
-        report.</p>
-    </div>
+        <p class="footnote">Users are distinct devices, counted with a 30-day
+        rotating install token; a dash means no token-carrying clients have
+        reported yet.</p>
+    </section>
 
-    <div class="card">
-        <div class="card-head"><h2>Latest release</h2><span class="card-note">newest version</span></div>
+    <section class="card release">
+        <div class="card-head">
+            <h2>Latest release</h2>
+            #if(latestShipped != ""):<span class="card-note">#(latestShipped)</span>#endif
+        </div>
         #if(latestVersion != ""):
-        <div class="release-row">
-            <div>
-                <div class="name-row">
-                    <span class="version">#(latestVersion)</span>
-                    <span class="badge pill-latest">latest</span>
-                    #if(latestRegressed > 0):<span class="badge badge-regressed">regressed #(latestRegressed)</span>#endif
-                </div>
-                <div class="meta">
-                    #if(latestAdoption != ""):#(latestAdoption) adoption#else:&mdash; adoption#endif
-                    · #if(latestShipped != ""):#(latestShipped)#else:release date &mdash;#endif
-                </div>
-                <div class="meta"><a href="/dashboard/apps/#(appID)/versions">Version health →</a></div>
+        <div class="release-id">
+            <span class="version">#(latestVersion)</span>
+            #if(latestRegressed > 0):<span class="badge badge-regressed">regressed #(latestRegressed)</span>#endif
+        </div>
+        <div class="figures">
+            <div class="figure">
+                <div class="label">Crash-free sessions</div>
+                <div class="n #(latestRateClass)">#if(latestRate != ""):#(latestRate)#else:&mdash;#endif</div>
             </div>
-            <div class="rate-block">
-                <div class="eyebrow">Crash-free (prod)</div>
-                <div class="rate #if(prodRate == ""):warn#endif">#if(prodRate != ""):#(prodRate)#else:&mdash;#endif</div>
+            <div class="figure">
+                <div class="label">Adoption</div>
+                <div class="n">#if(latestAdoption != ""):#(latestAdoption)#else:&mdash;#endif</div>
             </div>
         </div>
-        <p class="footnote">Adoption is the version&rsquo;s share of distinct production devices (30 days, rotating install token). The release date comes from the first <span class="mono">debris-symbols</span> upload or the Versions page.</p>
+        <div class="links"><a href="/dashboard/apps/#(appID)/versions">Compare releases</a></div>
+        <p class="footnote">This version&rsquo;s own production sessions, and its
+        share of production devices. The release date comes from the first
+        <span class="mono">debris-symbols</span> upload or the Releases page.</p>
         #else:
-        <p class="empty">No versions seen yet — the first crash or metric report will populate this.</p>
+        <p class="empty">No versions seen yet. The first crash or metric report will fill this in.</p>
         #endif
-    </div>
+    </section>
 </div>
 
-<div class="grid-4">
-    <div class="stat-tile">
-        <div class="eyebrow">Crashes</div>
-        <div class="value danger">#(crashes)</div>
-        <div class="caption">production · 30 days#if(betaCrashes > 0): · +#(betaCrashes) TestFlight#endif</div>
+<div class="ledger">
+    <div>
+        <div class="label">Crashes</div>
+        <div class="value #if(crashes > 0):danger#endif">#(crashes)</div>
+        <div class="caption">#if(betaCrashes > 0):Plus #(betaCrashes) on TestFlight#else:Production#endif</div>
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">OOM terminations</div>
+    <div>
+        <div class="label">Out-of-memory exits</div>
         <div class="value">#(ooms)</div>
-        <div class="caption">memory limit · production#if(betaOOMs > 0): · +#(betaOOMs) TestFlight#endif</div>
+        <div class="caption">#if(betaOOMs > 0):Plus #(betaOOMs) on TestFlight#else:Production#endif</div>
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">Open groups</div>
+    <div>
+        <div class="label">Open groups</div>
         <div class="value">#(openGroups)</div>
-        <div class="caption">open + regressed</div>
+        <div class="caption">Open or regressed</div>
     </div>
-    <div class="stat-tile">
-        <div class="eyebrow">Prod sessions</div>
+    <div>
+        <div class="label">Sessions</div>
         <div class="value">#(prodSessions)</div>
-        <div class="caption">foreground · 30 days</div>
+        <div class="caption">Production, foreground</div>
     </div>
 </div>
 
 <div class="card">
-    <div class="card-head"><h2>Diagnostics per day</h2><span class="card-note">last 30 days</span></div>
-    #unsafeHTML(perDayChart)
+    <div class="card-head"><h2>Diagnostics per day</h2><span class="card-note">Last 30 days</span></div>
     <div class="trend-headline">
         <span class="big-trend #(perDayTrend)">#(perDayTrend)</span>
         <span class="trend-caption">#(perDayCaption)</span>
     </div>
+    #unsafeHTML(perDayChart)
 </div>
 
-<div class="grid-3">
-    <div class="card">
-        <h2>By kind</h2>
-        #unsafeHTML(kindBars)
-    </div>
-    <div class="card">
-        <div class="card-head"><h2>OS version</h2><span class="card-note">by major</span></div>
-        #unsafeHTML(osDonut)
-    </div>
-    <div class="card">
-        <h2>App version</h2>
-        #unsafeHTML(versionDonut)
-    </div>
-</div>
-
-<div class="card">
-    <div class="card-head"><h2>OS versions — full breakdown</h2><span class="card-note">every reported version</span></div>
-    #unsafeHTML(osFullBreakdown)
-</div>
-
-<div class="card">
-    <div class="card-head"><h2>Top crash groups</h2><a class="card-note" href="/dashboard/groups?app=#(selectedAppID)">View all groups →</a></div>
+<div class="card flush">
+    <div class="card-head"><h2>Top crash groups</h2><a class="card-note" href="/dashboard/groups?app=#(selectedAppID)">View all groups</a></div>
     #if(count(topGroups) == 0):
     <p class="empty">No crash groups for this app yet.</p>
     #else:
+    <div class="table-wrap">
     <table>
         <thead>
             <tr><th>Group</th><th>Kind</th><th>Trend</th><th class="num">Count</th><th class="num">Users</th><th class="num">Versions</th><th class="num">First seen</th><th class="num">Last seen</th></tr>
@@ -137,7 +125,28 @@
             #endfor
         </tbody>
     </table>
+    </div>
     #endif
+</div>
+
+<div class="grid-3">
+    <div class="card">
+        <h2>By kind</h2>
+        #unsafeHTML(kindBars)
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>OS version</h2><span class="card-note">By major</span></div>
+        #unsafeHTML(osDonut)
+    </div>
+    <div class="card">
+        <h2>App version</h2>
+        #unsafeHTML(versionDonut)
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-head"><h2>Every OS version</h2><span class="card-note">Diagnostics by full version</span></div>
+    #unsafeHTML(osFullBreakdown)
 </div>
 #endexport
 #endextend

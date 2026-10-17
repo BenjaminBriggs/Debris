@@ -335,8 +335,8 @@ final class GroupTriageTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
-            XCTAssertTrue(html.contains(#"<span class="bar-count mono">&lt;5</span>"#))
-            XCTAssertFalse(html.contains(#"<span class="bar-count mono">1</span>"#))
+            XCTAssertTrue(html.contains(#"<span class="bar-count">&lt;5</span>"#))
+            XCTAssertFalse(html.contains(#"<span class="bar-count">1</span>"#))
         })
     }
 
@@ -498,7 +498,7 @@ final class GroupTriageTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
             XCTAssertTrue(html.contains("workaround shipped in settings screen"))
-            XCTAssertTrue(html.contains("Resolved in 1.0.0"))
+            XCTAssertTrue(html.contains("resolved in 1.0.0"))
             XCTAssertTrue(html.contains("badge-resolved"))
         })
     }

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sign in — Debris</title>
-    <link rel="stylesheet" href="/styles.css?v=design-3">
+    <link rel="stylesheet" href="/styles.css?v=design-4">
 </head>
 <body class="login-page">
     <div class="login-box">
@@ -19,7 +19,7 @@
         </span>
         <h1 class="disp">#(heading)</h1>
         <p class="msg">#(message)</p>
-        <p class="note">Sign-in is handled by your identity provider — Debris never sees a password.</p>
+        <p class="note">Your identity provider handles sign-in, so Debris never sees a password.</p>
         <p class="actions"><a href="/dashboard/login" class="btn btn-primary">Try again</a></p>
     </div>
 </body>

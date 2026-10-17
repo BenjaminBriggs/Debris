@@ -151,6 +151,8 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         // illegal-instruction and watchdog exits are crashes); empty string
         // when there is no denominator yet.
         let crashFreeRate: String
+        /// "good" | "warn" | "danger" tint for the rate ("" when missing).
+        let crashFreeRateClass: String
         let oomCount: Int
         let hangChart: String
         let resumeChart: String
@@ -217,6 +219,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
             appID: id.uuidString,
             crashFreeRate: MetricsQueries.crashFreePercent(
                 sessions: sums.sessions, crashes: sums.crashes) ?? "",
+            crashFreeRateClass: rateClass(sums.crashFreeRate),
             oomCount: sums.foreground.memoryLimitTerminationCount
                 + sums.background.memoryLimitTerminationCount,
             hangChart: histogramChart(histograms.hangTime),

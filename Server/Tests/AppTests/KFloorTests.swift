@@ -7,7 +7,7 @@ import XCTVapor
 /// group page's aggregate breakdown bars floor on distinct users; the
 /// per-report occurrence rows are deliberately visible to members.
 final class KFloorTests: DashboardTestCase {
-    static let flooredBar = #"<span class="bar-count mono">&lt;5</span>"#
+    static let flooredBar = #"<span class="bar-count">&lt;5</span>"#
 
     func groupPage(cookie: String) async throws -> String {
         let signature = try XCTUnwrap(CrashSignature.compute(for: try crashReport().diagnostics[0]))
@@ -24,7 +24,7 @@ final class KFloorTests: DashboardTestCase {
         }
         let html = try await groupPage(cookie: try await login())
         XCTAssertTrue(html.contains(Self.flooredBar))
-        XCTAssertFalse(html.contains(#"<span class="bar-count mono">6</span>"#))
+        XCTAssertFalse(html.contains(#"<span class="bar-count">6</span>"#))
     }
 
     func testFiveUsersShowTheExactReportCount() async throws {
@@ -34,7 +34,7 @@ final class KFloorTests: DashboardTestCase {
             try await insertCrash(installToken: token)
         }
         let html = try await groupPage(cookie: try await login())
-        XCTAssertTrue(html.contains(#"<span class="bar-count mono">10</span>"#))
+        XCTAssertTrue(html.contains(#"<span class="bar-count">10</span>"#))
         XCTAssertFalse(html.contains(Self.flooredBar))
     }
 
@@ -54,7 +54,7 @@ final class KFloorTests: DashboardTestCase {
         try await insertCrash(appVersion: "3.2.1", installToken: UUID())
         let html = try await groupPage(cookie: try await login())
         XCTAssertTrue(html.contains(Self.flooredBar))
-        XCTAssertTrue(html.contains(#"<td class="mono">3.2.1</td>"#))
+        XCTAssertTrue(html.contains("<td>3.2.1</td>"))
         XCTAssertTrue(html.contains("<td>iPhone15,3</td>"))
     }
 }

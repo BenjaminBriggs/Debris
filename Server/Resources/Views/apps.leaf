@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>Apps</h1>
-        <div class="sub">Register apps, then bundle each app's DebrisConfig.plist with the build.</div>
+        <div class="sub">Apps that report to this server. Each build bundles its app&rsquo;s <span class="mono">DebrisConfig.plist</span>.</div>
     </div>
 </div>
 
@@ -24,7 +24,7 @@
         </div>
         <button type="submit" class="btn-primary">Register</button>
     </form>
-    <p class="footnote">The API key and plist are shown once, at registration or rotation — keys are stored hashed and cannot be retrieved later. Scripted setups can use the CLI: <span class="mono">swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</span></p>
+    <p class="footnote">Keys and the plist are shown once, at registration or rotation. They are stored hashed and cannot be retrieved later. Scripted setups can use <span class="mono">swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</span>.</p>
 </div>
 #endif
 
@@ -37,13 +37,13 @@
         <div>
             <div class="name-row">
                 <span class="name">#(app.name)</span>
-                <span class="mono muted">#(app.bundleID)</span>
+                <span class="bundle">#(app.bundleID)</span>
             </div>
-            <div class="meta">#(app.reportCount) diagnostics · registered #(app.createdOn)</div>
+            <div class="meta">#(app.reportCount) diagnostics, registered #(app.createdOn)</div>
         </div>
         <div class="app-links">
             <a href="/dashboard?app=#(app.id)">Overview</a>
-            <a href="/dashboard/apps/#(app.id)/versions">Versions</a>
+            <a href="/dashboard/apps/#(app.id)/versions">Releases</a>
             <a href="/dashboard/apps/#(app.id)/metrics">Metrics</a>
         </div>
     </div>
@@ -51,7 +51,7 @@
     <div class="app-toolbar">
         <form method="post" action="/dashboard/apps/#(app.id)/sample-rate">
             <input type="hidden" name="csrfToken" value="#(csrfToken)">
-            <label class="tool"><span class="tool-label">Sampling %</span>
+            <label class="tool"><span class="tool-label">Sampling, % of installs</span>
                 <span class="tool-row">
                     <input type="number" name="samplePercent" min="1" max="100" value="#(app.samplePercent)">
                     <button type="submit" class="btn-secondary">Set</button>
@@ -73,7 +73,7 @@
         </div>
         <form method="post" action="/dashboard/apps/#(app.id)/symbols" enctype="multipart/form-data">
             <input type="hidden" name="csrfToken" value="#(csrfToken)">
-            <label class="tool"><span class="tool-label">Symbols JSON</span>
+            <label class="tool"><span class="tool-label">Symbol map (JSON)</span>
                 <span class="tool-row">
                     <input type="file" name="payload" accept=".json,application/json">
                     <button type="submit" class="btn-secondary">Upload</button>
@@ -84,17 +84,17 @@
     #endif
     <div class="app-body#if(count(app.symbolMaps) == 0): inset#endif">
         #for(rejection in app.schemaRejections):
-        <p class="error">#(rejection.count) submission(s) rejected — unsupported wire schema v#(rejection.schemaVersion), last seen #(rejection.lastSeen). Fielded builds are running an incompatible SDK version and their reports are being discarded.</p>
+        <p class="callout">#(rejection.count) submission(s) rejected for unsupported wire schema v#(rejection.schemaVersion), last seen #(rejection.lastSeen). Builds in the field run an incompatible SDK version, and their reports are being discarded.</p>
         #endfor
         #if(count(app.symbolMaps) == 0):
-        <p class="hint">No symbol maps uploaded. Run <span class="mono">debris-symbols &lt;dSYMs&gt; --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt; --api-key &lt;symbols key&gt;</span> to symbolicate crash detail. Uploads need the symbols key (dbrs_…), not the bundled ingest key.</p>
+        <p class="hint">No symbol maps yet. To symbolicate crashes, run <span class="mono">debris-symbols &lt;dSYMs&gt; --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt; --api-key &lt;symbols key&gt;</span>. Uploads take the symbols key (<span class="mono">dbrs_…</span>), not the ingest key bundled in the app.</p>
         #else:
-        <div class="eyebrow">Symbol maps</div>
+        <h3>Symbol maps</h3>
         <table class="symbol-maps">
             <thead><tr><th>Version</th><th class="num">Binaries</th><th>Uploaded</th></tr></thead>
             <tbody>
                 #for(map in app.symbolMaps):
-                <tr><td class="mono">#(map.version)</td><td class="num">#(map.binaries)</td><td class="mono muted">#(map.uploadedOn)</td></tr>
+                <tr><td>#(map.version)</td><td class="num">#(map.binaries)</td><td>#(map.uploadedOn)</td></tr>
                 #endfor
             </tbody>
         </table>
@@ -105,11 +105,11 @@
 #endif
 #if(isAdmin):
 <p class="footnote">Rotating a key takes effect immediately: the old key stops
-working and builds need the newly issued plist. Sampling below 100% is for
-large fleets: each install reports wholesale or not at all (re-rolled at each
-30-day token rotation), dashboard counts scale to estimated totals, and the
-rate ships in the plist — it only affects builds bundling a newly issued one.
-Small fleets should stay at 100%: sampled counts are estimates, and rare
+working, and builds need the newly issued plist. Sampling below 100% is for
+large fleets. Each install reports everything or nothing (re-rolled at each
+30-day token rotation), dashboard counts scale up to estimated totals, and the
+rate ships in the plist, so it only affects builds that bundle a newly issued
+one. Small fleets should stay at 100%: sampled counts are estimates, and rare
 crashes may go unreported.</p>
 #endif
 #endexport

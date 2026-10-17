@@ -16,7 +16,7 @@ final class DigestWindowTests: DashboardTestCase {
         let cookie = try await login()
         let html = try await page("/dashboard/digest", cookie: cookie)
 
-        XCTAssertTrue(html.contains("2 this week · 2 prior week"), html)
+        XCTAssertTrue(html.contains("2 this week, 2 the week before"), html)
     }
 
     func testNewGroupsCountFirstSeenWithinTheSevenDays() async throws {
@@ -37,7 +37,6 @@ final class DigestWindowTests: DashboardTestCase {
 
         let format = Date.ISO8601FormatStyle(dateSeparator: .dash).year().month().day()
         func day(_ ago: Int) -> String { TestFixtures.utcDay(daysAgo: ago).formatted(format) }
-        XCTAssertTrue(html.contains("Last 7 days (\(day(6)) – \(day(0)))"), html)
-        XCTAssertTrue(html.contains("vs the prior 7 (\(day(13)) – \(day(7)))"), html)
+        XCTAssertTrue(html.contains("\(day(6)) to \(day(0)), compared with \(day(13)) to \(day(7))"), html)
     }
 }

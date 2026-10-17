@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>#import("title") — Debris</title>
-    <link rel="stylesheet" href="/styles.css?v=design-3">
+    <link rel="stylesheet" href="/styles.css?v=design-4">
 </head>
 <body>
     <header>
@@ -38,7 +38,7 @@
 
             <div class="nav-right">
                 <details class="nav-more#if(activeTab == "digest" || activeTab == "apps" || activeTab == "access" || activeTab == "ops"): is-active#endif">
-                    <summary>More ▾</summary>
+                    <summary>More</summary>
                     <div class="nav-menu">
                         <a href="/dashboard/digest">Digest</a>
                         <a href="/dashboard/apps">Apps</a>

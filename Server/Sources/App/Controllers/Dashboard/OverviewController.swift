@@ -25,7 +25,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let pillClass: String
         /// Regressed groups in the latest release — the card's red badge.
         let regressed: Int
-        /// "5,204 diagnostics · shipped 3d ago" / "registered Mar 3, 2026".
+        /// "5,204 diagnostics, shipped 3d ago" / "registered 2026-03-03".
         let meta: String
         /// True when the app has neither sessions nor reports in the window:
         /// the card collapses to an explainer instead of dashes everywhere.
@@ -81,14 +81,16 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let appName: String
         let appID: String
         let prodRate: String
+        /// "good" | "warn" | "danger" tint for the hero rate ("" when missing).
+        let prodRateClass: String
         /// Crash-free *users*: distinct production install tokens with no
         /// crash (OOMs count separately) ÷ distinct active tokens, last 30
         /// days. Em dash until token-carrying clients report.
         let usersRate: String
-        let prodSessions: Int
+        let prodSessions: String
         let betaRate: String
         let betaSessions: Int
-        let totalReports: Int
+        let totalReports: String
         let crashes: Int
         let ooms: Int
         let betaCrashes: Int
@@ -96,6 +98,11 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let openGroups: Int
         let latestVersion: String
         let latestRegressed: Int
+        /// The latest version's own production crash-free sessions (its
+        /// termination sums, not the app-wide rate) and tint; "" without a
+        /// denominator — a TestFlight-only build has none yet.
+        let latestRate: String
+        let latestRateClass: String
         /// "62%" device share and "shipped 3d ago" for the latest release;
         /// empty (em dash) without a token denominator / release marker.
         let latestAdoption: String
@@ -234,7 +241,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
                 latestVersion: latest,
                 pillClass: prodRate.isEmpty && reports30 == 0 ? "" : "pill-latest",
                 regressed: regressed,
-                meta: metaParts.joined(separator: " · "),
+                meta: metaParts.joined(separator: ", "),
                 degraded: prodRate.isEmpty && reports30 == 0,
                 prodRate: prodRate,
                 rateClass: rateClass(prodRateValue),
@@ -263,7 +270,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         }
         let fleetRateValue = MetricsQueries.crashFreeRate(sessions: fleetSessions, crashes: fleetCrashes)
 
-        let padded60 = paddedDays(perDay60, days: 60).map(\.count)
+        let paddedBars = paddedDays(perDay60, days: 60)
+        let padded60 = paddedBars.map(\.count)
         let recentSeries = Array(padded60.suffix(30))
         let headline = trendHeadline(padded60: padded60)
 
@@ -279,7 +287,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             totalReports: groupedCount(recentSeries.reduce(0, +)),
             totalOpenGroups: openGroups.values.reduce(0, +),
             totalRegressed: totalRegressed,
-            fleetChart: SVGChart.area(recentSeries, id: "fleet"),
+            fleetChart: SVGChart.fragments(Array(paddedBars.suffix(30))),
             fleetTrend: headline.word,
             fleetTrendCaption: headline.caption,
             activeTab: "overview",
@@ -291,7 +299,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         return try await req.view.render("dashboard", context)
     }
 
-    /// The climbing/steady/falling word plus its caption for a 60-day padded
+    /// The climbing/steady/falling word plus its caption ("224 reports, up 6%
+    /// on the previous 30 days") for a 60-day padded
     /// daily series: the last 30 days against the 30 before them.
     private func trendHeadline(padded60: [Int]) -> (word: String, caption: String) {
         let recent = padded60.suffix(30).reduce(0, +)
@@ -301,12 +310,12 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         if prior > 0 {
             let ratio = Double(recent) / Double(prior)
             let delta = Int((ratio - 1) * 100)
-            if ratio >= 3 { caption += " · ~\(Int(ratio.rounded()))× the previous 30 days" }
-            else if delta > 0 { caption += " · up ~\(delta)% on the previous 30 days" }
-            else if delta < 0 { caption += " · down ~\(-delta)% on the previous 30 days" }
-            else { caption += " · level with the previous 30 days" }
+            if ratio >= 3 { caption += ", about \(Int(ratio.rounded()))× the previous 30 days" }
+            else if delta > 0 { caption += ", up \(delta)% on the previous 30 days" }
+            else if delta < 0 { caption += ", down \(-delta)% on the previous 30 days" }
+            else { caption += ", level with the previous 30 days" }
         } else {
-            caption += " · last 30 days"
+            caption += " in the last 30 days"
         }
         return (word, caption)
     }
@@ -359,6 +368,9 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let latestRegressed = regressedCounts.first {
             $0.appID == appID && $0.appVersion == latestVersion
         }?.count ?? 0
+        let latestSums = latestVersion.isEmpty ? nil : try await MetricsQueries.terminationSums(
+            on: req.db, appID: appID, version: latestVersion
+        )
         let adoption = try await StatsQueries.versionAdoption(on: req.db, appID: appID)
         let latestShipped = try await ReleaseMarkers.dates(appID: appID, on: req.db)[latestVersion]
             .map { releasedOn -> String in
@@ -369,19 +381,21 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         func bars(_ counts: [StatsQueries.LabelCount]) -> [SVGChart.Bar] {
             counts.map { .init(label: $0.label, count: $0.count) }
         }
-        let padded60 = paddedDays(perDay60, days: 60).map(\.count)
-        let recentSeries = Array(padded60.suffix(30))
-        let headline = trendHeadline(padded60: padded60)
+        let paddedBars = paddedDays(perDay60, days: 60)
+        let headline = trendHeadline(padded60: paddedBars.map(\.count))
 
         let context = SingleAppOverviewContext(
             appName: app.name,
             appID: appID.uuidString,
             prodRate: rate(sessions: prodSessions, crashes: prodSessionCrashes),
+            prodRateClass: rateClass(
+                MetricsQueries.crashFreeRate(sessions: prodSessions, crashes: prodSessionCrashes)
+            ),
             usersRate: usersRate,
-            prodSessions: prodSessions,
+            prodSessions: groupedCount(prodSessions),
             betaRate: rate(sessions: betaSessions, crashes: betaSessionCrashes),
             betaSessions: betaSessions,
-            totalReports: reportsByApp[appID] ?? 0,
+            totalReports: groupedCount(reportsByApp[appID] ?? 0),
             crashes: crashes,
             ooms: ooms,
             betaCrashes: betaCrashes,
@@ -389,9 +403,13 @@ struct OverviewController: RouteCollection, DashboardHelpers {
             openGroups: openGroups[appID] ?? 0,
             latestVersion: latestVersion,
             latestRegressed: latestRegressed,
+            latestRate: latestSums.map { rate(sessions: $0.sessions, crashes: $0.crashes) } ?? "",
+            latestRateClass: rateClass(latestSums.flatMap {
+                MetricsQueries.crashFreeRate(sessions: $0.sessions, crashes: $0.crashes)
+            }),
             latestAdoption: adoptionShare(adoption, version: latestVersion),
             latestShipped: latestShipped,
-            perDayChart: SVGChart.area(recentSeries, id: appID.uuidString),
+            perDayChart: SVGChart.fragments(Array(paddedBars.suffix(30))),
             perDayTrend: headline.word,
             perDayCaption: headline.caption,
             kindBars: SVGChart.rows(byKind.map {

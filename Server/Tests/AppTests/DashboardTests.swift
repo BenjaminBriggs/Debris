@@ -1622,7 +1622,7 @@ final class DashboardTests: XCTestCase {
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .ok)
             let row = self.tableRow(containing: "/dashboard/groups/", in: res.body.string)
-            XCTAssertTrue(row.contains("<td class=\"num\">2</td>"), "crash count")
+            XCTAssertTrue(row.contains("<td class=\"num g-count\">2</td>"), "crash count")
             XCTAssertTrue(row.contains("<td class=\"num\">1</td>"), "distinct users")
         })
     }
@@ -2287,6 +2287,26 @@ final class SVGChartTests: XCTestCase {
     func testEmptyDataRendersPlaceholder() {
         XCTAssertTrue(SVGChart.columns([]).contains("No data yet"))
         XCTAssertTrue(SVGChart.rows([]).contains("No data yet"))
+    }
+
+    /// Every count in one bucket is a sentence, not one full-width bar;
+    /// two filled buckets are a chart again.
+    func testSingleBucketHistogramIsASentence() {
+        let single = SVGChart.histogram([
+            .init(label: "0–0.25 s", count: 0),
+            .init(label: "0.25–0.5 s", count: 1_832),
+        ])
+        XCTAssertFalse(single.contains("<svg"))
+        XCTAssertTrue(single.contains(#"<span class="n">1,832</span>"#))
+        XCTAssertTrue(single.contains("all in 0.25–0.5 s"))
+
+        let spread = SVGChart.histogram([
+            .init(label: "0–0.25 s", count: 4),
+            .init(label: "0.25–0.5 s", count: 9),
+        ])
+        XCTAssertTrue(spread.contains("<svg"))
+        XCTAssertFalse(spread.contains("hist-single"))
+        XCTAssertTrue(SVGChart.histogram([]).contains("No data yet"))
     }
 }
 

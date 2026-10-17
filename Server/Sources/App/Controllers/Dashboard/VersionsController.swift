@@ -248,7 +248,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
 
     /// Bucket-per-bar SVG histogram; labels are the bucket bounds in seconds.
     private func histogramChart(_ histogram: HistogramPayload?) -> String {
-        SVGChart.columns((histogram?.buckets ?? []).map { bucket in
+        SVGChart.histogram((histogram?.buckets ?? []).map { bucket in
             .init(label: "\(seconds(bucket.lower))–\(seconds(bucket.upper)) s", count: bucket.count)
         })
     }

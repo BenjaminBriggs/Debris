@@ -21,10 +21,68 @@ final class TrendDirectionTests: XCTestCase {
         XCTAssertEqual(Trend.direction(of: Array(repeating: 0, count: 16) + [8] + Array(repeating: 0, count: 6) + [10] + Array(repeating: 0, count: 6)), .climbing)
     }
 
+    /// The last element is today's partial bucket and stays out of both
+    /// windows. Counting it put a quiet morning in "this week": here the old
+    /// windows (today−6…today vs today−13…today−7) read 6 vs 18, falling.
+    func testTodaysPartialBucketIsLeftOut() {
+        let series = Array(repeating: 0, count: 15)
+            + Array(repeating: 2, count: 7)  // today−14…today−8: 14
+            + [6] + Array(repeating: 1, count: 6)  // today−7…today−1: 12
+            + [0]  // today, still filling
+        XCTAssertEqual(series.count, 30)
+        XCTAssertEqual(Trend.direction(of: series), .steady)
+    }
+
+    /// No baseline is "new", never "climbing": a fleet or app registered
+    /// last week, or a group first seen in it, isn't getting worse.
+    func testNoBaselineIsNewNotClimbing() {
+        let active = Array(repeating: 0, count: 23) + Array(repeating: 3, count: 7)
+        XCTAssertEqual(Trend.direction(of: active, hasBaseline: false), .new)
+        // Today's reports alone still make it new.
+        XCTAssertEqual(Trend.direction(of: Array(repeating: 0, count: 29) + [3], hasBaseline: false), .new)
+        XCTAssertEqual(Trend.direction(of: Array(repeating: 0, count: 30), hasBaseline: false), .steady)
+        // With a baseline, a quiet week then an active one is a real climb.
+        XCTAssertEqual(Trend.compare(recent: 4, prior: 0), .climbing)
+        XCTAssertEqual(Trend.compare(recent: 4, prior: 0, hasBaseline: false), .new)
+    }
+
+    /// A baseline needs history back to the first day of the prior window
+    /// of complete days: today − 14.
+    func testBaselineNeedsTwoCompleteWeeks() {
+        let today = TestFixtures.utcDay(daysAgo: 0)
+        XCTAssertTrue(Trend.hasBaseline(firstSeen: TestFixtures.utcDay(daysAgo: 14), today: today))
+        XCTAssertTrue(Trend.hasBaseline(firstSeen: TestFixtures.utcDay(daysAgo: 40), today: today))
+        XCTAssertFalse(Trend.hasBaseline(firstSeen: TestFixtures.utcDay(daysAgo: 13), today: today))
+        XCTAssertFalse(Trend.hasBaseline(firstSeen: nil, today: today))
+    }
+
+    /// The headline uses the same 7-day rule as the cards and rows, and says
+    /// so; without a baseline it says there's nothing to compare yet.
+    func testHeadlineMatchesTheRowRule() {
+        let doubled = Array(repeating: 0, count: 15)
+            + Array(repeating: 1, count: 7) + Array(repeating: 2, count: 7) + [5]
+        let headline = OverviewController().trendHeadline(padded30: doubled, hasBaseline: true)
+        XCTAssertEqual(headline.word, Trend.direction(of: doubled).rawValue)
+        XCTAssertEqual(headline.word, "climbing")
+        XCTAssertEqual(headline.caption, "26 reports in the last 30 days, up 100% week on week")
+
+        let fresh = OverviewController().trendHeadline(padded30: doubled, hasBaseline: false)
+        XCTAssertEqual(fresh.word, "new")
+        XCTAssertEqual(fresh.caption, "26 reports in the last 30 days, under two weeks of history to compare")
+    }
+
     func testSparklineEmptyWhenNoSignal() {
         XCTAssertEqual(SVGChart.sparkline([0, 0, 0]), "")
         XCTAssertEqual(SVGChart.sparkline([5]), "")
         XCTAssertTrue(SVGChart.sparkline([0, 2, 1]).contains("class=\"spark\""))
+    }
+
+    /// No arrowhead: its orientation followed the last segment, so it
+    /// pointed up beside "falling" whenever the final day ticked up.
+    func testSparklineDrawsNoArrowhead() {
+        let svg = SVGChart.sparkline([4, 4, 3, 1, 2, 5], tone: "falling")
+        XCTAssertTrue(svg.contains("class=\"spark falling\""))
+        XCTAssertFalse(svg.contains("marker"))
     }
 }
 

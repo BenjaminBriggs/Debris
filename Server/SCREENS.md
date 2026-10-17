@@ -105,16 +105,24 @@ four-column grid:
   tinted green ≥ 99.5% / amber ≥ 98% / red below, with the TestFlight rate
   and production session count as separate labeled figures — beta never
   blends into the headline.
-- **reports, 30 days** — a sparkline with an arrowhead, tinted by direction
-  (climbing orange / falling green), captioned "Climbing, 2,190 total".
+- **reports, 30 days** — a sparkline tinted by direction (climbing orange /
+  falling green / steady and new neutral), captioned "Climbing, 2,190
+  total". No arrowhead: it followed the last day's slope and could point
+  up beside "falling".
 - **counts** — production crashes (red ink while regressed), OOMs, open
   groups.
 
 An app with neither sessions nor reports collapses the last three columns
 into a "no session metrics yet" explainer. The whole row links to the
 app's overview. Below the list: the fleet **diagnostics-per-day** debris
-field under a Climbing/Steady/Falling headline and a "5,921 reports, up 6%
-on the previous 30 days" comparison against the prior 30-day window.
+field under a Climbing/Steady/Falling/New headline and a "5,921 reports in
+the last 30 days, up 6% week on week" caption.
+
+Every trend word on every page follows one rule (`Trend`): the last 7
+complete days against the 7 before — today is still filling, so it's left
+out. Climbing at +25%, falling at −20%. **New** (neutral) when the subject
+wasn't observed for both weeks: an app registered, or a group first seen,
+less than 14 days ago — never "climbing" for want of a baseline.
 
 ## Overview (single app) — `/dashboard?app=<id>`
 
@@ -220,7 +228,8 @@ draw, extended launch), each captioned with its unit — and Terminations
 
 ## Digest — `/dashboard/digest` (More)
 
-"What changed since last Monday": per app, the last 7 days vs the prior 7 —
+"What changed since last Monday": per app, the last 7 complete days
+(today−7…today−1; today is still filling) vs the 7 before —
 report counts, production crash-free rate per window, groups first seen this
 week (from the group's first report ever, not version attribution),
 currently regressed groups, and the top 5 fastest-growing groups (week-over-week delta,

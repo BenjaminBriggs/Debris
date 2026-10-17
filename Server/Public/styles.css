@@ -978,13 +978,10 @@ progress.bar-meter.kind-nonFatal::-moz-progress-bar { background: var(--good); }
 .chart .value { fill: var(--text-primary); font: 600 15px var(--font-disp); }
 .chart .spark { fill: none; stroke: var(--text-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chart .spark.partial { stroke-dasharray: 1.5 4; opacity: 0.5; }
-/* Trend tones: climbing crashes are bad (ember), falling good (green); the
-   arrowhead marker takes the same tone. */
+/* Trend tones: climbing crashes are bad (ember), falling good (green);
+   steady and new (no baseline yet) stay neutral. */
 .chart .spark.climbing { stroke: var(--danger); }
 .chart .spark.falling { stroke: var(--good); }
-.chart .spark-head { fill: var(--text-muted); }
-.chart .spark-head.climbing { fill: var(--danger); }
-.chart .spark-head.falling { fill: var(--good); }
 
 /* Row sparklines + climbing/steady/falling labels. More crashes is bad. */
 .trend-cell { white-space: nowrap; }

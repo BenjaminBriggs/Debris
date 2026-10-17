@@ -1,5 +1,6 @@
 import DebrisModels
 import Fluent
+import SQLKit
 import XCTVapor
 
 @testable import App
@@ -1557,7 +1558,8 @@ final class DashboardTests: XCTestCase {
         let sessionCookie = try await login()
         // Crash-only apps have reports but no production sessions: the rate
         // is an em dash, never a fabricated figure from TestFlight noise —
-        // and the reports trend still renders (climbing, three today).
+        // and the reports trend still renders: "new", not "climbing", since
+        // an app registered today has no earlier week to compare with.
         try await app.test(.GET, "/dashboard", beforeRequest: { req in
             req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
         }, afterResponse: { res async in
@@ -1567,7 +1569,8 @@ final class DashboardTests: XCTestCase {
             XCTAssertFalse(card.contains("No session metrics in the window yet"))
             XCTAssertTrue(card.contains("&mdash;"))
             XCTAssertFalse(card.contains("cf good"))
-            XCTAssertTrue(card.contains("trend-word climbing"))
+            XCTAssertTrue(card.contains("trend-word new"))
+            XCTAssertFalse(card.contains("climbing"))
         })
 
         // The single-app view splits channels (tile caption) and trends.
@@ -1577,7 +1580,8 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let html = res.body.string
             XCTAssertTrue(html.contains("Plus 1 on TestFlight"))
-            XCTAssertTrue(html.contains("climbing"))
+            XCTAssertTrue(html.contains("big-trend new"))
+            XCTAssertTrue(html.contains("under two weeks of history to compare"))
         })
     }
 
@@ -1950,13 +1954,15 @@ final class DashboardTests: XCTestCase {
     func testWeeklyDigestComparesWindows() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)
-        // One crash today (this week's window; received_on is stamped at
-        // ingest, so both land this week).
+        // One crash and production sessions (90/10 → 90.00%), ingested today
+        // and moved to yesterday: this week is the last 7 complete days.
         try await seedFixtureCrash(apiKey: registered.apiKey)
-        // Production sessions this week: 90/10 → 90.00%.
         try await seedMetrics(apiKey: registered.apiKey, report: TestFixtures.metricsReport(
             metrics: TestFixtures.metricsPayload(fgNormal: 90, fgMemoryLimit: 0, fgAbnormal: 10)
         ))
+        let sql = try XCTUnwrap(app.db as? SQLDatabase)
+        try await sql.raw("UPDATE crash_reports SET received_on = CURRENT_DATE - 1").run()
+        try await sql.raw("UPDATE metrics_reports SET received_on = CURRENT_DATE - 1").run()
         let sessionCookie = try await login()
 
         try await app.test(.GET, "/dashboard/digest", beforeRequest: { req in

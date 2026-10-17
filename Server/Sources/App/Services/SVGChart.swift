@@ -184,20 +184,18 @@ enum SVGChart {
     /// meaning, per the "never encode only in geometry" rule. Empty when the
     /// series has no signal (the template shows an em dash instead).
     ///
-    /// `tone` tints the line by direction (climbing/steady/falling — the design
-    /// colors trends by what they mean); `id` disambiguates the arrowhead
-    /// marker when several sparklines share a page, and the arrow is only drawn
-    /// when one is supplied. As in `area`, the last point is today's partial
-    /// bucket: a faint dashed tail, with the arrow on the last complete day.
+    /// `tone` tints the line by direction (climbing/steady/falling/new — the
+    /// design colors trends by what they mean). No arrowhead: an arrow follows
+    /// the last segment's slope, so it pointed up beside "falling" whenever
+    /// the final day ticked up. The last point is today's partial bucket: a
+    /// faint dashed tail.
     static func sparkline(
-        _ series: [Int], width: Double = 96, height: Double = 24,
-        id: String = "", tone: String = ""
+        _ series: [Int], width: Double = 96, height: Double = 24, tone: String = ""
     ) -> String {
         guard series.count > 1, series.contains(where: { $0 > 0 }) else { return "" }
         let maxValue = max(series.max() ?? 1, 1)
         let pad = 2.0
-        // Leave headroom for the arrowhead on the right when one is drawn.
-        let plotW = width - pad * 2 - (id.isEmpty ? 0 : 8)
+        let plotW = width - pad * 2
         let plotH = height - pad * 2
         let stepX = plotW / Double(series.count - 1)
 
@@ -217,21 +215,10 @@ enum SVGChart {
             let (toX, toY) = point(completeCount)
             partial = #"<path class="\#(sparkClass) partial" d="M\#(f(fromX)),\#(f(fromY)) L\#(f(toX)),\#(f(toY))"/>"#
         }
-        var defs = ""
-        var markerRef = ""
-        if id.isEmpty == false {
-            let markerID = "spk-\(escapeAttr(id))"
-            defs = """
-            <defs><marker id="\(markerID)" viewBox="0 0 12 12" markerWidth="11" markerHeight="11" \
-            refX="8.5" refY="6" orient="auto" markerUnits="userSpaceOnUse">\
-            <path d="M1,1 L11,6 L1,11 L4,6 Z" class="spark-head \(tone)"/></marker></defs>
-            """
-            markerRef = #" marker-end="url(#\#(markerID))""#
-        }
         return """
         <svg viewBox="0 0 \(f(width)) \(f(height))" width="\(f(width))" height="\(f(height))" \
         role="img" aria-label="Daily trend, peak \(maxValue)" class="chart sparkline">\
-        \(defs)\(partial)<path class="\(sparkClass)" d="\(line)"\(markerRef)/></svg>
+        \(partial)<path class="\(sparkClass)" d="\(line)"/></svg>
         """
     }
 
@@ -321,13 +308,6 @@ enum SVGChart {
             out.append(digit)
         }
         return sign + out
-    }
-
-    /// Restrict a caller-supplied id to characters safe in an SVG id/attribute.
-    private static func escapeAttr(_ string: String) -> String {
-        String(string.unicodeScalars.filter {
-            CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_"
-        })
     }
 
     static func escape(_ string: String) -> String {

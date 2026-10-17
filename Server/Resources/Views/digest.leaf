@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>Weekly digest</h1>
-        <div class="sub">#(windowMiddle) to #(today), compared with #(windowStart) to #(priorEnd)</div>
+        <div class="sub">#(windowMiddle) to #(weekEnd), compared with #(windowStart) to #(priorEnd)</div>
     </div>
 </div>
 

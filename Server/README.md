@@ -512,4 +512,6 @@ passes.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). The dashboard's bundled fonts (Bricolage
+Grotesque, Hanken Grotesk, JetBrains Mono) are under the SIL Open Font
+License 1.1; each font's license sits beside it in `Public/fonts/`.

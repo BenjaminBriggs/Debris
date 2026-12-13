@@ -19,14 +19,25 @@ final class CoordinatorURLProtocolStub: URLProtocol {
     /// When set, the next request to start loading blocks until
     /// `openGate()` — lets a test hold a drain suspended mid-flush.
     nonisolated(unsafe) private static var gate: DispatchSemaphore?
+    /// The Retry-After sent with 429–599 responses.
+    nonisolated(unsafe) private static var retryAfter = "0.01"
     private static let lock = NSLock()
 
-    static func reset(responseCodes: [Int], gateFirstRequest: Bool = false) {
+    static func reset(
+        responseCodes: [Int], gateFirstRequest: Bool = false, retryAfter: String = "0.01"
+    ) {
         lock.lock()
         defer { lock.unlock() }
         self.responseCodes = responseCodes
+        self.retryAfter = retryAfter
         receivedURLs = []
         gate = gateFirstRequest ? DispatchSemaphore(value: 0) : nil
+    }
+
+    private static func currentRetryAfter() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return retryAfter
     }
 
     static func openGate() {
@@ -76,7 +87,7 @@ final class CoordinatorURLProtocolStub: URLProtocol {
             httpVersion: nil,
             // A near-zero Retry-After keeps retry-exhausting tests fast
             // (BatchUploader honors it over the exponential backoff).
-            headerFields: (429...599).contains(code) ? ["Retry-After": "0.01"] : nil
+            headerFields: (429...599).contains(code) ? ["Retry-After": Self.currentRetryAfter()] : nil
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: (200...299).contains(code) ? ackBody() : Data("{}".utf8))
@@ -105,7 +116,8 @@ final class CoordinatorURLProtocolStub: URLProtocol {
     private func makeHarness(
         interval: TimeInterval = 3600,
         now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_752_000_000) },
-        directory: URL? = nil
+        directory: URL? = nil,
+        jitter: @escaping @Sendable () -> Double = { 1 }
     ) -> Harness {
         let directory = directory ?? FileManager.default.temporaryDirectory
             .appending(component: "debris-coordinator-tests-\(UUID().uuidString)")
@@ -136,7 +148,8 @@ final class CoordinatorURLProtocolStub: URLProtocol {
             ),
             status: status,
             interval: interval,
-            now: now
+            now: now,
+            jitter: jitter
         )
         return Harness(
             coordinator: coordinator,
@@ -147,9 +160,12 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         )
     }
 
-    private func seedDiagnostic(_ store: PendingStore<CrashReport>) async throws {
+    private func seedDiagnostic(
+        _ store: PendingStore<CrashReport>, token: UUID? = nil
+    ) async throws {
         try await store.save(
             CrashReport(
+                installToken: token,
                 appBundleID: "com.example.demo",
                 appVersion: "1.2.0",
                 buildNumber: "42",
@@ -170,9 +186,12 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         )
     }
 
-    private func seedMetrics(_ store: PendingStore<MetricsReport>) async throws {
+    private func seedMetrics(
+        _ store: PendingStore<MetricsReport>, token: UUID? = nil
+    ) async throws {
         try await store.save(
             MetricsReport(
+                installToken: token,
                 windowStart: Date(timeIntervalSince1970: 1_752_000_000),
                 windowEnd: Date(timeIntervalSince1970: 1_752_086_400),
                 appBundleID: "com.example.demo",
@@ -379,8 +398,8 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         await firstDrain.value
 
         // Same outcome as the single-caller transient-failure case: the
-        // diagnostic stays pending and the clock never advanced, so the next
-        // foreground retries immediately.
+        // diagnostic stays pending and the clock never advanced; the next
+        // automatic drain waits out the backoff instead.
         #expect(await harness.diagnosticsStore.count() == 1)
         #expect(await harness.metricsStore.count() == 0)
         #expect(await harness.status.lastSuccessfulUploadDate() == nil)
@@ -476,5 +495,179 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         await harness.coordinator.drainIfDue()
 
         #expect(await harness.status.lastUploadOutcome() == nil)
+    }
+
+    // MARK: - One epoch per drain
+
+    /// Both epochs used to upload milliseconds apart from one address, so
+    /// timing alone linked a token to its successor.
+    @Test func aDrainSendsOneTokenEpoch() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 3600, now: { clock.now })
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202, 202, 202, 202])
+
+        let old = UUID(), new = UUID()
+        try await seedDiagnostic(harness.diagnosticsStore, token: old)
+        try await Task.sleep(nanoseconds: 5_000_000)  // queue order is by save time
+        try await seedDiagnostic(harness.diagnosticsStore, token: new)
+        try await seedMetrics(harness.metricsStore, token: old)
+        try await seedMetrics(harness.metricsStore, token: new)
+
+        await harness.coordinator.drainIfDue()
+        // The old epoch only: one diagnostics and one metrics request.
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 2)
+        let diagnostics = await harness.diagnosticsStore.pendingEntries()
+        let metrics = await harness.metricsStore.pendingEntries()
+        #expect(diagnostics.map(\.report.installToken) == [new])
+        #expect(metrics.map(\.report.installToken) == [new])
+
+        // The new epoch waits out the interval like any other drain.
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 2)
+        clock.advance(by: 3601)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 4)
+        #expect(await harness.diagnosticsStore.count() == 0)
+        #expect(await harness.metricsStore.count() == 0)
+    }
+
+    // MARK: - Redrain
+
+    /// A crash saved while a drain ran used to wait a whole interval
+    /// (24 hours by default): the second trigger was dropped.
+    @Test func aReportSavedDuringADrainGoesInTheSameDrain() async throws {
+        let harness = makeHarness(interval: 86_400)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202, 202], gateFirstRequest: true)
+
+        let token = UUID()
+        try await seedDiagnostic(harness.diagnosticsStore, token: token)
+        let drain = Task { await harness.coordinator.drainIfDue() }
+        let deadline = Date().addingTimeInterval(10)
+        while CoordinatorURLProtocolStub.receivedURLCount() == 0 {
+            try #require(Date() < deadline, "the drain never issued a request")
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        // A fresh crash arrives mid-drain and asks for a drain of its own.
+        try await seedDiagnostic(harness.diagnosticsStore, token: token)
+        await harness.coordinator.drainNow()
+        CoordinatorURLProtocolStub.openGate()
+        await drain.value
+
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 2)
+        #expect(await harness.diagnosticsStore.count() == 0)
+    }
+
+    // MARK: - Backoff
+
+    @Test func backoffDoublesFromAMinuteAndCapsAtADay() async {
+        let harness = makeHarness()
+        defer { harness.cleanUp() }
+        let coordinator = harness.coordinator
+        #expect(await coordinator.backoff(failures: 1, retryAfter: nil) == 60)
+        #expect(await coordinator.backoff(failures: 2, retryAfter: nil) == 120)
+        #expect(await coordinator.backoff(failures: 5, retryAfter: nil) == 960)
+        #expect(await coordinator.backoff(failures: 40, retryAfter: nil) == 86_400)
+        // The server's Retry-After wins when it is longer, within the cap.
+        #expect(await coordinator.backoff(failures: 1, retryAfter: 3_600) == 3_600)
+        #expect(await coordinator.backoff(failures: 1, retryAfter: 900_000) == 86_400)
+    }
+
+    /// A transient failure used to leave nothing behind, so every foreground
+    /// resent the whole queue into the outage.
+    @Test func transientFailureBacksOffAutomaticDrains() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 0, now: { clock.now })
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [503, 503, 503, 503, 503, 503, 202])
+
+        try await seedDiagnostic(harness.diagnosticsStore)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 3)
+        #expect(await harness.status.notBeforeDate() == clock.now.addingTimeInterval(60))
+
+        // Inside the backoff: nothing is sent, even with a zero interval.
+        clock.advance(by: 59)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 3)
+
+        // The second failure in a row doubles it.
+        clock.advance(by: 2)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 6)
+        #expect(await harness.status.consecutiveTransientFailures() == 2)
+        #expect(await harness.status.notBeforeDate() == clock.now.addingTimeInterval(120))
+
+        // Success clears the backoff.
+        clock.advance(by: 121)
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.diagnosticsStore.count() == 0)
+        #expect(await harness.status.notBeforeDate() == nil)
+        #expect(await harness.status.consecutiveTransientFailures() == 0)
+    }
+
+    /// The quota 429 asks clients to come back at midnight UTC. Retry-After
+    /// used to be capped at 30 s and forgotten; now one request learns it
+    /// and the drain persists it.
+    @Test func longRetryAfterEndsTheDrainAndIsPersisted() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 0, now: { clock.now })
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [429, 202], retryAfter: "7200")
+
+        try await seedDiagnostic(harness.diagnosticsStore)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1, "no in-request retries")
+        #expect(await harness.status.notBeforeDate() == clock.now.addingTimeInterval(7200))
+
+        clock.advance(by: 3600)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+
+        clock.advance(by: 3601)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 2)
+        #expect(await harness.diagnosticsStore.count() == 0)
+    }
+
+    /// A stored date beyond the longest backoff means the clock went
+    /// backwards since it was written; it must not stall uploads for good.
+    @Test func notBeforeBeyondTheCapIsIgnored() async throws {
+        let start = Date(timeIntervalSince1970: 1_752_000_000)
+        let harness = makeHarness(interval: 0, now: { start })
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202])
+
+        await harness.status.recordDrainOutcome(
+            DebrisUploadOutcome(category: .transientFailure, statusCode: 503, date: start),
+            advancingClock: false,
+            notBefore: start.addingTimeInterval(30 * 86_400))
+        try await seedDiagnostic(harness.diagnosticsStore)
+        await harness.coordinator.drainIfDue()
+
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+        #expect(await harness.diagnosticsStore.count() == 0)
+    }
+}
+
+/// A settable clock for tests that move time between drains.
+final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var date: Date
+
+    init(_ date: Date) { self.date = date }
+
+    var now: Date {
+        lock.lock()
+        defer { lock.unlock() }
+        return date
+    }
+
+    func advance(by seconds: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        date = date.addingTimeInterval(seconds)
     }
 }

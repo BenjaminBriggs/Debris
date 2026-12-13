@@ -1,36 +1,99 @@
-name: CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-
-# Read-only by default; no job here needs to write.
-permissions:
-  contents: read
-
+# CI for the whole repository: the SDK package at the root and the server
+# in Server/.
+#
+# Pull requests run only the jobs their changes can reach (the `changes`
+# job below). Pushes to main and v* tags run everything, and only they
+# publish the server image. A job the filter skips reports as skipped,
+# which satisfies a required status check.
+#
 # The SDK targets the 27 SDKs (MetricKit.DiagnosticReport etc.), so every
 # macOS job needs Xcode 27; pre-27 toolchains fail with "no type named
 # 'DiagnosticReport' in module 'MetricKit'". They run on GitHub's `xcode-27`
 # image (macOS 27, preview: actions/runner-images#14404), which also ships
 # 27.x betas, so the select step pins the 27.1 release rather than globbing
-# for the newest. Move to `macos-27` once that label is GA. Actions are
-# pinned to full commit SHAs (tag in the comment).
+# for the newest. Move to `macos-27` once that label is GA.
+#
+# Supply chain: every action is pinned to a full commit SHA (the tag in the
+# trailing comment) and the Linux job containers to a digest; Dependabot
+# (.github/dependabot.yml) proposes updates. The workflow token is
+# read-only unless a job asks for more.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run; runs on main and on
+# tags always finish, so every main commit gets a full result.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  linux-models:
-    # DebrisServer builds DebrisModels on Linux; the manifest exposes only
-    # that package there. Catches a Linux break here rather than in the
-    # server's CI.
-    name: DebrisModels build & test (Linux)
+  changes:
+    name: Changed areas
     runs-on: ubuntu-latest
-    container: swift:6.1-noble
+    outputs:
+      sdk: ${{ steps.filter.outputs.sdk }}
+      server: ${{ steps.filter.outputs.server }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # A pull request checks out its merge commit; the first parent is
+          # the base branch tip, so HEAD^1..HEAD is exactly the PR's change.
+          fetch-depth: 2
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "sdk=true" >> "$GITHUB_OUTPUT"
+            echo "server=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          printf '%s\n' "$changed"
+          sdk=false
+          server=false
+          # SDK jobs: anything outside Server/.
+          if grep -qv '^Server/' <<<"$changed"; then
+            sdk=true
+          fi
+          # Server jobs: Server/, the root manifest and the wire models the
+          # server compiles, and this workflow.
+          if grep -qE '^(Server/|Package\.swift$|Sources/DebrisModels/|Tests/DebrisModelsTests/|\.github/workflows/)' <<<"$changed"; then
+            server=true
+          fi
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------- SDK
+
+  linux-models:
+    # The server builds DebrisModels on Linux; the root manifest exposes
+    # only that package there.
+    name: "SDK: DebrisModels build & test (Linux)"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    # Same toolchain as the server job and Server/Dockerfile.
+    container: swift:6.1-noble@sha256:6e43114610e161e38ad41636ebcafd6940dc67dfab355eace3a0ca100b2263db
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Test
         run: swift test
 
   test-macos:
-    name: swift build & test (macOS host)
+    name: "SDK: swift build & test (macOS host)"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -45,7 +108,9 @@ jobs:
         run: swift test
 
   ios-simulator-test:
-    name: iOS 27 simulator tests (full suite)
+    name: "SDK: iOS 27 simulator tests (full suite)"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -77,7 +142,9 @@ jobs:
     # The tvOS SDK ships MetricKit with the diagnostic types marked
     # unavailable; Debris must keep compiling into tvOS targets as an empty
     # module so multiplatform packages that depend on it keep building.
-    name: tvOS build (empty-module compatibility)
+    name: "SDK: tvOS build (empty-module compatibility)"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -92,7 +159,9 @@ jobs:
     # Diagnostics work on visionOS (it inherits the iOS 27 annotations);
     # metrics wiring is #if !os(visionOS)-gated. This job keeps the
     # GettingStarted claim honest.
-    name: visionOS build
+    name: "SDK: visionOS build"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -102,3 +171,114 @@ jobs:
         run: |
           xcodebuild build -scheme Debris \
             -destination 'generic/platform=visionOS Simulator'
+
+  # ------------------------------------------------------------- Server
+
+  server-test:
+    name: "Server: swift test (Linux)"
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    # Same toolchain as the Server/Dockerfile build stage.
+    container: swift:6.1-noble@sha256:6e43114610e161e38ad41636ebcafd6940dc67dfab355eace3a0ca100b2263db
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # The test suite only ever touches debris_test (see
+          # Server/Sources/App/configure.swift and Server/init-db/), so that
+          # is the one database this container creates.
+          POSTGRES_DB: debris_test
+          POSTGRES_USER: admin
+          POSTGRES_PASSWORD: admin123
+        options: >-
+          --health-cmd "pg_isready -U admin -d debris_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: Server
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: Server/.build
+          key: spm-${{ runner.os }}-${{ hashFiles('Server/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: Run tests
+        env:
+          # The job runs inside a container, so the postgres service is
+          # reachable by service name on its internal port — not the
+          # localhost:5433 default used for local development.
+          DATABASE_URL: postgres://admin:admin123@postgres:5432/debris_test
+        run: swift test
+
+      # Day buckets must not depend on the host's zone: the same suite again
+      # with the process in a zone behind UTC (the Postgres session is UTC
+      # either way — configure.swift sets it).
+      - name: Run tests (TZ=America/Los_Angeles)
+        env:
+          DATABASE_URL: postgres://admin:admin123@postgres:5432/debris_test
+          TZ: America/Los_Angeles
+        run: swift test
+
+  # Builds whenever the server jobs run; publishes to GHCR on main pushes
+  # (sha-<short sha> and latest) and on v* tags (the version). The image
+  # is built from one commit of this repository, server and wire models
+  # together; metadata-action records that commit in the
+  # org.opencontainers.image.revision label.
+  server-image:
+    name: "Server: docker build & publish"
+    # Never publish an image (latest included) from a red suite.
+    needs: [changes, server-test]
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # BuildKit with the GitHub Actions layer cache (the Dockerfile's
+      # compile cache mount is builder-local and doesn't persist here).
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/debris-server
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=tag
+            type=raw,value=latest,enable={{is_default_branch}}
+          labels: |
+            org.opencontainers.image.title=debris-server
+            org.opencontainers.image.description=Debris server: MetricKit crash and metrics ingest, symbolication and dashboard
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Repository-root build context, so the SDK package (DebrisModels) is
+      # visible, exactly as documented in the Dockerfile header.
+      - name: Build image (push on main and tags)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: Server/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

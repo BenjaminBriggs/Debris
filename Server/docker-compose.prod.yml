@@ -23,7 +23,7 @@ services:
   app:
     # A published image (sha-<commit> or v<semver>), never :latest in
     # production — rollback means changing this tag.
-    image: ghcr.io/benjaminbriggs/debrisserver:${DEBRIS_IMAGE_TAG:?set DEBRIS_IMAGE_TAG to a sha-… or v… tag}
+    image: ghcr.io/benjaminbriggs/debris-server:${DEBRIS_IMAGE_TAG:?set DEBRIS_IMAGE_TAG to a sha-… or v… tag}
     restart: unless-stopped
     depends_on:
       postgres:

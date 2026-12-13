@@ -1,9 +1,9 @@
 # Debris roadmap — to production
 
-Outstanding work across both repos, ordered by what blocks a production
-deployment. Design invariants and the rejected-forever list live in the SDK
-checkout's `../ROADMAP.md`; code comments referencing `roadmap #N` use that
-file's original numbering.
+Outstanding work across the SDK and the server (`Server/`), ordered by
+what blocks a production deployment. Ideas rejected for good are listed at
+the end. Code comments citing `roadmap #N` use an earlier roadmap's
+numbering, not this file's.
 
 **Definition of production-ready** (the bar every phase below serves):
 
@@ -13,7 +13,7 @@ file's original numbering.
    no silent data loss and no privacy regression.
 3. The server deploys from a tagged GHCR image with documented, secret-free
    configuration and a rehearsed restore.
-4. Both repos' CI are green on every push.
+4. CI is green on every push.
 
 Phases 0–3 of the 2026-09-30 review, and the follow-up findings of the
 2026-10-09 review, landed on `main` on 2026-10-09 (both repos); CI and
@@ -91,7 +91,8 @@ Every item below is in the code with a test that fails when it regresses
   and visionOS builds.
 - SDK tagged `v0.1.0` and `v0.2.0` (CHANGELOG 0.2.0 released 2026-10-17).
 - DebrisServer tagged `v0.2.0` and `v0.2.1`; `v*` tags build against the
-  pinned SDK release and publish to GHCR.
+  pinned SDK release and publish to GHCR. (Those tags stay on the archived
+  DebrisServer repository; see "One repository" below.)
 
 ## Phase 1 of the 2026-12-13 review — fix first
 
@@ -124,11 +125,26 @@ Fixed, each with a regression test:
 
 Still open:
 
-- Make `Debris` and `DebrisServer` public (decided 2026-12-13). CI then
-  checks the SDK out without credentials, so `DEBRIS_DEPLOY_KEY`, its
-  deploy key and the Dependabot secret it would need all go away.
-- Owner action: enable Dependabot alerts, close the Postgres 17→19 PR,
-  then rebase the stuck PRs.
+- Make `Debris` and the `debris-server` GHCR package public (decided
+  2026-12-13), and archive `DebrisServer` with a pointer here.
+- Owner action: enable Dependabot alerts here, and close DebrisServer's
+  open Dependabot PRs (Dependabot opens its updates here from now on).
+
+## Done — 2026-12-13: one repository
+
+- DebrisServer's history (113 commits) moved into `Server/` here, so
+  `git log` and `git blame` reach back to the server's first commit.
+- `Server/Package.swift` depends on the SDK package at the root (`..`):
+  the server always builds the wire models from its own commit, and the
+  `DEBRIS_DEPLOY_KEY`, `SDK_RELEASE` and `io.debris.sdk-commit` machinery
+  is gone.
+- One CI workflow: pull requests run the SDK jobs, the server jobs or both,
+  by the paths they touch; main and `v*` tags run everything. The image is
+  `ghcr.io/<owner>/debris-server`, built from the repository root.
+- Dependabot covers the server's SwiftPM dependencies too (it resolves the
+  in-repo path dependency).
+- Versions move in lockstep from 0.3.0: one `v*` tag versions the SDK, the
+  server and the wire schema together.
 
 ## Decide before 1.0
 
@@ -210,3 +226,16 @@ query shapes.
 - **Signature verification of the id_token** — unnecessary once TLS is
   enforced on the token endpoint (Phase 1); adding JWKS fetching would
   widen the dashboard's network surface for no gain.
+
+## Rejected — do not revisit casually
+
+- **Custom signal handlers for instant crash delivery.** Contradicts the
+  MetricKit-only design that makes Debris's data trustworthy and its runtime
+  footprint zero.
+- **Behavioral/environmental metrics** (location activity, cellular
+  condition, pixel luminance, battery, device storage). Excluded for privacy,
+  not by omission — only performance/stability families are collected.
+- **Custom launch ping for crash-free rate.** Superseded: termination
+  metrics provide the denominator without new collection.
+- **Wall-clock breadcrumb timestamps** to improve crash↔session attribution.
+  Would break day-coarse reporting; attribution stays best-effort instead.

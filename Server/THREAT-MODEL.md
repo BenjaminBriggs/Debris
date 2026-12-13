@@ -2,9 +2,10 @@
 
 What each adversary can learn or do, and — the part that keeps this document
 honest — **the machine check that fails when a promise regresses**. The
-[Data Inventory](https://github.com/BenjaminBriggs/Debris/blob/main/Sources/Debris/Debris.docc/DataInventory.md)
+[Data Inventory](../Sources/Debris/Debris.docc/DataInventory.md)
 lists every field that leaves a device; this document is the adversarial
-reading of it. Test names cite the suite in this repo unless marked *(SDK)*.
+reading of it. Test names cite the server suite (`Server/Tests`) unless
+marked *(SDK)*.
 
 The design stance throughout: privacy guarantees live in **what the client
 sends**, verifiably, not in server policy. A promise enforced only

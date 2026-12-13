@@ -102,8 +102,8 @@ enum MetricsFixture {
         #expect(decoded == submission)
     }
 
-    /// Pins the cross-repo wire contract: DebrisServer's tests decode the
-    /// same shape.
+    /// Pins the wire contract shared with the server: Server/'s tests
+    /// decode the same shape.
     @Test func fixtureDecodesAndRoundTrips() throws {
         let submission = try MetricsFixture.submission()
         #expect(submission.schemaVersion == 2)

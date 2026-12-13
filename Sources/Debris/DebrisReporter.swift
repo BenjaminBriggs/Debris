@@ -179,6 +179,7 @@ public final class DebrisReporter: Sendable {
         let launch: Task<Void, Never>? = state.withLock { current in
             guard current == nil else { return nil }
             let base = environment.baseDirectory
+            DebrisContainer.prepareDataDirectories(in: base)
             let diagnosticsStore = PendingStore<CrashReport>(directory: base.appending(component: "pending"))
             let metricsStore = PendingStore<MetricsReport>(
                 directory: base.appending(component: "metrics-pending"))

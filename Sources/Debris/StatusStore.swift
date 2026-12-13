@@ -185,11 +185,7 @@ actor StatusStore {
 
     private func ensureDirectory() throws {
         guard fileManager.fileExists(atPath: directory.path) == false else { return }
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        // Like the pending queues: status never leaves the device via backup.
-        var url = directory
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? url.setResourceValues(values)
+        // Never leaves the device via backup (see DebrisContainer).
+        try DebrisContainer.prepareDataDirectory(directory)
     }
 }

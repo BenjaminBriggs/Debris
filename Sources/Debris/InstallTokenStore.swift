@@ -136,7 +136,9 @@ actor InstallTokenStore {
     private func save(_ state: State) {
         do {
             let data = try JSONEncoder().encode(state)
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            // Excluded from backup like every data directory: a restored
+            // token would be shared by two devices for the rest of its epoch.
+            try DebrisContainer.prepareDataDirectory(directory)
             #if os(iOS)
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             #else

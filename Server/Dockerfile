@@ -1,16 +1,15 @@
 # syntax=docker/dockerfile:1
 #
-# Build context is the PARENT directory holding both checkouts, so the
-# ../Debris path dependency (the DebrisModels wire contract) is visible:
+# Build context is the REPOSITORY ROOT, so the server's `..` path
+# dependency (DebrisModels, the wire contract) is in the context:
 #
-#   docker build -f DebrisServer/Dockerfile .
+#   docker build -f Server/Dockerfile .
 #
-# This is how CI builds and publishes the image: it checks out the SDK repo
-# beside this one and records the exact SDK commit in the image's
-# io.debris.sdk-commit OCI label, so every image is reproducible from
-# (server commit, SDK commit) without an SDK release tag per server build.
-# DebrisServer/Dockerfile.dockerignore (BuildKit's per-Dockerfile ignore
-# file) keeps both repos' .build, .git and .env out of the context.
+# Only the server and the parts of the SDK package it compiles are copied
+# in, so a change to the iOS reporter or the symbols CLI doesn't invalidate
+# the build layers. Server/Dockerfile.dockerignore (BuildKit's
+# per-Dockerfile ignore file) keeps .build, .git and .env out of the
+# context.
 #
 # Base images are pinned by digest; Dependabot proposes updates.
 
@@ -20,18 +19,21 @@ WORKDIR /workspace
 
 # Dependencies first: resolution only re-runs when a manifest or the
 # lockfile changes, and fails fast if Package.resolved is out of date.
-COPY Debris/Package.swift Debris/
-COPY DebrisServer/Package.swift DebrisServer/Package.resolved DebrisServer/
-RUN --mount=type=cache,id=debris-server-build,target=/workspace/DebrisServer/.build \
-    swift package --package-path DebrisServer resolve --force-resolved-versions
+COPY Package.swift ./
+COPY Server/Package.swift Server/Package.resolved Server/
+RUN --mount=type=cache,id=debris-server-build,target=/workspace/Server/.build \
+    swift package --package-path Server resolve --force-resolved-versions
 
-COPY Debris Debris
-COPY DebrisServer DebrisServer
+# On Linux the root manifest declares only DebrisModels and its tests (see
+# Package.swift), so these two folders are the whole SDK side of the build.
+COPY Sources/DebrisModels Sources/DebrisModels
+COPY Tests/DebrisModelsTests Tests/DebrisModelsTests
+COPY Server Server
 # The build directory is a BuildKit cache mount, so rebuilds on the same
 # builder are incremental; the binary is staged out of it before the step
 # ends (cache mounts aren't part of the layer).
-RUN --mount=type=cache,id=debris-server-build,target=/workspace/DebrisServer/.build \
-    cd DebrisServer \
+RUN --mount=type=cache,id=debris-server-build,target=/workspace/Server/.build \
+    cd Server \
     && swift build -c release --static-swift-stdlib --product App \
     && mkdir -p /staging \
     && cp "$(swift build -c release --show-bin-path)/App" /staging/App \
@@ -50,9 +52,9 @@ WORKDIR /app
 # Everything under /app stays root-owned and read-only to the runtime user,
 # so a compromised process can't rewrite its own binary or templates.
 COPY --from=build /staging/App /staging/swift-backtrace ./
-COPY --from=build /workspace/DebrisServer/Public ./Public
-COPY --from=build /workspace/DebrisServer/Resources ./Resources
-COPY DebrisServer/docker-entrypoint.sh ./
+COPY --from=build /workspace/Server/Public ./Public
+COPY --from=build /workspace/Server/Resources ./Resources
+COPY Server/docker-entrypoint.sh ./
 RUN chmod 0755 App swift-backtrace docker-entrypoint.sh
 # Symbolicated backtraces on a server crash (the static stdlib needs the
 # backtracer's path spelled out).

@@ -13,9 +13,10 @@
 services:
   app:
     build:
-      # Parent directory so the ../Debris path dependency is in the context.
+      # The repository root, so the SDK package (DebrisModels) is in the
+      # context.
       context: ..
-      dockerfile: DebrisServer/Dockerfile
+      dockerfile: Server/Dockerfile
     container_name: debris-app
     depends_on:
       postgres:

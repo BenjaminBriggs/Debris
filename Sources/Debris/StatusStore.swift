@@ -86,6 +86,13 @@ actor StatusStore {
         /// debug UI truthfully calls "last successful upload".
         var lastSuccessfulUploadDate: Date?
         var lastOutcome: DebrisUploadOutcome?
+        /// Automatic drains wait until this date after a transient failure:
+        /// the server's Retry-After, or an exponential backoff. Persisted so
+        /// a quota 429 or an outage isn't answered with a full resend on
+        /// every foreground.
+        var notBefore: Date?
+        /// Transient failures in a row, for the backoff's exponent.
+        var consecutiveFailures: Int?
     }
 
     private let directory: URL
@@ -111,10 +118,23 @@ actor StatusStore {
         read(UploadState.self, from: "upload-state.json")?.lastOutcome
     }
 
+    /// The earliest date an automatic drain may run (nil = no backoff).
+    func notBeforeDate() -> Date? {
+        read(UploadState.self, from: "upload-state.json")?.notBefore
+    }
+
+    /// Transient failures since the last drain that wasn't one.
+    func consecutiveTransientFailures() -> Int {
+        read(UploadState.self, from: "upload-state.json")?.consecutiveFailures ?? 0
+    }
+
     /// Records what a drain did. The clock only advances when everything
     /// pending left the queue; the success date only when the server
-    /// genuinely accepted every batch.
-    func recordDrainOutcome(_ outcome: DebrisUploadOutcome, advancingClock: Bool) {
+    /// genuinely accepted every batch. A transient failure counts toward
+    /// the backoff and stores `notBefore`; any other outcome clears both.
+    func recordDrainOutcome(
+        _ outcome: DebrisUploadOutcome, advancingClock: Bool, notBefore: Date? = nil
+    ) {
         var state = read(UploadState.self, from: "upload-state.json") ?? UploadState()
         state.lastOutcome = outcome
         if advancingClock {
@@ -122,6 +142,13 @@ actor StatusStore {
         }
         if outcome.category == .accepted {
             state.lastSuccessfulUploadDate = outcome.date
+        }
+        if outcome.category == .transientFailure {
+            state.consecutiveFailures = (state.consecutiveFailures ?? 0) + 1
+            state.notBefore = notBefore
+        } else {
+            state.consecutiveFailures = nil
+            state.notBefore = nil
         }
         write(state, to: "upload-state.json")
     }

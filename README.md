@@ -121,14 +121,17 @@ A drain completes when everything pending left the queue, or when the server
 refused the upload outright (a configuration problem retrying sooner can't
 fix — the reports stay queued). Transient failures (network errors, 408,
 429, 5xx, or a success response that isn't the server's acknowledgement,
-such as a captive portal's page) keep reports queued with retry/backoff and
-do not advance the clock. MetricKit delivery is already day/launch delayed
+such as a captive portal's page) keep reports queued and do not advance the
+clock; automatic drains then back off, honoring the server's `Retry-After`
+(up to a day) or doubling from one minute. A report saved while a drain is
+running goes out in that same drain. MetricKit delivery is already day/launch delayed
 and the dashboard resolves nothing finer than a day, so daily draining adds
 no visible latency.
 
 Each request carries at most 50 reports and 4 MB, and never mixes install
-tokens: reports from adjacent 30-day epochs travel in separate requests over
-separate connections. Requests carry a fixed `User-Agent: Debris/<version>`,
+tokens. A drain sends one 30-day token epoch only: when a rotation leaves
+reports from two epochs queued, the newer epoch waits for the next drain, so
+the two tokens never upload back to back from one address. Requests carry a fixed `User-Agent: Debris/<version>`,
 no cookies, and never follow redirects.
 
 ## Debug status view (`DebrisDebugUI`)

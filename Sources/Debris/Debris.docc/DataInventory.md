@@ -94,7 +94,8 @@ Every upload is an HTTPS `POST` to the configured endpoint carrying
 replacing CFNetwork's defaults, which name the host app and its build and
 list the user's preferred languages. No cookies are sent or stored, no
 response is cached, and redirects are never followed. Reports from
-different install-token epochs never share a request or a connection.
+different install-token epochs never share a request, a connection, or a
+drain: each epoch uploads in its own drain, an upload interval apart.
 
 ## Never collected
 

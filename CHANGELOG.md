@@ -13,6 +13,24 @@ than silent traffic decay.
 | 0.2.0 | 2 | DebrisServer speaking schema 2 |
 | 0.1.0 | 1 | DebrisServer speaking schema 1 |
 
+## Unreleased
+
+Upload queue (no wire change; schema 2):
+
+- A drain sends one install-token epoch. After a rotation the newer epoch
+  waits for the next drain, so an old token and its successor never upload
+  back to back from one address.
+- A report saved while a drain runs goes out in that drain, instead of
+  waiting a whole upload interval (a day by default).
+- Transient failures back off: automatic drains wait for the server's
+  `Retry-After` (capped at a day; one over 30 s ends the drain instead of
+  being retried in-request) or a backoff doubling from one minute. The
+  wait persists across launches.
+- Every data directory (`pending`, `metrics-pending`, `status`,
+  `breadcrumbs`) is excluded from backup at start, whoever created it.
+  `status/` could be created without the flag, which let a restore copy
+  the install token to a second device.
+
 ## 0.2.0 — 2026-10-17
 
 Wire schema **2**: typed call-stack tree with deduplicated `binaryInfo`,

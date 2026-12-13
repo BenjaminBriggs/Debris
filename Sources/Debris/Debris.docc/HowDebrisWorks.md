@@ -71,10 +71,12 @@ reads but fails to decode is deleted.
 
 A drain is attempted at `start()`, on foreground, and after each MetricKit
 delivery — but runs only when the last completed drain is older than
-`upload_interval` (default: daily). A drain sends everything pending,
+`upload_interval` (default: daily), and not while backing off after a
+transient failure. A drain sends the oldest install-token epoch pending —
 diagnostics and metrics to their own endpoints, in batches of at most 50
-reports and 4 MB that never mix install tokens (each token's requests also
-get their own connection). Requests use a session with no cookie jar or
+reports and 4 MB — and leaves any other epoch for a later drain, so two
+tokens never upload back to back. A report saved while a drain runs goes
+out in that drain. Requests use a session with no cookie jar or
 cache, never follow redirects, and carry a fixed `User-Agent` and
 `Accept-Language`. Opting out stops the drain before its next request. The
 outcome contract:
@@ -82,8 +84,11 @@ outcome contract:
 - 2xx with the server's `{accepted, duplicates}` body — accepted
   (duplicates count as accepted): pending files deleted. A 2xx without
   that body (a captive portal) is transient.
-- 408 / 429 / 5xx / network error — transient: files kept, retried on a
-  later drain (up to 3 attempts per drain).
+- 408 / 429 / 5xx / network error — transient: files kept, up to 3
+  attempts per drain. Automatic drains then wait for the server's
+  `Retry-After` (a value over 30 s ends the drain at once; capped at a day)
+  or a backoff that doubles from one minute, whichever is longer. The wait
+  is persisted, so relaunching doesn't skip it.
 - 413 — the batch is halved and retried; a single report still too large
   is deleted.
 - 400 / 422 — the batch is bisected so only the report(s) the server can

@@ -63,6 +63,10 @@ services:
       POSTGRES_DB: debris
       POSTGRES_USER: debris
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    # Terse errors: DETAIL and CONTEXT quote the failing row (install token
+    # included) on constraint and data errors, so the server log drops them.
+    # Statements log with their $n placeholders, never the bound values.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     # No `ports:` — only the app and backup containers reach the database.
     volumes:
       - postgres_data:/var/lib/postgresql/data

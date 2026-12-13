@@ -514,4 +514,127 @@ final class GroupTriageTests: XCTestCase {
         let state = try await storedState(signature)
         XCTAssertNil(state)
     }
+
+    // MARK: - Details survive state changes
+
+    func page(_ path: String, cookie: String) async throws -> String {
+        var body = ""
+        try await app.test(.GET, path, beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: cookie)
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok, "GET \(path)")
+            body = res.body.string
+        })
+        return body
+    }
+
+    /// Ignore used to send no detail fields and the upsert overwrote all of
+    /// them with NULL. Absent fields now keep what is stored.
+    func testIgnoreKeepsNotesAssigneeAndIssue() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+        try await triage(
+            signature, action: "resolve", version: "1.0.0", notes: "flaky on iPad",
+            assignee: "sam@debris.dev", issueURL: "https://github.com/acme/app/issues/7",
+            cookie: cookie, token: token
+        )
+        try await triage(signature, action: "ignore", cookie: cookie, token: token)
+
+        let state = try await XCTUnwrapAsync(await storedState(signature))
+        XCTAssertEqual(state.state, "ignored")
+        XCTAssertNil(state.resolvedInAppVersion)
+        XCTAssertEqual(state.notes, "flaky on iPad")
+        XCTAssertEqual(state.assignee, "sam@debris.dev")
+        XCTAssertEqual(state.issueURL, "https://github.com/acme/app/issues/7")
+    }
+
+    /// Reopen used to delete the row. It now clears the state and keeps the
+    /// details; the group reads as open everywhere.
+    func testReopenKeepsDetailsAndReadsAsOpen() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+        try await triage(
+            signature, action: "resolve", version: "1.0.0", assignee: "sam@debris.dev",
+            cookie: cookie, token: token
+        )
+        try await triage(signature, action: "reopen", cookie: cookie, token: token)
+
+        let state = try await XCTUnwrapAsync(await storedState(signature))
+        XCTAssertNil(state.state)
+        XCTAssertNil(state.resolvedInAppVersion)
+        XCTAssertEqual(state.assignee, "sam@debris.dev")
+
+        let detail = try await page(
+            "/dashboard/groups/\(signature)?app=\(registeredApp.id!.uuidString)", cookie: cookie)
+        XCTAssertTrue(detail.contains("badge-open"))
+        XCTAssertTrue(detail.contains("sam@debris.dev"))
+        let list = try await page("/dashboard/groups?state=open", cookie: cookie)
+        XCTAssertTrue(list.contains("sam@debris.dev"), "open filter includes it, with its assignee")
+    }
+
+    /// Assigning used to require resolving: the details lived only in the
+    /// resolve form.
+    func testSaveAssignsAnOpenGroupWithoutResolvingIt() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+        try await triage(
+            signature, action: "save", version: "1.0.0", notes: "repro: rotate twice",
+            assignee: "sam@debris.dev", cookie: cookie, token: token
+        )
+
+        let state = try await XCTUnwrapAsync(await storedState(signature))
+        XCTAssertNil(state.state, "save changes no state")
+        XCTAssertNil(state.resolvedInAppVersion, "the version field only counts for resolve")
+        XCTAssertEqual(state.notes, "repro: rotate twice")
+        XCTAssertEqual(state.assignee, "sam@debris.dev")
+        let list = try await page("/dashboard/groups", cookie: cookie)
+        XCTAssertTrue(list.contains("sam@debris.dev"), "still in the default (open) view")
+
+        let events = try await AdminEvents.recent(on: app.db)
+        XCTAssertEqual(events.first?.action, "group.save")
+    }
+
+    /// A submitted empty field clears its detail; an open row with nothing
+    /// left is deleted, since no row already means open.
+    func testEmptyFieldClearsAndAnEmptyOpenRowIsPruned() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+        try await triage(
+            signature, action: "save", assignee: "sam@debris.dev", cookie: cookie, token: token)
+        try await triage(signature, action: "save", assignee: "  ", cookie: cookie, token: token)
+        let state = try await storedState(signature)
+        XCTAssertNil(state)
+    }
+
+    func testOverlongNotesAreRejected() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let token = try await csrfToken(cookie: cookie)
+        try await triage(
+            signature, action: "save",
+            notes: String(repeating: "x", count: GroupsController.maxNotesLength + 1),
+            cookie: cookie, token: token, expectedStatus: .badRequest
+        )
+        let state = try await storedState(signature)
+        XCTAssertNil(state)
+    }
+
+    /// One form, one button per action. Save comes first in the markup so
+    /// Enter in a field saves instead of resolving.
+    func testDetailPageSubmitsEveryActionFromOneForm() async throws {
+        let signature = try await ingestCrash(appVersion: "1.0.0")
+        let cookie = try await login()
+        let html = try await page(
+            "/dashboard/groups/\(signature)?app=\(registeredApp.id!.uuidString)", cookie: cookie)
+        let save = try XCTUnwrap(html.range(of: #"name="action" value="save""#))
+        let resolve = try XCTUnwrap(html.range(of: #"name="action" value="resolve""#))
+        XCTAssertLessThan(save.lowerBound, resolve.lowerBound)
+        XCTAssertTrue(html.contains(#"name="action" value="ignore""#))
+        XCTAssertFalse(html.contains(#"value="reopen""#), "an open group has nothing to reopen")
+        XCTAssertTrue(html.contains(#"maxlength="\#(GroupsController.maxNotesLength)""#))
+    }
 }

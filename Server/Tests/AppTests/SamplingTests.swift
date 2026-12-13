@@ -85,7 +85,7 @@ final class SamplingTests: XCTestCase {
         try await makeReport(receivedOn: daysAgo(1), token: UUID(), rate: nil)
 
         let users = try await StatsQueries.usersPerGroup(on: app.db, signatures: ["A"])
-        XCTAssertEqual(users["A"], 11)
+        XCTAssertEqual(users["A"], .init(estimated: 11, distinct: 2))
     }
 
     func testIngestRejectsInvalidRateAndPersistsValid() async throws {

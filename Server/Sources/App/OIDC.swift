@@ -48,11 +48,15 @@ struct OIDCMetadata: Content {
     let issuer: String
     let authorizationEndpoint: String
     let tokenEndpoint: String
+    /// RP-initiated logout (OIDC RP-Initiated Logout 1.0). Optional: Google
+    /// and dex don't publish one.
+    var endSessionEndpoint: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case issuer
         case authorizationEndpoint = "authorization_endpoint"
         case tokenEndpoint = "token_endpoint"
+        case endSessionEndpoint = "end_session_endpoint"
     }
 }
 
@@ -73,7 +77,9 @@ func validateMetadata(
     let issuer = metadata.issuer.hasSuffix("/") ? String(metadata.issuer.dropLast()) : metadata.issuer
     guard issuer == config.issuer else { throw OIDCMetadataError.issuerMismatch }
     guard requireHTTPS else { return }
-    for url in [config.issuer, metadata.authorizationEndpoint, metadata.tokenEndpoint] {
+    let endpoints = [config.issuer, metadata.authorizationEndpoint, metadata.tokenEndpoint]
+        + (metadata.endSessionEndpoint.map { [$0] } ?? [])
+    for url in endpoints {
         guard
             let components = URLComponents(string: url),
             components.scheme?.lowercased() == "https",

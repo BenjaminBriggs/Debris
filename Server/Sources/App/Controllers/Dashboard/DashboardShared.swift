@@ -153,7 +153,7 @@ extension DashboardHelpers {
                 state: summary.state,
                 trendSpark: SVGChart.sparkline(series, tone: trend.rawValue),
                 trend: trend.rawValue,
-                users: userCountDisplay(usersBySignature[summary.signature] ?? 0),
+                users: userCountDisplay(usersBySignature[summary.signature]),
                 assignee: summary.assignee ?? ""
             )
         }
@@ -296,17 +296,19 @@ extension DashboardHelpers {
 
     // MARK: - k-suppression floor
 
-    /// Distinct-user counts for display: "" for 0 (pre-token clients — em
-    /// dash, never a fabricated count), "<5" below the floor, exact above.
+    /// Distinct-user counts for display: "" for none (pre-token clients —
+    /// em dash, never a fabricated count), "<5" below the floor, the
+    /// sample-weighted estimate above. The floor tests the raw token count,
+    /// never the estimate: one sampled device can estimate as ten users.
     /// The trade-off is documented in the roadmap: we lose the "exactly 1
     /// user" triage signal so a small cohort can't be singled out. The raw
     /// counts stay exact in the queries; this is display-layer only.
-    func userCountDisplay(_ count: Int) -> String {
-        if count == 0 { return "" }
-        if count < DashboardController.userCountFloor {
+    func userCountDisplay(_ count: StatsQueries.UserCount?) -> String {
+        guard let count, count.distinct > 0 else { return "" }
+        if count.distinct < DashboardController.userCountFloor {
             return "<\(DashboardController.userCountFloor)"
         }
-        return "\(count)"
+        return "\(count.estimated)"
     }
 
     /// The same floor for signature-scoped breakdown charts (per-group
@@ -314,10 +316,11 @@ extension DashboardHelpers {
     /// floor renders "<5" at floor height instead of its report count, so a
     /// tiny cohort isn't enumerable per group. Users, not reports: one user
     /// crashing six times used to read as an exact "6". Token-less reports
-    /// add no users, so they never lift a bucket over the floor.
+    /// add no users, so they never lift a bucket over the floor, and the
+    /// floor counts raw tokens, so sampling weights can't either.
     func flooredBars(_ rows: [StatsQueries.LabelUsersCount]) -> [SVGChart.Bar] {
         rows.map { row in
-            row.users < DashboardController.userCountFloor
+            row.rawUsers < DashboardController.userCountFloor
                 ? SVGChart.Bar(
                     label: row.label,
                     count: DashboardController.userCountFloor,

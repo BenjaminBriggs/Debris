@@ -12,11 +12,18 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
         routes.get("login", use: loginPage)
         routes.get("auth", "callback", use: authCallback)
         routes.post("logout", use: logout)
+        routes.get("signed-out", use: signedOut)
     }
 
     struct AuthMessageContext: Codable {
         let heading: String
         let message: String
+        /// The button under the message; the template says "Try again" when nil.
+        var actionLabel: String?
+    }
+
+    static func signedOutURI() -> String {
+        PublicBaseURL.current() + "/dashboard/signed-out"
     }
 
     static func redirectURI() -> String {
@@ -28,6 +35,14 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
     /// page (no session) when auth is not configured.
     @Sendable
     func loginPage(_ req: Request) async throws -> Response {
+        // Already signed in: go to the dashboard and leave the session alone.
+        // Writing this flow's one-hour expiry into a live session used to
+        // push its expiry out again, so a stolen cookie refreshed here hourly
+        // never reached the seven-day cap.
+        if req.session.data[DashboardAuthMiddleware.sessionKey] == "true",
+           DashboardAuthMiddleware.isExpired(req.session.data) == false {
+            return req.redirect(to: "/dashboard")
+        }
         guard let config = OIDCConfig.fromEnvironment() else {
             return try await authMessage(
                 req, status: .serviceUnavailable, heading: "Sign-in unavailable",
@@ -40,6 +55,11 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
                 message: "The identity provider's configuration failed validation."
             )
         }
+
+        // Every sign-in starts from a fresh session, so nothing from an
+        // earlier one (an expired sign-in, an abandoned flow) carries into
+        // this one. The old row is deleted, not just abandoned.
+        try await Self.discardSession(req)
 
         let state = randomURLSafeToken()
         let nonce = randomURLSafeToken()
@@ -159,7 +179,9 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
                 )
                 return try await authMessage(
                     req, status: .forbidden, heading: "Access list not initialized",
-                    message: "No one has dashboard access yet. The operator must seed DASHBOARD_ALLOWED_EMAILS, or set DASHBOARD_BOOTSTRAP=true for the first sign-in."
+                    // DASHBOARD_ALLOWED_EMAILS can't help here: only the migration
+                    // that creates the access list reads it, and that has run.
+                    message: "No one has dashboard access yet. The operator must set DASHBOARD_BOOTSTRAP=true for the first sign-in, then unset it."
                 )
             }
             role = try await AccessList.bootstrapFirstAdmin(email: email, on: req.db)
@@ -183,11 +205,7 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
         // fresh session (and cookie) for the authenticated session. The
         // pre-login row is deleted outright — merely abandoning it would leave
         // it live in `_fluent_sessions` until its own expiry.
-        if let preLoginID = req.session.id {
-            try await req.application.sessions.driver.deleteSession(preLoginID, for: req).get()
-        }
-        req.session.id = nil
-        req.session.data = .init()
+        try await Self.discardSession(req)
         req.session.data[DashboardAuthMiddleware.sessionKey] = "true"
         req.session.data[DashboardAuthMiddleware.emailKey] = email
         req.session.data[DashboardAuthMiddleware.expiresKey] =
@@ -206,7 +224,45 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
             throw Abort(.forbidden, reason: "Invalid CSRF token")
         }
         req.session.destroy()
-        return req.redirect(to: "/dashboard/login")
+
+        // Ending only Debris's session left the IdP's live, and the old
+        // redirect to /dashboard/login signed the user straight back in. RP-
+        // initiated logout ends the IdP session too where the provider
+        // supports it; either way the user lands on a page that stays put.
+        // The provider must list the signed-out URL as a post-logout redirect.
+        if let config = OIDCConfig.fromEnvironment(),
+           let metadata = try? await discover(req, config: config),
+           let endpoint = metadata.endSessionEndpoint,
+           var components = URLComponents(string: endpoint) {
+            components.queryItems = (components.queryItems ?? []) + [
+                URLQueryItem(name: "client_id", value: config.clientID),
+                URLQueryItem(name: "post_logout_redirect_uri", value: Self.signedOutURI()),
+            ]
+            if let url = components.url {
+                return req.redirect(to: url.absoluteString)
+            }
+        }
+        return req.redirect(to: "/dashboard/signed-out")
+    }
+
+    @Sendable
+    func signedOut(_ req: Request) async throws -> Response {
+        try await authMessage(
+            req, status: .ok, heading: "Signed out",
+            message: "You're signed out of Debris.", actionLabel: "Sign in"
+        )
+    }
+
+    /// Deletes the request's session row and clears its data; the sessions
+    /// middleware then mints a new ID (and cookie) for whatever is stored
+    /// next. Merely abandoning the row would leave it live in
+    /// `_fluent_sessions` until its own expiry.
+    private static func discardSession(_ req: Request) async throws {
+        if let id = req.session.id {
+            try await req.application.sessions.driver.deleteSession(id, for: req).get()
+        }
+        req.session.id = nil
+        req.session.data = .init()
     }
 
     /// Discovery plus `validateMetadata`; nil (logged) when the document is
@@ -216,7 +272,7 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
         do {
             try validateMetadata(
                 metadata, config: config,
-                requireHTTPS: req.application.environment == .production
+                requireHTTPS: req.application.environment.isHardened
             )
             return metadata
         } catch {
@@ -226,12 +282,13 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
     }
 
     private func authMessage(
-        _ req: Request, status: HTTPStatus, heading: String, message: String
+        _ req: Request, status: HTTPStatus, heading: String, message: String,
+        actionLabel: String? = nil
     ) async throws -> Response {
         // Explicitly typed: overload resolution between the async and
         // EventLoopFuture render() variants differs across toolchains.
         let rendered: EventLoopFuture<View> = req.view.render(
-            "login", AuthMessageContext(heading: heading, message: message)
+            "login", AuthMessageContext(heading: heading, message: message, actionLabel: actionLabel)
         )
         let view = try await rendered.get()
         let response = Response(status: status, body: .init(buffer: view.data))

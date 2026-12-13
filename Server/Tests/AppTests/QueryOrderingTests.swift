@@ -126,6 +126,28 @@ final class QueryOrderingTests: DashboardTestCase {
         XCTAssertNil(MetricsQueries.crashFreePercent(sessions: 0, crashes: 0))
     }
 
+    /// Weighted sums at the ingest count cap and the 0.001 sample-rate floor
+    /// outgrow `crashFree * 10_000`. One report at the cap weighs
+    /// 6 fields × 100M × 1000 = 6e11 sessions, so ~1,540 of them used to trap.
+    func testRateSurvivesWeightedSumsAtTheCountCap() {
+        let perReport = 6 * MetricsController.maxCountValue * 1_000
+        let sessions = perReport * 2_000
+        XCTAssertGreaterThan(sessions, Int.max / 10_000)
+        XCTAssertEqual(
+            MetricsQueries.crashFreePercent(sessions: sessions, crashes: sessions / 2), "50.00%")
+        XCTAssertEqual(MetricsQueries.crashFreePercent(sessions: sessions, crashes: 0), "100.00%")
+        XCTAssertEqual(
+            MetricsQueries.crashFreePercent(sessions: Int.max, crashes: 1), "99.99%")
+        XCTAssertEqual(
+            MetricsQueries.crashFreePercent(sessions: Int.max, crashes: Int.max), "0.00%")
+    }
+
+    /// Out-of-range inputs clamp instead of rendering nonsense like "-50.00%".
+    func testRateClampsCrashesToTheSessionCount() {
+        XCTAssertEqual(MetricsQueries.crashFreePercent(sessions: 10, crashes: 25), "0.00%")
+        XCTAssertEqual(MetricsQueries.crashFreePercent(sessions: 10, crashes: -3), "100.00%")
+    }
+
     func testOverviewNeverRoundsACrashUpTo100() async throws {
         try await postMetrics([TestFixtures.metricsReport(
             metrics: TestFixtures.metricsPayload(fgNormal: 29_999, fgMemoryLimit: 0, fgAbnormal: 1)

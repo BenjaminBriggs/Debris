@@ -12,7 +12,7 @@ func routes(_ app: Application) throws {
     // middleware would turn any request carrying an unknown session cookie
     // into a fresh `_fluent_sessions` row — unauthenticated row inserts.
     var sessionMiddleware: [any Middleware] = [app.sessions.middleware]
-    if app.environment == .production {
+    if app.environment.isHardened {
         sessionMiddleware.insert(
             SecureSessionCookieMiddleware(cookieName: app.sessions.configuration.cookieName),
             at: 0

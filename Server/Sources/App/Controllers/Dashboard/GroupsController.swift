@@ -88,6 +88,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let issueURL: String
         let resolvedInVersion: String
         let latestVersion: String
+        var maxNotesLength = GroupsController.maxNotesLength
         let versionChart: String
         let osChart: String
         let deviceChart: String
@@ -218,7 +219,12 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         return try await req.view.render("group-detail", context)
     }
 
-    /// Triage a group: resolve (optionally "in version X"), ignore, or reopen.
+    /// Longest triage note, in characters (and 4× that in UTF-8 bytes).
+    static let maxNotesLength = 4_000
+
+    /// Triage a group: resolve (optionally "in version X"), ignore, reopen,
+    /// or save its details (notes, assignee, issue link) without a state
+    /// change.
     /// A group is (app, signature): the action names its app (`app` form
     /// field or `?app=`) and touches only that app's row, so one app's
     /// ingest key — which can mint any non-fatal signature — can never
@@ -259,56 +265,76 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             return trimmed.isEmpty ? nil : trimmed
         }
 
-        let statement: SQLQueryString
+        // What the action does to the state columns. `nil` leaves them alone
+        // (save); `.some(nil)` stores NULL state, which reads as open.
+        let stateChange: (state: String?, version: String?)?
         switch form.action {
-        case "resolve", "ignore":
-            let state: GroupState = form.action == "resolve" ? .resolved : .ignored
-            // "Resolved in" only makes sense for resolve; ignore clears it.
-            let version = state == .resolved ? trimmedOrNil(form.version) : nil
-            let notes = trimmedOrNil(form.notes)
-            let assignee = trimmedOrNil(form.assignee).map { String($0.prefix(200)) }
-            let issueURL = trimmedOrNil(form.issueURL)
-            // The issue link renders as an anchor, so only validated https
-            // URLs are accepted — never javascript: or bare text.
-            if let issueURL {
-                guard
-                    issueURL.count <= 500,
-                    let parsed = URL(string: issueURL),
-                    parsed.scheme?.lowercased() == "https",
-                    parsed.host?.isEmpty == false
-                else {
-                    throw Abort(.badRequest, reason: "issueURL must be a valid https URL")
-                }
-            }
-            // nil → SQL NULL, matching IngestController's raw-insert idiom.
-            let versionExpr: any SQLExpression = version.map { SQLBind($0) } ?? SQLLiteral.null
-            let notesExpr: any SQLExpression = notes.map { SQLBind($0) } ?? SQLLiteral.null
-            let assigneeExpr: any SQLExpression = assignee.map { SQLBind($0) } ?? SQLLiteral.null
-            let issueExpr: any SQLExpression = issueURL.map { SQLBind($0) } ?? SQLLiteral.null
-            statement = """
-                INSERT INTO group_states
-                    (id, app_id, signature, state, resolved_in_app_version, notes,
-                     assignee, issue_url, updated_on)
-                VALUES (\(bind: UUID()), \(bind: appID), \(bind: signature),
-                        \(bind: state.rawValue), \(versionExpr), \(notesExpr),
-                        \(assigneeExpr), \(issueExpr), CURRENT_DATE)
-                ON CONFLICT (app_id, signature) DO UPDATE SET
-                    state = EXCLUDED.state,
-                    resolved_in_app_version = EXCLUDED.resolved_in_app_version,
-                    notes = EXCLUDED.notes,
-                    assignee = EXCLUDED.assignee,
-                    issue_url = EXCLUDED.issue_url,
-                    updated_on = EXCLUDED.updated_on
-                """
+        case "resolve":
+            stateChange = (GroupState.resolved.rawValue, trimmedOrNil(form.version))
+        case "ignore":
+            stateChange = (GroupState.ignored.rawValue, nil)
         case "reopen":
-            // Absence of a row = open.
-            statement = """
-                DELETE FROM group_states
-                WHERE app_id = \(bind: appID) AND signature = \(bind: signature)
-                """
+            stateChange = (nil, nil)
+        case "save":
+            stateChange = nil
         default:
             throw Abort(.badRequest)
         }
+
+        // Details change only when their field was submitted: an absent field
+        // keeps what is stored, an empty one clears it. Every column used to
+        // be overwritten, so Ignore (a form with no detail fields) and Reopen
+        // (which deleted the row) erased notes, assignee and issue link.
+        let notes = trimmedOrNil(form.notes)
+        if let notes, WireLimits.fits(notes, Self.maxNotesLength) == false {
+            throw Abort(.badRequest, reason: "Notes are limited to \(Self.maxNotesLength) characters")
+        }
+        let assignee = trimmedOrNil(form.assignee).map { String($0.prefix(200)) }
+        let issueURL = trimmedOrNil(form.issueURL)
+        // The issue link renders as an anchor, so only validated https URLs
+        // are accepted — never javascript: or bare text.
+        if let issueURL {
+            guard
+                issueURL.count <= 500,
+                let parsed = URL(string: issueURL),
+                parsed.scheme?.lowercased() == "https",
+                parsed.host?.isEmpty == false
+            else {
+                throw Abort(.badRequest, reason: "issueURL must be a valid https URL")
+            }
+        }
+
+        func bindOrNull(_ value: String?) -> any SQLExpression {
+            value.map { SQLBind($0) } ?? SQLLiteral.null
+        }
+        // Column names below are compile-time constants, never user input.
+        var updates = ["updated_on = EXCLUDED.updated_on"]
+        if stateChange != nil {
+            updates += [
+                "state = EXCLUDED.state",
+                "resolved_in_app_version = EXCLUDED.resolved_in_app_version",
+            ]
+        }
+        if form.notes != nil { updates.append("notes = EXCLUDED.notes") }
+        if form.assignee != nil { updates.append("assignee = EXCLUDED.assignee") }
+        if form.issueURL != nil { updates.append("issue_url = EXCLUDED.issue_url") }
+
+        let upsert: SQLQueryString = """
+            INSERT INTO group_states
+                (id, app_id, signature, state, resolved_in_app_version, notes,
+                 assignee, issue_url, updated_on)
+            VALUES (\(bind: UUID()), \(bind: appID), \(bind: signature),
+                    \(bindOrNull(stateChange?.state)), \(bindOrNull(stateChange?.version)),
+                    \(bindOrNull(notes)), \(bindOrNull(assignee)), \(bindOrNull(issueURL)),
+                    CURRENT_DATE)
+            ON CONFLICT (app_id, signature) DO UPDATE SET \(unsafeRaw: updates.joined(separator: ", "))
+            """
+        // An open group with no details needs no row: no row = open.
+        let prune: SQLQueryString = """
+            DELETE FROM group_states
+            WHERE app_id = \(bind: appID) AND signature = \(bind: signature)
+              AND state IS NULL AND notes IS NULL AND assignee IS NULL AND issue_url IS NULL
+            """
 
         // The state change and its audit row commit together or not at all.
         let actor = req.dashboardEmail
@@ -316,7 +342,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             guard let sql = database as? SQLDatabase else {
                 throw Abort(.internalServerError)
             }
-            try await sql.raw(statement).run()
+            try await sql.raw(upsert).run()
+            try await sql.raw(prune).run()
             try await AdminEvents.record(
                 actor: actor, action: "group.\(form.action)",
                 target: String(signature.prefix(12)), on: database

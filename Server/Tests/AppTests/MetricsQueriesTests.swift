@@ -217,6 +217,27 @@ final class MetricsQueriesTests: XCTestCase {
         XCTAssertEqual(sums.foreground.normalTerminationCount, 5_000_000_000)
     }
 
+    /// The heaviest row ingest accepts: every foreground field at the count
+    /// cap, sampled at the 0.001 floor. It weighs 6e11 sessions, the figure
+    /// `testRateSurvivesWeightedSumsAtTheCountCap` scales up to the overflow.
+    func testHeaviestAcceptedRowWeighsAsExpected() async throws {
+        let cap = MetricsController.maxCountValue
+        var report = TestFixtures.metricsReport(
+            metrics: TestFixtures.metricsPayload(
+                fgNormal: cap, fgMemoryLimit: cap, fgAbnormal: cap,
+                fgBadAccess: cap, fgIllegalInstruction: cap, fgWatchdog: cap)
+        )
+        report.sampleRate = SampleRateLimits.range.lowerBound
+        try await seed(report)
+
+        let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(sums.sessions, 6 * cap * 1_000)
+        XCTAssertEqual(sums.crashes, 4 * cap * 1_000)
+        XCTAssertEqual(
+            MetricsQueries.crashFreePercent(sessions: sums.sessions, crashes: sums.crashes),
+            "33.33%")
+    }
+
     func testVersionFilterScopesSumsAndHistograms() async throws {
         try await seed(TestFixtures.metricsReport(
             appVersion: "1.0.0",

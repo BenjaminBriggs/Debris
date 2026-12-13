@@ -61,4 +61,74 @@ final class ProductionConfigTests: XCTestCase {
         }
         try await app.asyncShutdown()
     }
+
+    // MARK: - Database TLS
+
+    func testRemoteDatabaseWithoutRequiredTLSIsRefused() {
+        for url in [
+            "postgres://debris:secret@db.example.com:5432/debris",
+            "postgres://debris:secret@db.example.com/debris?sslmode=prefer",
+            "postgresql://debris:secret@10.0.0.5/debris?sslmode=disable",
+            "postgres://debris:secret@db.example.com/debris?sslmode=require&tlsmode=prefer",
+        ] {
+            var config = valid
+            config["DATABASE_URL"] = url
+            let problems = ProductionConfig.problems(in: config)
+            XCTAssertEqual(problems.count, 1, url)
+            XCTAssertTrue(problems.first?.hasPrefix("DATABASE_URL names a remote host") == true, url)
+        }
+    }
+
+    func testVerifiedTLSLocalHostsAndExplicitOptOutsPass() {
+        for url in [
+            "postgres://debris:secret@db.example.com/debris?sslmode=require",
+            "postgres://debris:secret@db.example.com/debris?sslmode=verify-full",
+            "postgres://debris:secret@db.example.com/debris?tlsmode=verify-ca",
+            "postgres://debris:secret@postgres:5432/debris",
+            "postgres://debris:secret@localhost:5432/debris",
+            "postgres://debris:secret@127.0.0.1:5432/debris",
+            "postgres+uds://debris@localhost/var/run/postgresql/.s.PGSQL.5432#debris",
+        ] {
+            var config = valid
+            config["DATABASE_URL"] = url
+            XCTAssertEqual(ProductionConfig.problems(in: config), [], url)
+        }
+        var withCA = valid
+        withCA["DATABASE_URL"] = "postgres://debris:secret@db.example.com/debris"
+        withCA["DATABASE_CA_FILE"] = "/run/secrets/rds-ca.pem"
+        XCTAssertEqual(ProductionConfig.problems(in: withCA), [])
+        var optOut = valid
+        optOut["DATABASE_URL"] = "postgres://debris:secret@10.0.0.5/debris"
+        optOut["DATABASE_ALLOW_PLAINTEXT"] = "true"
+        XCTAssertEqual(ProductionConfig.problems(in: optOut), [])
+    }
+
+    // MARK: - Hardened environments
+
+    /// Hardening used to switch on only for an environment named exactly
+    /// `production`, so a `staging` deploy got no config validation, HSTS,
+    /// Secure cookies, https-only OIDC or bootstrap lock.
+    func testEveryEnvironmentButDevelopmentAndTestingIsHardened() {
+        XCTAssertTrue(Environment.production.isHardened)
+        XCTAssertTrue(Environment(name: "staging").isHardened)
+        XCTAssertFalse(Environment.development.isHardened)
+        XCTAssertFalse(Environment.testing.isHardened)
+        XCTAssertFalse(AccessList.bootstrapPermitted(in: Environment(name: "staging"), flag: nil))
+        XCTAssertTrue(AccessList.bootstrapPermitted(in: .development, flag: nil))
+    }
+
+    func testStagingBootFailsClosed() async throws {
+        let saved = ProcessInfo.processInfo.environment["OIDC_ISSUER"]
+        unsetenv("OIDC_ISSUER")
+        defer { if let saved { setenv("OIDC_ISSUER", saved, 1) } }
+        let app = try await Application.make(
+            Environment(name: "staging", arguments: ["vapor", "harness"]))
+        do {
+            try await configure(app)
+            XCTFail("a staging configure must refuse a missing OIDC_ISSUER")
+        } catch let error as ProductionConfig.Invalid {
+            XCTAssertTrue(error.description.contains("OIDC_ISSUER is required"))
+        }
+        try await app.asyncShutdown()
+    }
 }

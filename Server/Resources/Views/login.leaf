@@ -20,7 +20,7 @@
         <h1 class="disp">#(heading)</h1>
         <p class="msg">#(message)</p>
         <p class="note">Your identity provider handles sign-in, so Debris never sees a password.</p>
-        <p class="actions"><a href="/dashboard/login" class="btn btn-primary">Try again</a></p>
+        <p class="actions"><a href="/dashboard/login" class="btn btn-primary">#if(actionLabel):#(actionLabel)#else:Try again#endif</a></p>
     </div>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import PostgresNIO
 import Vapor
 
 /// Vapor's default `ErrorMiddleware`, minus what it logs. The default logs
@@ -13,6 +14,16 @@ enum PrivacyErrorMiddleware {
     struct ErrorBody: Codable {
         let error: Bool
         let reason: String
+    }
+
+    /// What a 5xx may log about its error. A Postgres error's debug form
+    /// carries DETAIL, which quotes the failing row (install token and all),
+    /// so only its error code and SQLSTATE are logged.
+    static func loggable(_ error: any Error) -> String {
+        if let psql = error as? PSQLError {
+            return "PSQLError(code: \(psql.code), sqlState: \(psql.sqlState ?? "none"))"
+        }
+        return String(reflecting: error)
     }
 
     static func make(environment: Environment) -> ErrorMiddleware {
@@ -34,7 +45,7 @@ enum PrivacyErrorMiddleware {
             let route = req.route?.description ?? "\(req.method.rawValue) <no route>"
             let logger = req.application.logger
             if status.code >= 500 {
-                logger.error("\(status.code) \(route): \(String(reflecting: error))")
+                logger.error("\(status.code) \(route): \(loggable(error))")
             } else {
                 logger.debug("\(status.code) \(route)")
             }

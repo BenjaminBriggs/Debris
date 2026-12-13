@@ -1,0 +1,105 @@
+# Debris — production stack: app + Postgres + daily backups.
+#
+# Nothing here listens beyond loopback: put the TLS reverse proxy from
+# deploy/ (Caddyfile or nginx.conf) on the host in front of 127.0.0.1:8080.
+# There is no pgAdmin, no dex, and no published database port.
+#
+#   cp deploy/prod.env.example .env && chmod 600 .env   # fill in; never commit
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# Every secret comes from that .env file (compose interpolation); a missing
+# required value stops `up` with an error rather than starting with a
+# default. The app itself also refuses to boot in production without
+# https PUBLIC_BASE_URL/OIDC_ISSUER, OIDC credentials and DATABASE_URL.
+
+x-logging: &logging
+  # Bounded logs: a key holder hammering error paths can't fill the disk.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  app:
+    # A published image (sha-<commit> or v<semver>), never :latest in
+    # production — rollback means changing this tag.
+    image: ghcr.io/benjaminbriggs/debrisserver:${DEBRIS_IMAGE_TAG:?set DEBRIS_IMAGE_TAG to a sha-… or v… tag}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgres://debris:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/debris
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL (https)}
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER (https)}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set OIDC_CLIENT_SECRET}
+      DASHBOARD_ALLOWED_EMAILS: ${DASHBOARD_ALLOWED_EMAILS:-}
+      DASHBOARD_BOOTSTRAP: ${DASHBOARD_BOOTSTRAP:-}
+      LOG_LEVEL: ${LOG_LEVEL:-notice}
+      RETENTION_MONTHS: ${RETENTION_MONTHS:-6}
+      INGEST_DAILY_ROW_LIMIT: ${INGEST_DAILY_ROW_LIMIT:-250000}
+      DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP: ${DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP:-4}
+    ports:
+      # Loopback only. Docker's port publishing bypasses host firewalls
+      # (ufw included), so 8080:8080 would expose plaintext ingest and the
+      # dashboard to the internet around the TLS proxy.
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    # Vapor's own shutdown budget is 10s; give it room before SIGKILL.
+    stop_grace_period: 30s
+    logging: *logging
+
+  postgres:
+    image: postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: debris
+      POSTGRES_USER: debris
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    # Terse errors: DETAIL and CONTEXT quote the failing row (install token
+    # included) on constraint and data errors, so the server log drops them.
+    # Statements log with their $n placeholders, never the bound values.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
+    # No `ports:` — only the app and backup containers reach the database.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U debris -d debris"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    stop_grace_period: 30s
+    logging: *logging
+
+  # Daily pg_dump into backup_data, pruned on the app's retention window
+  # (same RETENTION_MONTHS). Copy dumps off this host — see README ▸ Backups.
+  backup:
+    image: postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      BACKUP_PGUSER: debris
+      RETENTION_MONTHS: ${RETENTION_MONTHS:-6}
+      # Optional: path (inside the container) to an armored GPG public key;
+      # dumps are then written encrypted (debris-*.dump.gpg).
+      BACKUP_GPG_RECIPIENT_FILE: ${BACKUP_GPG_RECIPIENT_FILE:-}
+    volumes:
+      - backup_data:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+      # - ./deploy/backup-recipient.asc:/run/secrets/backup-recipient.asc:ro
+    entrypoint: ["sh", "/backup.sh"]
+    logging: *logging
+
+volumes:
+  postgres_data:
+  backup_data:

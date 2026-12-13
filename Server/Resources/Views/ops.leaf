@@ -1,0 +1,52 @@
+#extend("layout"):
+#export("title"):Ops#endexport
+#export("body"):
+<div class="page-head">
+    <div>
+        <h1>Ops</h1>
+        <div class="sub">Server state that would otherwise live only in the logs</div>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Retention</h2>
+    <div class="kv-row"><span class="k">Window</span><span class="v">#(retentionMonths) months (1 month = 30 days)</span></div>
+    #if(lastRunOn == ""):
+    <p class="empty">No scheduled purge has recorded an outcome yet. The scheduler runs at boot and every 24 hours.</p>
+    #else:
+    <div class="kv-row"><span class="k">Last run</span><span class="v">#(lastRunOn)</span></div>
+    #if(lastRunOK):
+    <div class="kv-row"><span class="k">Outcome</span><span class="v">Succeeded. Purged #(reportsPurged) reports, #(metricsPurged) metric reports and #(sessionsPurged) expired sessions.</span></div>
+    #else:
+    <div class="kv-row"><span class="k">Outcome</span><span class="v"><span class="error">FAILED</span></span></div>
+    <p class="error">#(failure)</p>
+    <p class="hint">A purge that fails repeatedly is a retention-promise incident: reports older than the window are still on disk. Check database permissions and the server logs.</p>
+    #endif
+    #endif
+</div>
+
+<div class="card">
+    <h2>Ingest</h2>
+    <div class="kv-row"><span class="k">Daily rows per app</span><span class="v">#(ingestDailyRowLimit)</span></div>
+    <div class="kv-row"><span class="k">Daily bytes per app</span><span class="v">#(ingestDailyByteLimit)</span></div>
+    <p class="footnote">Batches over budget get a 429 with Retry-After; the SDK keeps the reports and retries after midnight UTC. Raise them with <span class="mono">INGEST_DAILY_ROW_LIMIT</span> and <span class="mono">INGEST_DAILY_BYTE_LIMIT</span>.</p>
+</div>
+
+<div class="card flush">
+    <h2>Admin activity</h2>
+    #if(count(events) == 0):
+    <p class="empty">No admin actions recorded yet.</p>
+    #else:
+    <table>
+        <thead><tr><th>Day</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+        <tbody>
+            #for(event in events):
+            <tr><td>#(event.day)</td><td>#(event.actor)</td><td class="mono">#(event.action)</td><td>#(event.target)</td></tr>
+            #endfor
+        </tbody>
+    </table>
+    <p class="footnote">The latest 200 actions. Dates are day-coarse like every other stored timestamp, so order within a day is arbitrary.</p>
+    #endif
+</div>
+#endexport
+#endextend

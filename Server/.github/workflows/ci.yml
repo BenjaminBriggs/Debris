@@ -1,0 +1,176 @@
+# DebrisServer CI.
+#
+# Layout note: Package.swift depends on the sibling checkout `../Debris`
+# (the DebrisModels wire contract), so both jobs check out the two repos
+# side by side under $GITHUB_WORKSPACE:
+#
+#   $GITHUB_WORKSPACE/Debris        <- SDK repo (path dependency)
+#   $GITHUB_WORKSPACE/DebrisServer  <- this repo
+#
+# The sibling Debris repo is private, so both checkouts authenticate with a
+# read-only deploy key on BenjaminBriggs/Debris, stored as this repo's
+# DEBRIS_DEPLOY_KEY actions secret.
+#
+# Supply chain: every action is pinned to a full commit SHA (the tag in the
+# trailing comment) and the job container to a digest; Dependabot
+# (.github/dependabot.yml) proposes updates. The workflow token is read-only
+# unless a job asks for more.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The SDK release a v* tag builds against. A server patch release needs
+  # no SDK release, so this is pinned rather than matched by tag name; bump
+  # it when a server release needs a newer wire contract (and tag the SDK
+  # first). Pushes and pull requests build against the SDK's main.
+  SDK_RELEASE: v0.2.0
+
+jobs:
+  test:
+    name: swift test (Linux)
+    runs-on: ubuntu-latest
+    # Same toolchain as the Dockerfile build stage.
+    container: swift:6.1-noble@sha256:6e43114610e161e38ad41636ebcafd6940dc67dfab355eace3a0ca100b2263db
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # The test suite only ever touches debris_test (see
+          # Sources/App/configure.swift and init-db/), so that is the one
+          # database this container creates.
+          POSTGRES_DB: debris_test
+          POSTGRES_USER: admin
+          POSTGRES_PASSWORD: admin123
+        options: >-
+          --health-cmd "pg_isready -U admin -d debris_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out DebrisServer
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: DebrisServer
+
+      - name: Check out sibling Debris (path dependency)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: BenjaminBriggs/Debris
+          ssh-key: ${{ secrets.DEBRIS_DEPLOY_KEY }}
+          path: Debris
+          # A v* tag builds against the pinned SDK release (env above);
+          # everything else builds against the SDK's main.
+          ref: ${{ github.ref_type == 'tag' && env.SDK_RELEASE || '' }}
+
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: DebrisServer/.build
+          key: spm-${{ runner.os }}-${{ hashFiles('DebrisServer/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: Run tests
+        working-directory: DebrisServer
+        env:
+          # The job runs inside a container, so the postgres service is
+          # reachable by service name on its internal port — not the
+          # localhost:5433 default used for local development.
+          DATABASE_URL: postgres://admin:admin123@postgres:5432/debris_test
+        run: swift test
+
+      # Day buckets must not depend on the host's zone: the same suite again
+      # with the process in a zone behind UTC (the Postgres session is UTC
+      # either way — configure.swift sets it).
+      - name: Run tests (TZ=America/Los_Angeles)
+        working-directory: DebrisServer
+        env:
+          DATABASE_URL: postgres://admin:admin123@postgres:5432/debris_test
+          TZ: America/Los_Angeles
+        run: swift test
+
+  # Builds always; publishes to GHCR on main pushes (git-sha + latest) and
+  # on v* tags (semver). The image is the sibling-checkout build — the two
+  # repos are built at their concurrent mains (or, for a v* tag, against
+  # the pinned SDK_RELEASE), and the exact SDK commit is
+  # recorded in the io.debris.sdk-commit OCI label — rather than pinning
+  # DebrisModels to a tagged git URL, which would demand an SDK release tag
+  # per server build for no reproducibility gain over the recorded SHA.
+  docker-image:
+    name: docker build & publish
+    # Never publish an image (latest included) from a red suite.
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out DebrisServer
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: DebrisServer
+
+      - name: Check out sibling Debris (path dependency)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: BenjaminBriggs/Debris
+          ssh-key: ${{ secrets.DEBRIS_DEPLOY_KEY }}
+          path: Debris
+          # A v* tag builds against the pinned SDK release (env above);
+          # everything else builds against the SDK's main.
+          ref: ${{ github.ref_type == 'tag' && env.SDK_RELEASE || '' }}
+
+      - name: Record sibling SDK commit
+        id: sdk
+        run: echo "sha=$(git -C Debris rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # BuildKit with the GitHub Actions layer cache (the Dockerfile's
+      # compile cache mount is builder-local and doesn't persist here).
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/debrisserver
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=tag
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Parent-directory build context so ../Debris is visible, exactly as
+      # documented in the Dockerfile header and docker-compose.yml.
+      - name: Build image (push on main and tags)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: DebrisServer/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            io.debris.sdk-commit=${{ steps.sdk.outputs.sha }}

@@ -1,0 +1,92 @@
+#extend("layout"):
+#export("title"):Crashes#endexport
+#export("body"):
+<div class="page-head">
+    <div>
+        <h1>Crashes</h1>
+        <div class="sub">Every diagnostic, newest first. <a href="/dashboard/groups?app=#(selectedAppID)">Back to groups</a></div>
+    </div>
+</div>
+
+<form method="get" action="/dashboard/crashes" class="filters">
+    #if(selectedAppID != ""):
+    <input type="hidden" name="app" value="#(selectedAppID)">
+    #endif
+    <label>Kind
+        <select name="kind">
+            <option value="">All</option>
+            #for(kind in kinds):
+            <option value="#(kind.value)" #if(kind.value == selectedKind):selected#endif>#(kind.label)</option>
+            #endfor
+        </select>
+    </label>
+    <label>Version
+        <select name="version">
+            <option value="">All</option>
+            #for(version in versions):
+            <option value="#(version)" #if(version == selectedVersion):selected#endif>#(version)</option>
+            #endfor
+        </select>
+    </label>
+    <label>Device
+        <select name="device">
+            <option value="">All</option>
+            #for(device in devices):
+            <option value="#(device)" #if(device == selectedDevice):selected#endif>#(device)</option>
+            #endfor
+        </select>
+    </label>
+    <label>Channel
+        <select name="channel">
+            <option value="">All</option>
+            <option value="production" #if(selectedChannel == "production"):selected#endif>Production</option>
+            <option value="testflight" #if(selectedChannel == "testflight"):selected#endif>TestFlight</option>
+        </select>
+    </label>
+    <label>Search
+        <input type="search" name="q" value="#(searchQuery)" placeholder="reason, exception, binary…">
+    </label>
+    <button type="submit" class="btn-primary">Filter</button>
+</form>
+
+<div class="card">
+    <div class="card-head"><h2>By kind</h2><span class="card-note">All diagnostics, last 30 days</span></div>
+    #unsafeHTML(kindBars)
+</div>
+
+<div class="card flush">
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>Summary</th><th>Kind</th><th>Version</th><th>OS</th><th>Device</th><th class="num">Received</th></tr>
+        </thead>
+        <tbody>
+            #if(count(crashes) == 0):
+            <tr><td colspan="6"><p class="empty">No diagnostics match.</p></td></tr>
+            #else:
+            #for(crash in crashes):
+            <tr>
+                <td class="primary"><a href="/dashboard/crashes/#(crash.id)">#(crash.summary)</a></td>
+                <td><span class="badge kind-#(crash.kind)">#(crash.kindLabel)</span></td>
+                <td>#(crash.appVersion)</td>
+                <td>#(crash.osVersion)</td>
+                <td>#(crash.deviceModel)</td>
+                <td class="num">#(crash.receivedOn)</td>
+            </tr>
+            #endfor
+            #endif
+        </tbody>
+    </table>
+    </div>
+    <nav class="pagination in-card">
+        #if(newerQuery != ""):
+        <a href="/dashboard/crashes#(newerQuery)">Newer</a>
+        #endif
+        #if(olderQuery != ""):
+        <a href="/dashboard/crashes#(olderQuery)">Older</a>
+        #endif
+    </nav>
+</div>
+<p class="footnote">Dates are day-coarse by design: Debris never stores the minute a user crashed.</p>
+#endexport
+#endextend

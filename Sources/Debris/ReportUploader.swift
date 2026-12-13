@@ -31,13 +31,17 @@ struct FlushResult: Sendable, Equatable {
     /// The HTTP status behind the last transient failure (nil for network
     /// errors).
     var transientStatusCode: Int?
+    /// The longest Retry-After a transient failure carried, in seconds. The
+    /// coordinator turns it into a persisted "not before" date.
+    var retryAfter: TimeInterval?
 
     static func merge(_ a: FlushResult, _ b: FlushResult) -> FlushResult {
         FlushResult(
             outcome: combine(a.outcome, b.outcome),
             hadRejection: a.hadRejection || b.hadRejection,
             rejectionStatusCode: b.rejectionStatusCode ?? a.rejectionStatusCode,
-            transientStatusCode: b.transientStatusCode ?? a.transientStatusCode
+            transientStatusCode: b.transientStatusCode ?? a.transientStatusCode,
+            retryAfter: [a.retryAfter, b.retryAfter].compactMap { $0 }.max()
         )
     }
 
@@ -47,6 +51,14 @@ struct FlushResult: Sendable, Equatable {
         if a == .allAccepted || b == .allAccepted { return .allAccepted }
         return .nothingPending
     }
+}
+
+/// One install-token epoch: the reports carrying one token, or (`nil`) the
+/// reports from before tokens existed. A drain sends one epoch only, so an
+/// old token and its successor never upload seconds apart from one address,
+/// where timing alone would link them.
+struct UploadEpoch: Hashable, Sendable {
+    let token: UUID?
 }
 
 /// The fixed request headers. `User-Agent` and `Accept-Language` are set
@@ -85,6 +97,10 @@ actor BatchUploader<Report: Codable & Sendable> {
     /// room for the submission envelope.
     static var maxBatchBytes: Int { 4_000_000 }
     private static var maxAttempts: Int { 3 }
+    /// The longest Retry-After worth waiting out inside one request. A longer
+    /// one (a quota 429 until midnight UTC) ends the drain instead, and the
+    /// coordinator persists it as a "not before" date.
+    static var maxInRequestRetryAfter: TimeInterval { 30 }
 
     private let endpoint: URL
     private let apiKey: String
@@ -141,8 +157,11 @@ actor BatchUploader<Report: Codable & Sendable> {
     // queued pass picks up reports saved while the first flush ran; the
     // early-returning caller reports `.nothingPending` (its work rides the
     // in-flight drain).
+    //
+    // `epoch` limits the flush to one token epoch (what the coordinator
+    // always passes); nil sends every epoch, each in its own session.
     @discardableResult
-    func flush() async -> FlushResult {
+    func flush(epoch: UploadEpoch? = nil) async -> FlushResult {
         if isFlushing {
             flushQueued = true
             return FlushResult(outcome: .nothingPending)
@@ -152,17 +171,26 @@ actor BatchUploader<Report: Codable & Sendable> {
         var overall = FlushResult(outcome: .nothingPending)
         repeat {
             flushQueued = false
-            overall = FlushResult.merge(overall, await flushOnce())
+            overall = FlushResult.merge(overall, await flushOnce(epoch: epoch))
         } while flushQueued && overall.outcome != .failed && overall.outcome != .refused
         return overall
     }
 
-    private func flushOnce() async -> FlushResult {
+    /// The epoch of the oldest queued report, nil when the queue is empty.
+    func oldestEpoch() async -> UploadEpoch? {
+        await store.pendingEntries().first.map { UploadEpoch(token: token($0.report)) }
+    }
+
+    private func flushOnce(epoch: UploadEpoch?) async -> FlushResult {
         let entries = await store.pendingEntries()
         guard entries.isEmpty == false else { return FlushResult(outcome: .nothingPending) }
 
         var result = FlushResult(outcome: .nothingPending)
-        for partition in Self.partitioned(entries, by: { [token] in token($0.report) }) {
+        let partitions = Self.partitioned(entries, by: { [token] in token($0.report) })
+            .filter { [token] partition in
+                epoch == nil || UploadEpoch(token: token(partition[0].report)) == epoch
+            }
+        for partition in partitions {
             let session = URLSession(
                 configuration: sessionConfiguration,
                 delegate: RedirectRefusal(),
@@ -256,7 +284,7 @@ actor BatchUploader<Report: Codable & Sendable> {
             result.hadRejection = true
             result.rejectionStatusCode = statusCode
             return false
-        case .transientFailure(let statusCode):
+        case .transientFailure(let statusCode, let retryAfter):
             logger.notice("""
                 Upload failed transiently \
                 (\(statusCode.map { "HTTP \($0)" } ?? "network error", privacy: .public)); \
@@ -264,6 +292,7 @@ actor BatchUploader<Report: Codable & Sendable> {
                 """)
             result.outcome = .failed
             result.transientStatusCode = statusCode
+            result.retryAfter = [result.retryAfter, retryAfter].compactMap { $0 }.max()
             return false
         case .optedOut:
             return false
@@ -276,7 +305,8 @@ actor BatchUploader<Report: Codable & Sendable> {
         /// never be accepted as sent.
         case unacceptable(statusCode: Int?)
         case refused(statusCode: Int)
-        case transientFailure(statusCode: Int?)
+        /// `retryAfter`: the server's Retry-After in seconds, when it sent one.
+        case transientFailure(statusCode: Int?, retryAfter: TimeInterval? = nil)
         case optedOut
     }
 
@@ -321,6 +351,11 @@ actor BatchUploader<Report: Codable & Sendable> {
                     lastStatusCode = http.statusCode
                     retryAfterSeconds = http.value(forHTTPHeaderField: "Retry-After")
                         .flatMap(Double.init)
+                    // Too long to wait out here: hand it to the coordinator
+                    // rather than burning the remaining attempts.
+                    if let retryAfter = retryAfterSeconds, retryAfter > Self.maxInRequestRetryAfter {
+                        return .transientFailure(statusCode: http.statusCode, retryAfter: retryAfter)
+                    }
                 default:
                     return .refused(statusCode: http.statusCode)
                 }
@@ -340,7 +375,7 @@ actor BatchUploader<Report: Codable & Sendable> {
     /// anything still failing is retried on later drains anyway.
     private func backoffSeconds(attempt: Int, retryAfter: Double?) -> Double {
         if let retryAfter, retryAfter > 0 {
-            return min(retryAfter, 30)
+            return min(retryAfter, Self.maxInRequestRetryAfter)
         }
         return Double(1 << (attempt - 1)) * Double.random(in: 0.5...1.5)
     }

@@ -102,6 +102,12 @@ struct IngestController: RouteCollection {
                 reason: "Batch exceeds \(Self.maxReportsPerBatch) reports"
             )
         }
+        guard IngestGuards.containsNUL(data) == false else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Strings must not contain U+0000"
+            )
+        }
         guard submission.reports.allSatisfy({ $0.diagnostics.count <= Self.maxDiagnosticsPerReport }) else {
             throw Abort(
                 .unprocessableEntity,
@@ -133,6 +139,12 @@ struct IngestController: RouteCollection {
                 reason: "Call stack exceeds \(CallStackTree.Limits.maxThreads) threads, "
                     + "\(CallStackTree.Limits.maxFrames) frames, depth \(CallStackTree.Limits.maxDepth) "
                     + "or \(CallStackTree.Limits.maxBinaries) binaries"
+            )
+        }
+        guard submission.reports.allSatisfy(WireLimits.tokensClean) else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "A version, OS, device, platform or exception string contains a control character"
             )
         }
         guard submission.reports.allSatisfy(WireLimits.withinLimits) else {
@@ -183,7 +195,7 @@ struct IngestController: RouteCollection {
         // were actually new, so duplicates = total − accepted. Chunked because
         // the Postgres wire protocol caps one statement at 65,535 bind
         // parameters — a full batch can carry more rows than that allows.
-        let accepted = try await req.db.transaction { database in
+        let accepted = try await IngestGuards.rejectingDataExceptions { try await req.db.transaction { database in
             guard let sql = database as? SQLDatabase else {
                 throw Abort(.internalServerError)
             }
@@ -211,7 +223,7 @@ struct IngestController: RouteCollection {
                 appID: app.id, on: sql
             )
             return inserted.count
-        }
+        } }
         let duplicates = rows.count - accepted
 
         let response = Response(status: .accepted)
@@ -317,7 +329,7 @@ struct IngestController: RouteCollection {
         report.diagnostics.allSatisfy { diagnostic in
             guard let crumbs = diagnostic.breadcrumbs else { return true }
             return crumbs.count <= maxBreadcrumbsPerDiagnostic
-                && crumbs.allSatisfy { $0.message.count <= maxBreadcrumbMessageLength }
+                && crumbs.allSatisfy { WireLimits.fits($0.message, maxBreadcrumbMessageLength) }
         }
     }
 
@@ -331,12 +343,12 @@ struct IngestController: RouteCollection {
                 return false
             }
             let context = diagnostic.nonFatalContext ?? [:]
-            return message.count <= maxNonFatalMessageLength
-                && (diagnostic.nonFatalKey?.count ?? 0) <= maxNonFatalKeyLength
+            return WireLimits.fits(message, maxNonFatalMessageLength)
+                && WireLimits.fits(diagnostic.nonFatalKey, maxNonFatalKeyLength)
                 && context.count <= maxNonFatalContextPairs
                 && context.allSatisfy {
-                    $0.key.count <= maxNonFatalContextKeyLength
-                        && $0.value.count <= maxNonFatalContextValueLength
+                    WireLimits.fits($0.key, maxNonFatalContextKeyLength)
+                        && WireLimits.fits($0.value, maxNonFatalContextValueLength)
                 }
         }
     }

@@ -186,11 +186,11 @@ class DashboardTestCase: XCTestCase {
     @discardableResult
     func insertCrash(
         app owner: AppModel? = nil, daysAgo: Int = 0, appVersion: String = "1.0.0",
-        signal: Int = 11, installToken: UUID? = nil
+        signal: Int = 11, installToken: UUID? = nil, sampleRate: Double? = nil
     ) async throws -> CrashReportModel {
         let report = try crashReport(
             bundleID: (owner ?? registeredApp).bundleID, appVersion: appVersion,
-            signal: signal, installToken: installToken
+            signal: signal, installToken: installToken, sampleRate: sampleRate
         )
         let model = CrashReportModel(
             report: report, diagnostic: report.diagnostics[0], index: 0,

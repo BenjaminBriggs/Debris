@@ -3,7 +3,8 @@ import Vapor
 
 /// Triage state for one crash group within one app. Groups themselves are
 /// derived from `crash_reports GROUP BY signature`; this table only overlays
-/// state, so deleting a row reopens the group. `updated_on` is day-coarse.
+/// state, so deleting a row (or a NULL state) reopens the group.
+/// `updated_on` is day-coarse.
 final class GroupStateModel: Model, @unchecked Sendable {
     static let schema = "group_states"
 
@@ -16,8 +17,10 @@ final class GroupStateModel: Model, @unchecked Sendable {
     @Field(key: "signature")
     var signature: String
 
-    @Field(key: "state")
-    var state: String
+    /// 'resolved' | 'ignored' | 'regressed'; NULL = open with details kept
+    /// (an assignee, notes or an issue link on a group nobody has resolved).
+    @OptionalField(key: "state")
+    var state: String?
 
     /// The app version the fix shipped in. When nil the group is resolved for
     /// good: no later version can flip it to regressed.

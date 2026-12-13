@@ -133,6 +133,12 @@ seeded as admins, and the variable is ignored afterwards. The client's
 redirect URI is `<PUBLIC_BASE_URL>/dashboard/auth/callback` — register it
 with the provider.
 
+Signing out ends the Debris session, and the IdP's session too when its
+discovery document lists an `end_session_endpoint` (Keycloak, Okta, Entra ID
+and Auth0 do; Google and dex don't). Register
+`<PUBLIC_BASE_URL>/dashboard/signed-out` as a post-logout redirect URI, or the
+provider shows its own error page after signing the user out.
+
 Dashboard sessions are stored in Postgres (the `_fluent_sessions` table,
 created by the migrations), so restarts and deploys keep users signed in and
 multiple instances behind one database share sessions. Only `/dashboard`
@@ -470,7 +476,8 @@ Both strip client-sent `X-Forwarded-For`/`X-Real-IP`/`Forwarded` (the app
 never reads client addresses, so strip rather than trust-and-ignore) and
 send HSTS.
 
-The app refuses to start in production unless `DATABASE_URL`, an https
+The app refuses to start in production (and in any environment other than
+`development` and `testing`, such as `staging`) unless `DATABASE_URL`, an https
 `PUBLIC_BASE_URL` (baked into generated plists), an https `OIDC_ISSUER`, and
 `OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET` are set, and it refuses `DEMO_SEED` and
 `LOG_LEVEL=trace` — every problem is listed at once. Seed the access list via
@@ -483,9 +490,12 @@ Database connection:
 
 - Put `?sslmode=require` on `DATABASE_URL` for any database not on the
   same host — the driver's default (`prefer`) silently falls back to
-  plaintext. For a managed Postgres signed by a private CA (RDS, Cloud
-  SQL), point `DATABASE_CA_FILE` at the CA bundle (PEM); that forces
-  verified TLS regardless of `sslmode`.
+  plaintext, so the app refuses to start without it when the host has a dot
+  in it (anything but `localhost`, a loopback address or a Compose service
+  name). For a managed Postgres signed by a private CA (RDS, Cloud SQL),
+  point `DATABASE_CA_FILE` at the CA bundle (PEM); that forces verified TLS
+  regardless of `sslmode`. On a private network you trust, set
+  `DATABASE_ALLOW_PLAINTEXT=true` instead.
 - `DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP` (default 4; one event loop per
   CPU) sizes the pool. Keep replicas × CPUs × this under Postgres'
   `max_connections`.

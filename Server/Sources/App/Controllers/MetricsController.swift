@@ -86,6 +86,12 @@ struct MetricsController: RouteCollection {
                 reason: "Batch exceeds \(Self.maxReportsPerBatch) reports"
             )
         }
+        guard IngestGuards.containsNUL(data) == false else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Strings must not contain U+0000"
+            )
+        }
         guard submission.reports.allSatisfy(Self.histogramsWithinLimits) else {
             throw Abort(
                 .unprocessableEntity,
@@ -103,6 +109,12 @@ struct MetricsController: RouteCollection {
             throw Abort(
                 .unprocessableEntity,
                 reason: "Count outside 0...\(Self.maxCountValue)"
+            )
+        }
+        guard submission.reports.allSatisfy(WireLimits.tokensClean) else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "A version, OS, device or platform string contains a control character"
             )
         }
         guard submission.reports.allSatisfy(WireLimits.withinLimits) else {
@@ -160,7 +172,7 @@ struct MetricsController: RouteCollection {
         // Transactional multi-row insert with ON CONFLICT DO NOTHING —
         // identical idempotency contract to /api/v1/reports; chunked by the
         // 65,535-bind Postgres statement limit (see IngestController).
-        let accepted = try await req.db.transaction { database in
+        let accepted = try await IngestGuards.rejectingDataExceptions { try await req.db.transaction { database in
             guard let sql = database as? SQLDatabase else {
                 throw Abort(.internalServerError)
             }
@@ -184,7 +196,7 @@ struct MetricsController: RouteCollection {
                 appID: app.id, on: sql
             )
             return inserted.count
-        }
+        } }
         let duplicates = rows.count - accepted
 
         let response = Response(status: .accepted)
@@ -215,7 +227,7 @@ struct MetricsController: RouteCollection {
         // layerName is developer-set (like breadcrumbs), so its length is
         // capped here rather than trusted.
         return entries.count <= maxMetalFrameRateEntries
-            && entries.allSatisfy { $0.layerName.count <= maxLayerNameLength }
+            && entries.allSatisfy { WireLimits.fits($0.layerName, maxLayerNameLength) }
     }
 
     /// Every count-valued field must sit in `0...maxCountValue`; the wire type

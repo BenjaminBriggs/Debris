@@ -48,9 +48,17 @@ enum MetricsQueries {
     /// "100.00%" means there were no crashes at all (rounding showed one
     /// crash in 30,000 sessions as 100.00%). Integer math, so thresholds like
     /// 99.50% land exactly. Nil without a denominator.
+    ///
+    /// The multiply is full width: sessions are weighted by 1/sample_rate, so
+    /// a few thousand reports at the count cap and the 0.001 floor push
+    /// `crashFree * 10_000` past `Int.max`, and a plain `*` would trap and
+    /// take the whole process down. The quotient is at most 10,000, so the
+    /// division can't overflow.
     static func crashFreePercent(sessions: Int, crashes: Int) -> String? {
         guard sessions > 0 else { return nil }
-        let basisPoints = max(sessions - crashes, 0) * 10_000 / sessions
+        let crashFree = sessions - min(max(crashes, 0), sessions)
+        let product = crashFree.multipliedFullWidth(by: 10_000)
+        let basisPoints = sessions.dividingFullWidth(product).quotient
         return String(format: "%d.%02d%%", basisPoints / 100, basisPoints % 100)
     }
 

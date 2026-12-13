@@ -18,8 +18,49 @@ enum WireLimits {
     static let maxExceptionNameLength = 256
     static let maxRegionInfoLength = 2_048
 
+    /// The most UTF-8 bytes one character may average under a cap: 4 covers
+    /// any single scalar, so real text never hits the byte cap first.
+    static let maxBytesPerCharacter = 4
+
+    /// Characters and UTF-8 bytes both. One `Character` can hold any number
+    /// of combining scalars, so a character cap alone let a single
+    /// 64-character version string run to the body limit. Bytes go first:
+    /// `utf8.count` is O(1) on native strings, `count` walks graphemes.
     static func fits(_ value: String?, _ limit: Int) -> Bool {
-        (value?.count ?? 0) <= limit
+        guard let value else { return true }
+        return value.utf8.count <= limit * maxBytesPerCharacter && value.count <= limit
+    }
+
+    /// Identity fields are one-line tokens ("1.2.0", "iPhone17,2"): a control
+    /// character there is never real, and one CR or LF breaks a CSV export
+    /// row. Free text (termination reason, region info, breadcrumbs) can be
+    /// multi-line, so only `containsNUL` guards it.
+    static func isToken(_ value: String?) -> Bool {
+        guard let value else { return true }
+        return value.unicodeScalars.contains { $0.properties.generalCategory == .control } == false
+    }
+
+    static func tokensClean(_ report: CrashReport) -> Bool {
+        isToken(report.appVersion)
+            && isToken(report.buildNumber)
+            && isToken(report.osVersion)
+            && isToken(report.deviceModel)
+            && isToken(report.platform)
+            && isToken(report.platformArchitecture)
+            && report.diagnostics.allSatisfy { diagnostic in
+                isToken(diagnostic.terminationCategory)
+                    && isToken(diagnostic.objcExceptionName)
+                    && isToken(diagnostic.objcExceptionClassName)
+            }
+    }
+
+    static func tokensClean(_ report: MetricsReport) -> Bool {
+        isToken(report.appVersion)
+            && isToken(report.buildNumber)
+            && isToken(report.osVersion)
+            && isToken(report.deviceModel)
+            && isToken(report.platform)
+            && isToken(report.platformArchitecture)
     }
 
     static func withinLimits(_ report: CrashReport) -> Bool {

@@ -27,6 +27,44 @@ final class KFloorTests: DashboardTestCase {
         XCTAssertFalse(html.contains(#"<span class="bar-count">6</span>"#))
     }
 
+    /// The floor counts devices, not the sample-weighted estimate: one
+    /// device sampled at 0.1 estimates as 10 users, which used to clear the
+    /// floor of 5 and show its bar exactly.
+    func testOneSampledUserStaysFlooredOnTheGroupPage() async throws {
+        let token = UUID()
+        for _ in 0..<6 {
+            try await insertCrash(installToken: token, sampleRate: 0.1)
+        }
+        let html = try await groupPage(cookie: try await login())
+        XCTAssertTrue(html.contains(Self.flooredBar))
+        XCTAssertFalse(html.contains(#"<span class="bar-count">60</span>"#))
+    }
+
+    func testOneSampledUserStaysFlooredInTheGroupList() async throws {
+        let token = UUID()
+        for _ in 0..<3 {
+            try await insertCrash(installToken: token, sampleRate: 0.1)
+        }
+        let signature = try XCTUnwrap(CrashSignature.compute(for: try crashReport().diagnostics[0]))
+        let users = try await StatsQueries.usersPerGroup(on: app.db, signatures: [signature])
+        XCTAssertEqual(users[signature], .init(estimated: 10, distinct: 1))
+
+        let html = try await page(
+            "/dashboard/groups?app=\(registeredApp.id!.uuidString)", cookie: try await login())
+        XCTAssertTrue(html.contains(#"<td class="num">&lt;5</td>"#), html)
+        XCTAssertFalse(html.contains(#"<td class="num">10</td>"#))
+    }
+
+    /// Above the floor the figure shown is still the weighted estimate.
+    func testFiveSampledUsersShowTheEstimate() async throws {
+        for _ in 0..<5 {
+            try await insertCrash(installToken: UUID(), sampleRate: 0.5)
+        }
+        let html = try await page(
+            "/dashboard/groups?app=\(registeredApp.id!.uuidString)", cookie: try await login())
+        XCTAssertTrue(html.contains(#"<td class="num">10</td>"#))
+    }
+
     func testFiveUsersShowTheExactReportCount() async throws {
         for _ in 0..<5 {
             let token = UUID()

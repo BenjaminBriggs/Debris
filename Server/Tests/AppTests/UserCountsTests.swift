@@ -150,7 +150,7 @@ final class UserCountsTests: XCTestCase {
         try await makeReport(signature: "B", receivedOn: daysAgo(1), token: nil)
 
         let users = try await StatsQueries.usersPerGroup(on: app.db, signatures: ["A", "B"])
-        XCTAssertEqual(users["A"], 2)
+        XCTAssertEqual(users["A"], .init(estimated: 2, distinct: 2))
         XCTAssertNil(users["B"])
     }
 

@@ -16,8 +16,9 @@ file's original numbering.
 4. Both repos' CI are green on every push.
 
 Phases 0–3 of the 2026-09-30 review, and the follow-up findings of the
-2026-10-09 review, landed on `main` on 2026-10-09 (both repos). What remains
-is release mechanics, the soak, and work deliberately deferred.
+2026-10-09 review, landed on `main` on 2026-10-09 (both repos); CI and
+release mechanics followed on 2026-10-17. The 2026-12-13 review's Phase 1
+is below; after it come the wire contract, operations, scale, and the soak.
 
 ## Done — 2026-10-09
 
@@ -83,18 +84,51 @@ Every item below is in the code with a test that fails when it regresses
   partial bucket drawn as a dashed tail; phone-width layout.
 - MIT license in both repos.
 
-## Phase 4 — CI and release mechanics (owner action needed)
+## Done — 2026-10-17: CI and release mechanics
 
-- **SDK CI has never run green.** GitHub's `macos-26` images lack Xcode 27.
-  Register a self-hosted runner on this Mac (Xcode 27.1 is installed) and
-  point the four macOS jobs at it; switch back when `actions/runner-images`
-  ships `Xcode_27*`. The Linux DebrisModels job runs on hosted runners.
-- Tag SDK **v0.2.0** once CI is green; bump the CHANGELOG entry from
-  "unreleased".
-- Push DebrisServer to exercise GHCR publishing (`sha-*` + `latest`); tag
-  `v0.2.0` there too so the image label and the SDK tag line up.
-- Decide whether `Debris` goes public (CI notes it is private; the README
-  gives a public install URL).
+- SDK CI is green on GitHub's hosted `xcode-27` macOS image (Xcode 27.1
+  pinned): Linux DebrisModels, macOS host, iOS 27 simulator, and the tvOS
+  and visionOS builds.
+- SDK tagged `v0.1.0` and `v0.2.0` (CHANGELOG 0.2.0 released 2026-10-17).
+- DebrisServer tagged `v0.2.0` and `v0.2.1`; `v*` tags build against the
+  pinned SDK release and publish to GHCR.
+
+## Phase 1 of the 2026-12-13 review — fix first
+
+Fixed, each with a regression test:
+
+- Crash-free percentages use a full-width multiply: weighted sums at the
+  count cap and the 0.001 sample rate used to trap the process.
+- Ingest rejects U+0000 (anywhere) and control characters (in identity
+  fields) with 422, and maps Postgres data errors (SQLSTATE class 22) to
+  422, so a bad report no longer stalls a device's queue with 500s.
+- Wire string caps count UTF-8 bytes as well as characters.
+- CSV export checks Unicode scalars: CRLF is quoted and guarded, and a
+  quote with a combining mark is doubled.
+- Every sign-in starts from a fresh session, and the login page never
+  extends a live one. Logout ends the IdP session where the provider
+  supports it and lands on a signed-out page.
+- Hardening applies to every environment except `development` and
+  `testing`; a remote database without `sslmode=require` refuses to boot.
+- 5xx logs carry only a Postgres error's SQLSTATE; production Postgres runs
+  with `log_error_verbosity=terse`.
+- The k-floor counts raw install tokens, not sample-weighted estimates.
+- Triage updates only the fields a form submits, saves details without a
+  state change, keeps them through Ignore and Reopen, and caps notes.
+- Dependabot ignores Postgres majors and groups its PRs.
+- SDK upload queue (in `Debris`): every data directory is excluded from
+  backup at start, whoever created it; a drain sends one token epoch; a
+  report saved mid-drain goes in the same drain; a transient failure
+  persists a "not before" (the server's `Retry-After`, or a backoff
+  doubling from a minute and capped at a day).
+
+Still open:
+
+- Make `Debris` and `DebrisServer` public (decided 2026-12-13). CI then
+  checks the SDK out without credentials, so `DEBRIS_DEPLOY_KEY`, its
+  deploy key and the Dependabot secret it would need all go away.
+- Owner action: enable Dependabot alerts, close the Postgres 17→19 PR,
+  then rebase the stuck PRs.
 
 ## Decide before 1.0
 

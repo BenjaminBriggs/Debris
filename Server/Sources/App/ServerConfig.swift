@@ -46,7 +46,18 @@ enum PublicBaseURL {
     }
 }
 
-/// Startup validation for `.production`: every missing or unsafe setting is
+extension Environment {
+    /// Production's guards (config validation, HSTS, Secure cookies,
+    /// https-only OIDC, the bootstrap lock) apply everywhere except
+    /// `development` and `testing`. Gating on `== .production` left a
+    /// `staging` deploy with none of them.
+    var isHardened: Bool {
+        name != Environment.development.name && name != Environment.testing.name
+    }
+}
+
+/// Startup validation for hardened environments (see
+/// `Environment.isHardened`): every missing or unsafe setting is
 /// reported at once and the server refuses to boot, instead of falling back
 /// to development defaults (a localhost database, a localhost plist
 /// endpoint, a dashboard with no sign-in, demo data in a real instance).
@@ -71,7 +82,18 @@ enum ProductionConfig {
         }
 
         var problems: [String] = []
-        if value("DATABASE_URL") == nil {
+        if let url = value("DATABASE_URL") {
+            let plaintextAllowed = ["1", "true", "yes", "on"]
+                .contains(value("DATABASE_ALLOW_PLAINTEXT")?.lowercased() ?? "")
+            if value("DATABASE_CA_FILE") == nil, plaintextAllowed == false,
+               DatabaseSettings.isRemoteWithoutRequiredTLS(url) {
+                problems.append(
+                    "DATABASE_URL names a remote host without sslmode=require (or verify-ca/verify-full); "
+                        + "the default silently falls back to plaintext. Set it, set DATABASE_CA_FILE, "
+                        + "or set DATABASE_ALLOW_PLAINTEXT=true for a private network"
+                )
+            }
+        } else {
             problems.append("DATABASE_URL is required")
         }
         if let base = PublicBaseURL.normalized(environment["PUBLIC_BASE_URL"]) {
@@ -132,6 +154,27 @@ enum DatabaseSettings {
     /// - `DATABASE_CA_FILE`: a PEM bundle to trust for the database's
     ///   certificate (managed Postgres with a private CA). Setting it
     ///   requires TLS with full verification, overriding `sslmode`.
+    /// True for a TCP `DATABASE_URL` whose host is off this machine and whose
+    /// TLS mode isn't `require`, `verify-ca` or `verify-full`. Loopback and
+    /// single-label hosts (a Compose service name like `postgres`) count as
+    /// local; Unix sockets carry no TLS. Mirrors PostgresKit's parsing: the
+    /// last of `tlsmode`/`sslmode`/`ssl`/`tls` wins, and none means `prefer`.
+    static func isRemoteWithoutRequiredTLS(_ url: String) -> Bool {
+        guard let components = URLComponents(string: url),
+              let scheme = components.scheme?.lowercased(),
+              ["postgres", "postgresql", "postgres+tcp", "postgresql+tcp"].contains(scheme),
+              let host = components.host?.lowercased(), host.isEmpty == false
+        else { return false }
+        let local = host == "localhost" || host == "::1" || host == "[::1]"
+            || host.hasPrefix("127.")
+            || (host.contains(".") == false && host.contains(":") == false)
+        guard local == false else { return false }
+        let mode = (components.queryItems ?? [])
+            .last { ["tlsmode", "sslmode", "ssl", "tls"].contains($0.name.lowercased()) }?
+            .value?.lowercased()
+        return ["require", "verify-ca", "verify-full"].contains(mode ?? "prefer") == false
+    }
+
     static func postgresConfiguration(url: String, caFile: String?) throws -> SQLPostgresConfiguration {
         var configuration = try SQLPostgresConfiguration(url: url)
         configuration.coreConfiguration.options.additionalStartupParameters.append(("TimeZone", "UTC"))

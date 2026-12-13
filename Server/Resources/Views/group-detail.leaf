@@ -33,40 +33,30 @@
         #endif
     </div>
     #endif
-    <form method="post" action="/dashboard/groups/#(signature)/state" id="triage-resolve" class="triage-form">
+    <form method="post" action="/dashboard/groups/#(signature)/state" id="triage" class="triage-form">
         <input type="hidden" name="csrfToken" value="#(csrfToken)">
         <input type="hidden" name="app" value="#(selectedAppID)">
-        <input type="hidden" name="action" value="resolve">
         <label>Resolve in version
             <input type="text" name="version" value="#(latestVersion)">
             <span class="field-note">Prefilled with the newest version that reported it. A report from any later version reopens the group.</span>
         </label>
         <label>Assignee
-            <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix">
+            <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix" maxlength="200">
         </label>
         <label>Issue URL
-            <input type="url" name="issueURL" value="#(issueURL)" placeholder="https://github.com/…">
+            <input type="url" name="issueURL" value="#(issueURL)" placeholder="https://github.com/…" maxlength="500">
         </label>
         <label class="span-all">Notes
-            <textarea name="notes" rows="2">#(notes)</textarea>
+            <textarea name="notes" rows="2" maxlength="#(maxNotesLength)">#(notes)</textarea>
         </label>
     </form>
-    <form method="post" action="/dashboard/groups/#(signature)/state" id="triage-ignore">
-        <input type="hidden" name="csrfToken" value="#(csrfToken)">
-        <input type="hidden" name="app" value="#(selectedAppID)">
-        <input type="hidden" name="action" value="ignore">
-    </form>
-    #if(state != "open"):
-    <form method="post" action="/dashboard/groups/#(signature)/state" id="triage-reopen">
-        <input type="hidden" name="csrfToken" value="#(csrfToken)">
-        <input type="hidden" name="app" value="#(selectedAppID)">
-        <input type="hidden" name="action" value="reopen">
-    </form>
-    #endif
     <div class="triage-buttons">
-        <button type="submit" form="triage-resolve" class="btn-primary">Resolve</button>
-        <button type="submit" form="triage-ignore" class="btn-secondary">Ignore</button>
-        #if(state != "open"):<button type="submit" form="triage-reopen" class="btn-ghost">Reopen</button>#endif
+        <!-- Save comes first in the markup: Enter in a field submits the
+             form's first button, and Enter should never resolve a group. -->
+        <button type="submit" form="triage" name="action" value="save" class="btn-secondary">Save details</button>
+        <button type="submit" form="triage" name="action" value="resolve" class="btn-primary">Resolve</button>
+        <button type="submit" form="triage" name="action" value="ignore" class="btn-secondary">Ignore</button>
+        #if(state != "open"):<button type="submit" form="triage" name="action" value="reopen" class="btn-ghost">Reopen</button>#endif
     </div>
 </div>
 #endif

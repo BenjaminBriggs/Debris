@@ -89,16 +89,32 @@ struct ExportsController: RouteCollection, DashboardHelpers {
     /// characters so client-submitted strings (app versions and build
     /// numbers come from the public ingest key) can't execute in
     /// spreadsheets. Tab and carriage return are in OWASP's trigger set too:
-    /// spreadsheets strip them and evaluate what follows.
-    static let formulaTriggers: Set<Character> = ["=", "+", "-", "@", "\t", "\r"]
+    /// spreadsheets strip them and evaluate what follows. The full-width
+    /// forms are there because some spreadsheet locales fold them to ASCII.
+    static let formulaTriggers: Set<Unicode.Scalar> = [
+        "=", "+", "-", "@", "\t", "\r", "\n",
+        "\u{FF1D}", "\u{FF0B}", "\u{FF0D}", "\u{FF20}",
+    ]
+    static let quoteTriggers: Set<Unicode.Scalar> = [",", "\"", "\n", "\r"]
 
+    /// Checks scalars, not `Character`s: Swift folds "\r\n" into one
+    /// grapheme that equals neither "\r" nor "\n", so a Character check let
+    /// a CRLF through unquoted and started a new row.
     static func csvField(_ raw: String) -> String {
         var field = raw
-        if let first = field.first, formulaTriggers.contains(first) {
+        if let first = field.unicodeScalars.first, formulaTriggers.contains(first) {
             field = "'" + field
         }
-        if field.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) {
-            field = "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        if field.unicodeScalars.contains(where: quoteTriggers.contains) {
+            // Doubled per scalar: `replacingOccurrences` matches whole
+            // graphemes, so a quote carrying a combining mark stayed single
+            // and ended the field early.
+            var escaped = String.UnicodeScalarView()
+            for scalar in field.unicodeScalars {
+                if scalar == "\"" { escaped.append(scalar) }
+                escaped.append(scalar)
+            }
+            field = "\"" + String(escaped) + "\""
         }
         return field
     }

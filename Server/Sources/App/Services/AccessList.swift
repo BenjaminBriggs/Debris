@@ -102,7 +102,7 @@ enum AccessList {
     static func bootstrapPermitted(
         in environment: Environment, flag: String? = Environment.get("DASHBOARD_BOOTSTRAP")
     ) -> Bool {
-        guard environment == .production else { return true }
+        guard environment.isHardened else { return true }
         return ["1", "true", "yes", "on"].contains(flag?.lowercased() ?? "")
     }
 

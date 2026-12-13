@@ -142,17 +142,18 @@ enum StatsQueries {
     /// clients) are simply absent — the dashboard shows an em dash.
     static func usersPerGroup(
         on db: Database, signatures: [String], days: Int = 30, appID: UUID? = nil
-    ) async throws -> [String: Int] {
+    ) async throws -> [String: UserCount] {
         guard let sql = db as? SQLDatabase, signatures.isEmpty == false else { return [:] }
         struct Row: Codable {
             let signature: String
             let users: Int
+            let distinct: Int
         }
-        
+
         let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
         let rows = try await sql.raw(
             """
-            SELECT signature, round(sum(w))::bigint AS users FROM (
+            SELECT signature, round(sum(w))::bigint AS users, count(*)::bigint AS distinct FROM (
                 SELECT signature, install_token,
                        max(1.0 / COALESCE(sample_rate, 1)) AS w
                 FROM crash_reports
@@ -163,8 +164,20 @@ enum StatsQueries {
             ) tokens GROUP BY signature
             """
         ).all(decoding: Row.self)
-        
-        return Dictionary(uniqueKeysWithValues: rows.map { ($0.signature, $0.users) })
+
+        return Dictionary(uniqueKeysWithValues: rows.map {
+            ($0.signature, UserCount(estimated: $0.users, distinct: $0.distinct))
+        })
+    }
+
+    /// A user count two ways. `estimated` weights each install token by
+    /// 1/sample_rate and is what the dashboard shows. `distinct` is the raw
+    /// number of tokens behind it, and is what the k-floor tests: at a 0.1
+    /// sample rate one person estimates as "10 users", which cleared a
+    /// floor of 5 while identifying exactly one device.
+    struct UserCount: Equatable, Sendable {
+        let estimated: Int
+        let distinct: Int
     }
 
     /// Distinct production install tokens per app over the last `days` days,
@@ -335,10 +348,18 @@ enum StatsQueries {
 
     /// A breakdown bucket with its weighted report count and weighted distinct
     /// users (install tokens; token-less rows add reports but no users).
+    /// `rawUsers` is the unweighted token count the k-floor tests (see
+    /// `UserCount`).
     struct LabelUsersCount: Codable {
         let label: String
         let count: Int
         let users: Int
+        let rawUsers: Int
+
+        enum CodingKeys: String, CodingKey {
+            case label, count, users
+            case rawUsers = "raw_users"
+        }
     }
 
     /// One crash group's breakdown by a fixed column, with distinct users per
@@ -360,10 +381,11 @@ enum StatsQueries {
         let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
         return try await sql.raw(
             """
-            SELECT label, count, users FROM (
+            SELECT label, count, users, raw_users FROM (
                 SELECT label,
                        round(sum(rows_w))::bigint AS count,
-                       COALESCE(round(sum(user_w) FILTER (WHERE install_token IS NOT NULL)), 0)::bigint AS users
+                       COALESCE(round(sum(user_w) FILTER (WHERE install_token IS NOT NULL)), 0)::bigint AS users,
+                       count(install_token)::bigint AS raw_users
                 FROM (
                     SELECT \(columnRef)::text AS label, install_token,
                            sum(1.0 / COALESCE(sample_rate, 1)) AS rows_w,
@@ -374,8 +396,8 @@ enum StatsQueries {
                 ) per_token
                 GROUP BY label
             ) buckets
-            ORDER BY users >= \(literal: userFloor) DESC,
-                     CASE WHEN users >= \(literal: userFloor) THEN count END DESC,
+            ORDER BY raw_users >= \(literal: userFloor) DESC,
+                     CASE WHEN raw_users >= \(literal: userFloor) THEN count END DESC,
                      label
             LIMIT \(literal: limit)
             """
@@ -873,7 +895,8 @@ enum StatsQueries {
     }
 
     struct GroupStateRow: Codable {
-        let state: String
+        /// Nil = open (a row kept only for its details).
+        let state: String?
         let resolvedInAppVersion: String?
         let notes: String?
         let assignee: String?

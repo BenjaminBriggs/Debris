@@ -4,8 +4,9 @@ import Leaf
 import Vapor
 
 func configure(_ app: Application) async throws {
-    // Fail closed: production never falls back to development defaults.
-    if app.environment == .production {
+    // Fail closed: production (and every environment that isn't development
+    // or testing) never falls back to development defaults.
+    if app.environment.isHardened {
         try ProductionConfig.validate()
     }
 
@@ -66,6 +67,7 @@ func configure(_ app: Application) async throws {
     app.migrations.add(CascadeAppDeletes())
     app.migrations.add(AddInstallTokenIndexes())
     app.migrations.add(AddSymbolTextSectionEnd())
+    app.migrations.add(AllowOpenGroupDetails())
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"
@@ -84,7 +86,7 @@ func configure(_ app: Application) async throws {
     // logs URL + User-Agent for every error. Security headers go outermost so
     // they land on error responses too, not only on handler-built ones.
     app.middleware = Middlewares()
-    app.middleware.use(SecurityHeadersMiddleware(production: app.environment == .production))
+    app.middleware.use(SecurityHeadersMiddleware(production: app.environment.isHardened))
     app.middleware.use(PrivacyErrorMiddleware.make(environment: app.environment))
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
 
@@ -95,7 +97,7 @@ func configure(_ app: Application) async throws {
     // dev still works; a TLS-terminating proxy is assumed in production,
     // where the `__Host-` prefix also makes browsers refuse the cookie unless
     // it is Secure, host-only and Path=/ (no subdomain can plant or read it).
-    let secureCookies = app.environment == .production
+    let secureCookies = app.environment.isHardened
     app.sessions.configuration.cookieName = secureCookies ? "__Host-debris_session" : "debris_session"
     app.sessions.configuration.cookieFactory = { sessionID in
         .init(

@@ -269,7 +269,7 @@ final class DashboardTests: XCTestCase {
             try req.content.encode(["csrfToken": token], as: .urlEncodedForm)
         }, afterResponse: { res async in
             XCTAssertEqual(res.status, .seeOther)
-            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/login")
+            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/signed-out")
         })
         // Session destroyed: the dashboard now redirects to login.
         try await app.test(.GET, "/dashboard", beforeRequest: { req in

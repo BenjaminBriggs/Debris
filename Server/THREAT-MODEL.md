@@ -106,6 +106,11 @@ touch admin surfaces (`AccessListTests.testMemberCannotManageAccessOrApps`).
     Floored buckets sort after the rest, by label, so neither their place in
     the list nor the 12-bucket cut-off ranks them by their hidden report
     count (`KFloorTests.testFlooredBucketsSortLastWhateverTheirReportCount`).
+  - both floors count raw install tokens, never the sample-weighted
+    estimate: at a 0.1 sample rate one device estimates as "10 users", so
+    flooring the estimate let a single device through. Above the floor the
+    page shows the estimate (`KFloorTests.testOneSampledUserStaysFlooredOnTheGroupPage`,
+    `testOneSampledUserStaysFlooredInTheGroupList`, `testFiveSampledUsersShowTheEstimate`).
 - **What members see by design:** individual reports. The crashes list,
   its version/device/kind filters, a group's "Recent occurrences" table and
   crash detail show each report's app version, OS, device model and

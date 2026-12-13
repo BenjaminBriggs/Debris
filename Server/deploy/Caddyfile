@@ -1,0 +1,49 @@
+# Debris reverse proxy — Caddy edition.
+#
+# The app promises client IPs are never read, stored, or logged; a default
+# proxy config is where that promise usually dies (access logs = client IP +
+# path + wall-clock time for every crash report). Caddy writes no HTTP
+# access logs unless a `log` directive is added to a site — don't add one —
+# but its default logger still carries `http.log.error`, which records the
+# full request (client IP, URI, headers including X-API-Key) whenever the
+# upstream errors: every 502 while the app restarts for a deploy. The global
+# block below drops that logger.
+#
+# TLS is automatic (ACME) for a public hostname. Set PUBLIC_BASE_URL on the
+# app to https://<this hostname>.
+#
+# Rate limiting: core Caddy has none. The app bounds stored volume itself
+# (per-app daily ingest quota); for request-flood control in front of
+# /dashboard/login and /api/, add the caddy-ratelimit module (keyed on
+# {remote_host} — kept in memory only, never logged) or use the nginx
+# config, which ships limits.
+
+{
+	log default {
+		exclude http.log.error
+	}
+}
+
+debris.example.com {
+	# No `log` directive: no access logs. Keep it that way.
+
+	# The app sends HSTS in production too; set here so Caddy's own error
+	# pages (e.g. a 502 during a restart) carry it as well.
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Deliberately NOT forwarding client addresses: the app never reads
+	# them, so strip rather than trust-and-ignore.
+	reverse_proxy 127.0.0.1:8080 {
+		header_up -X-Forwarded-For
+		header_up -X-Real-IP
+		header_up -Forwarded
+	}
+
+	# Body limit covering symbol uploads (the app enforces 50 MB there and
+	# 5 MB on ingest routes itself).
+	request_body {
+		max_size 50MB
+	}
+
+	encode gzip
+}

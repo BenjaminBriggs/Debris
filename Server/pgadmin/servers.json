@@ -1,0 +1,13 @@
+{
+    "Servers": {
+        "1": {
+            "Name": "Debris",
+            "Group": "Servers",
+            "Host": "postgres",
+            "Port": 5432,
+            "MaintenanceDB": "debris",
+            "Username": "admin",
+            "SSLMode": "prefer"
+        }
+    }
+}

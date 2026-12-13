@@ -1,0 +1,126 @@
+#extend("layout"):
+#export("title"):#(title)#endexport
+#export("body"):
+<div class="crumbs"><a href="/dashboard/groups?app=#(selectedAppID)">Groups</a><span class="sep">/</span>Group</div>
+<div class="page-head">
+    <div>
+        <div class="name-row">
+            <h1>#(title)</h1>
+            #if(state != ""):<span class="badge badge-#(state)">#(state)</span>#endif
+        </div>
+        <div class="sub">#(count) occurrences#if(resolvedInVersion != ""):, resolved in #(resolvedInVersion)#endif. Signature <span class="mono">#(signature)</span></div>
+    </div>
+</div>
+
+#if(selectedAppID == ""):
+<div class="card">
+    <h2>Triage</h2>
+    <div class="callout">This signature occurs in more than one app, and each app triages its own group. Open it from an app's Groups list to resolve, ignore or reopen it there.</div>
+</div>
+#else:
+<div class="card">
+    <h2>Triage</h2>
+    #if(state == "regressed"):
+    <div class="callout">Resolved#if(resolvedInVersion != ""): in <b>#(resolvedInVersion)</b>#endif, then reported again by a newer build, so it reopened as regressed.</div>
+    #endif
+    #if(assignee != "" || issueURL != ""):
+    <div class="kv-rows">
+        #if(assignee != ""):
+        <div class="kv-row"><span class="k">Assignee</span><span class="v">#(assignee)</span></div>
+        #endif
+        #if(issueURL != ""):
+        <div class="kv-row"><span class="k">Issue</span><span class="v"><a href="#(issueURL)" rel="noopener noreferrer">#(issueURL)</a></span></div>
+        #endif
+    </div>
+    #endif
+    <form method="post" action="/dashboard/groups/#(signature)/state" id="triage" class="triage-form">
+        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+        <input type="hidden" name="app" value="#(selectedAppID)">
+        <label>Resolve in version
+            <input type="text" name="version" value="#(latestVersion)">
+            <span class="field-note">Prefilled with the newest version that reported it. A report from any later version reopens the group.</span>
+        </label>
+        <label>Assignee
+            <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix" maxlength="200">
+        </label>
+        <label>Issue URL
+            <input type="url" name="issueURL" value="#(issueURL)" placeholder="https://github.com/…" maxlength="500">
+        </label>
+        <label class="span-all">Notes
+            <textarea name="notes" rows="2" maxlength="#(maxNotesLength)">#(notes)</textarea>
+        </label>
+    </form>
+    <div class="triage-buttons">
+        <!-- Save comes first in the markup: Enter in a field submits the
+             form's first button, and Enter should never resolve a group. -->
+        <button type="submit" form="triage" name="action" value="save" class="btn-secondary">Save details</button>
+        <button type="submit" form="triage" name="action" value="resolve" class="btn-primary">Resolve</button>
+        <button type="submit" form="triage" name="action" value="ignore" class="btn-secondary">Ignore</button>
+        #if(state != "open"):<button type="submit" form="triage" name="action" value="reopen" class="btn-ghost">Reopen</button>#endif
+    </div>
+</div>
+#endif
+
+#if(count(sampleThreads) > 0):
+<div class="card">
+    <div class="card-head"><h2>Sample call stack</h2><span class="card-note">From the most recent occurrence#if(sampleID != ""):. <a href="/dashboard/crashes/#(sampleID)">Open it</a>#endif</span></div>
+    #for(thread in sampleThreads):
+    <details class="thread #if(thread.attributed):attributed#endif" #if(thread.attributed):open#endif>
+        <summary>#(thread.title)</summary>
+        <ol class="stack">
+            #for(frame in thread.frames):
+            <li title="#(frame.binaryUUID)"><code>#(frame.text)</code>#if(frame.symbol != ""):<span class="symbol">#(frame.symbol)</span>#endif</li>
+            #endfor
+        </ol>
+    </details>
+    #endfor
+</div>
+#endif
+
+<div class="grid-3">
+    <div class="card">
+        <h2>By app version</h2>
+        #unsafeHTML(versionChart)
+    </div>
+    <div class="card">
+        <h2>By OS version</h2>
+        #unsafeHTML(osChart)
+    </div>
+    <div class="card">
+        <h2>By device</h2>
+        #unsafeHTML(deviceChart)
+    </div>
+</div>
+
+<div class="card flush">
+    <h2>Recent occurrences</h2>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>Received</th><th>Version</th><th>OS</th><th>Device</th></tr>
+        </thead>
+        <tbody>
+            #for(crash in crashes):
+            <tr>
+                <td class="primary"><a href="/dashboard/crashes/#(crash.id)">#(crash.receivedOn)</a></td>
+                <td>#(crash.appVersion)</td>
+                <td>#(crash.osVersion)</td>
+                <td>#(crash.deviceModel)</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    </div>
+    #if(newerQuery != "" || olderQuery != ""):
+    <nav class="pagination in-card">
+        #if(newerQuery != ""):
+        <a href="/dashboard/groups/#(signature)#(newerQuery)">Newer</a>
+        #endif
+        #if(olderQuery != ""):
+        <a href="/dashboard/groups/#(signature)#(olderQuery)">Older</a>
+        #endif
+    </nav>
+    #endif
+</div>
+#endexport
+#endextend

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "reports": [
+    {
+      "reportID": "6F1A2B3C-4D5E-4F60-8172-93A4B5C6D7E8",
+      "installToken": "AA11BB22-CC33-4D44-8E55-FF6677889900",
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.2.0",
+      "buildNumber": "42",
+      "osVersion": "27.0",
+      "platform": "iOS",
+      "deviceModel": "iPhone15,3",
+      "platformArchitecture": "arm64",
+      "isTestFlightApp": true,
+      "lowPowerModeEnabled": false,
+      "windowStart": "2026-07-08T00:00:00.000Z",
+      "windowEnd": "2026-07-09T00:00:00.000Z",
+      "diagnostics": [
+        {
+          "kind": "crash",
+          "terminationReason": "Namespace SIGNAL, Code 0xb",
+          "terminationCategory": "badAccess",
+          "exceptionType": 1,
+          "exceptionCode": 13835058055282163713,
+          "signal": 11,
+          "virtualMemoryRegionInfo": "0 is not in any region.  Bytes before following region: 4000000000",
+          "callStackTree": {
+            "callStackPerThread": true,
+            "threads": [
+              {
+                "threadAttributed": true,
+                "frames": [
+                  {
+                    "depth": 0,
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "offsetIntoBinaryTextSegment": 123,
+                    "sampleCount": 1
+                  },
+                  {
+                    "depth": 1,
+                    "binaryUUID": "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77",
+                    "offsetIntoBinaryTextSegment": 456,
+                    "sampleCount": 1
+                  },
+                  {
+                    "depth": 2,
+                    "binaryUUID": "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44",
+                    "offsetIntoBinaryTextSegment": 789,
+                    "sampleCount": 1
+                  },
+                  {
+                    "depth": 3,
+                    "binaryUUID": "D6E7F8A9-1122-3344-5566-77889900AABB",
+                    "offsetIntoBinaryTextSegment": 1024,
+                    "sampleCount": 1
+                  }
+                ]
+              },
+              {
+                "threadAttributed": false,
+                "frames": [
+                  {
+                    "depth": 0,
+                    "binaryUUID": "AA11BB22-CC33-4455-6677-8899AABBCCDD",
+                    "offsetIntoBinaryTextSegment": 2048,
+                    "sampleCount": 1
+                  }
+                ]
+              }
+            ],
+            "binaryInfo": {
+              "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A": {
+                "name": "DemoApp"
+              },
+              "1B4D9B1F-3F0A-3E9B-8E4C-6C0A1F5C2D77": {
+                "name": "DemoApp"
+              },
+              "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44": {
+                "name": "UIKitCore"
+              },
+              "D6E7F8A9-1122-3344-5566-77889900AABB": {
+                "name": "libdyld.dylib"
+              },
+              "AA11BB22-CC33-4455-6677-8899AABBCCDD": {
+                "name": "libsystem_pthread.dylib"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,124 @@
+# ============================================================================
+#  DEVELOPMENT ONLY — never deploy this file.
+#
+#  Hard-coded passwords (admin123), a throwaway dex identity provider,
+#  pgAdmin, APP_ENV=development (cookies without Secure), and demo data.
+#  Published ports are bound to 127.0.0.1, except dex's (the app container
+#  reaches it through the host gateway, which a loopback binding would cut
+#  off on Linux — it only holds a throwaway dev identity).
+#
+#  Production: docker-compose.prod.yml (see README ▸ Deployment).
+# ============================================================================
+
+services:
+  app:
+    build:
+      # Parent directory so the ../Debris path dependency is in the context.
+      context: ..
+      dockerfile: DebrisServer/Dockerfile
+    container_name: debris-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dex:
+        condition: service_started
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://admin:admin123@postgres:5432/debris
+      PUBLIC_BASE_URL: http://localhost:8080
+      LOG_LEVEL: info
+      # Dashboard auth: real OIDC against the local dex container (same code
+      # path as production, no dev bypass).
+      OIDC_ISSUER: http://auth.localhost:5557/dex
+      OIDC_CLIENT_ID: debris-dashboard
+      OIDC_CLIENT_SECRET: debris-dev-secret
+      DASHBOARD_ALLOWED_EMAILS: admin@debris.dev
+      # Populate the dashboard with realistic demo data (apps, crashes,
+      # metrics) on first boot, when the database is empty. Set to "true" to
+      # explore the UI without a live SDK; remove/false for a clean instance.
+      # You can also run it on demand: `docker compose run --rm app seed-demo`.
+      DEMO_SEED: "true"
+    ports:
+      # Loopback only: Docker's port publishing bypasses host firewalls.
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/ready"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+    # auth.localhost must reach dex (published on the host) from inside the
+    # container for the server-side token exchange.
+    extra_hosts:
+      - "auth.localhost:host-gateway"
+
+  # Local OpenID Connect provider for development. See dex/config.yaml.
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.0@sha256:933fcd3f523338c847b88ef84a7145fb2fcb7b9917f08418612afeaaa2001777
+    container_name: debris-dex
+    command: dex serve /etc/dex/config.yaml
+    volumes:
+      - ./dex/config.yaml:/etc/dex/config.yaml:ro
+    ports:
+      # All interfaces, deliberately: see the header.
+      - "5557:5557"
+
+  postgres:
+    image: postgres:17
+    container_name: debris-postgres
+    environment:
+      POSTGRES_DB: debris
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+    ports:
+      # Published so the fast inner loop works too: native `swift run` /
+      # `swift test` against localhost:5433 (Swift has no hot reload in a
+      # container; the app service is for full-environment parity).
+      # Host port 5433, clear of a local Postgres on 5432.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d debris"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Daily pg_dump into the backup_data volume, pruned on the retention
+  # window (dump archives are the retention leak — see deploy/backup.sh).
+  # Restore rehearsal is documented in README ▸ Backups.
+  backup:
+    image: postgres:17
+    container_name: debris-backup
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: admin123
+      RETENTION_MONTHS: "6"
+    volumes:
+      - backup_data:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+
+  pgadmin:
+    image: dpage/pgadmin4:9
+    container_name: debris-pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin123
+    ports:
+      # 5051, clear of a local pgAdmin on 5050.
+      - "127.0.0.1:5051:80" # open http://localhost:5051
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./pgadmin/servers.json:/pgadmin4/servers.json
+
+volumes:
+  postgres_data:
+  pgadmin_data:
+  backup_data:

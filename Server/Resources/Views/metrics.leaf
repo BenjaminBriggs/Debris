@@ -1,0 +1,60 @@
+#extend("layout"):
+#export("title"):Metrics, #(appName)#endexport
+#export("body"):
+<div class="page-head">
+    <div>
+        <h1>Performance metrics</h1>
+        <div class="sub">Apple&rsquo;s daily aggregates for #(appName), last 30 days</div>
+    </div>
+    <form method="get" action="/dashboard/apps/#(appID)/metrics" class="filters">
+        <label>Version
+            <select name="version">
+                <option value="">All versions</option>
+                #for(version in versions):
+                <option value="#(version)" #if(version == selectedVersion):selected#endif>#(version)</option>
+                #endfor
+            </select>
+        </label>
+        <button type="submit" class="btn-primary">Filter</button>
+    </form>
+</div>
+
+<div class="ledger ledger-2">
+    <div>
+        <div class="label">Crash-free sessions</div>
+        <div class="value #(crashFreeRateClass)">#if(crashFreeRate != ""):#(crashFreeRate)#else:&mdash;#endif</div>
+        <div class="caption">Foreground sessions in production builds</div>
+    </div>
+    <div>
+        <div class="label">Out-of-memory terminations</div>
+        <div class="value">#(oomCount)</div>
+        <div class="caption">Terminated at the memory limit, foreground and background</div>
+    </div>
+</div>
+
+<div class="section-head"><h2>Responsiveness</h2></div>
+<div class="grid-2">
+    <div class="card"><h2>Hang time</h2>#unsafeHTML(hangChart)<p class="footnote">Seconds the main thread was unresponsive.</p></div>
+    <div class="card"><h2>Resume time</h2>#unsafeHTML(resumeChart)<p class="footnote">Seconds from background to foreground.</p></div>
+</div>
+
+<div class="section-head"><h2>Launch</h2></div>
+<div class="grid-3">
+    <div class="card"><h2>Time to first draw</h2>#unsafeHTML(firstDrawChart)<p class="footnote">Seconds from a cold launch to the first frame.</p></div>
+    <div class="card"><h2>Prewarmed first draw</h2>#unsafeHTML(optimizedFirstDrawChart)<p class="footnote">Seconds from a prewarmed launch to the first frame.</p></div>
+    <div class="card"><h2>Extended launch</h2>#unsafeHTML(extendedLaunchChart)<p class="footnote">Seconds spent loading after the first frame.</p></div>
+</div>
+
+<div class="section-head"><h2>Terminations</h2></div>
+<div class="grid-2">
+    <div class="card">
+        <h2>Foreground</h2>
+        #unsafeHTML(foregroundChart)
+    </div>
+    <div class="card">
+        <h2>Background</h2>
+        #unsafeHTML(backgroundChart)
+    </div>
+</div>
+#endexport
+#endextend

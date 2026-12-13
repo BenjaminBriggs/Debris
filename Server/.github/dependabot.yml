@@ -1,0 +1,46 @@
+# Weekly update PRs for the pinned GitHub Actions SHAs. Docker base-image
+# digests in the Dockerfile and compose files are updated the same way.
+#
+# No `swift` ecosystem: Dependabot can't resolve the `../Debris` path
+# dependency, so every SwiftPM update job fails. Bump Package.resolved by
+# hand (`swift package update`) until DebrisModels comes from a git URL.
+#
+# Dependabot-triggered workflow runs can't read Actions secrets, so the
+# sibling checkout needs DEBRIS_DEPLOY_KEY stored as a Dependabot secret as
+# well (`gh secret set DEBRIS_DEPLOY_KEY --app dependabot`).
+#
+# Postgres major versions are ignored: a new major can't open the old
+# major's data directory, so a merged bump leaves production unbootable.
+# Upgrade majors by hand with a dump and restore (README ▸ Backups).
+#
+# Each ecosystem's bumps arrive as one grouped PR a week, not one per image
+# or action.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker-images:
+        patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      compose-images:
+        patterns: ["*"]

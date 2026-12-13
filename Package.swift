@@ -2,7 +2,7 @@
 import PackageDescription
 
 #if os(Linux)
-// On Linux (DebrisServer's builds, and this repo's Linux CI job) only the
+// On Linux (the server's builds in Server/, and the Linux CI job) only the
 // platform-agnostic wire package exists: the reporter needs MetricKit and
 // `os`, and the symbols CLI needs Apple's developer tools.
 let package = Package(

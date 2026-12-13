@@ -1,21 +1,23 @@
 # DebrisServer
 
-Vapor 4 + Leaf & Fluent (PostgreSQL) server for [Debris](https://github.com/BenjaminBriggs/Debris) crash reports: an ingest
+Vapor 4 + Leaf & Fluent (PostgreSQL) server for [Debris](../README.md) crash reports: an ingest
 API, and a self-contained web dashboard (server-rendered SVG charts, no external assets) for browsing crashes, hangs, memory exceptions (OOM terminations), and crash groups.
 
 The SDK's DocC catalog documents the whole system: [How Debris
-Works](https://github.com/BenjaminBriggs/Debris/blob/main/Sources/Debris/Debris.docc/HowDebrisWorks.md) walks the
+Works](../Sources/Debris/Debris.docc/HowDebrisWorks.md) walks the
 pipeline from device to dashboard, and the [Data
-Inventory](https://github.com/BenjaminBriggs/Debris/blob/main/Sources/Debris/Debris.docc/DataInventory.md) lists every
-field clients send, why, and what is never collected. This repo's
+Inventory](../Sources/Debris/Debris.docc/DataInventory.md) lists every
+field clients send, why, and what is never collected. In this folder,
 [SCREENS.md](SCREENS.md) documents every dashboard screen and the
 app-first navigation model; [THREAT-MODEL.md](THREAT-MODEL.md) is the
 adversarial analysis with claim-to-test cross-references.
 
 ## Development
 
-The repos must be checked out as siblings — `Package.swift` depends on
-`../Debris` for the shared `DebrisModels` wire contract.
+The server is the `Server/` folder of the Debris repository, and the
+commands below run from it. `Package.swift` depends on the SDK package at
+the repository root (`..`) for the shared `DebrisModels` wire contract, so
+the server and the SDK always build from the same commit.
 
 `docker-compose.yml` is the development stack only — production is
 `docker-compose.prod.yml` (see Deployment).
@@ -78,18 +80,19 @@ it runs once when the database is empty and is otherwise a no-op. Never runs
 unless asked for. The data is written through the same model mappers ingest
 uses, so it behaves exactly like real reports.
 
-CI (`.github/workflows/ci.yml`) runs the test suite on Linux against a
-postgres service container — twice, the second time under
+CI (the repository's `.github/workflows/ci.yml`) runs the server suite on
+Linux against a postgres service container — twice, the second time under
 `TZ=America/Los_Angeles` so day bucketing can't depend on the host's zone —
-and only then builds the Docker image with the parent-directory context.
-Actions are pinned to commit SHAs and base images to digests, with
-Dependabot proposing updates; both jobs check out this repo and the sibling
-[Debris](https://github.com/BenjaminBriggs/Debris) repo side by side so the path dependency resolves.
+and only then builds the Docker image from the repository root. Pull
+requests run the server jobs only when they touch `Server/`, the root
+`Package.swift`, `DebrisModels` or CI itself. Actions are pinned to commit
+SHAs and base images to digests, with Dependabot proposing updates.
 Pushes to main publish the image to GHCR as
-`ghcr.io/benjaminbriggs/debrisserver` tagged `sha-<short sha>` and
-`latest`; `v*` tags publish semver tags — so there is always an artifact to
-deploy or roll back to. Each image records the exact sibling SDK commit in
-its `io.debris.sdk-commit` OCI label.
+`ghcr.io/benjaminbriggs/debris-server` tagged `sha-<short sha>` and
+`latest`; `v*` tags publish the version tag — so there is always an
+artifact to deploy or roll back to. The image's
+`org.opencontainers.image.revision` label is the commit it was built
+from.
 
 ## Dashboard authentication
 
@@ -302,7 +305,7 @@ Crash frames arrive as `offsetIntoTextSegment` plus a binary UUID; binary
 names are resolved through the tree's deduplicated `binaryInfo` map (wire
 schema v2). The dashboard symbolicates frames lazily at render time from
 per-binary symbol maps, uploaded from the developer's Mac with the `debris-symbols` CLI
-in the [Debris](https://github.com/BenjaminBriggs/Debris) package (no dSYMs or Mach-O parsing server-side):
+in the [Debris](../README.md) package (no dSYMs or Mach-O parsing server-side):
 
 ```sh
 debris-symbols MyApp.app.dSYM --app-version 1.2.0 --build-number 42 \
@@ -510,18 +513,15 @@ runs as an unprivileged user with a read-only `/app`, ships Swift's
 backtracer for crash backtraces, and has a `HEALTHCHECK` on
 `/api/v1/ready`.
 
-**How the image pins `DebrisModels`:** CI builds from the parent directory
-with the SDK repo checked out beside this one and records that SDK commit
-in the image's `io.debris.sdk-commit` OCI label, so an image is
-reproducible from (server commit, SDK commit) without an SDK release tag
-per server build. Build locally the same way:
-`docker build -f DebrisServer/Dockerfile .` from the directory holding both
-checkouts (`DebrisServer/Dockerfile.dockerignore` keeps `.build`, `.git` and
-`.env` out of the context). Images are only published after the test job
-passes.
+**How the image pins `DebrisModels`:** the server and the wire models
+are one repository, so an image built from a commit carries that commit's
+contract; nothing else to pin. Build locally the same way CI does, from
+the repository root: `docker build -f Server/Dockerfile .`
+(`Server/Dockerfile.dockerignore` keeps `.build`, `.git` and `.env` out of
+the context). Images are only published after the test job passes.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). The dashboard's bundled fonts (Bricolage
+MIT — see [LICENSE](../LICENSE). The dashboard's bundled fonts (Bricolage
 Grotesque, Hanken Grotesk, JetBrains Mono) are under the SIL Open Font
 License 1.1; each font's license sits beside it in `Public/fonts/`.

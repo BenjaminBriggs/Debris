@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Points at a local DebrisServer (`docker compose up -d` in
-	     ../DebrisServer, dashboard at http://localhost:8080). Register an
+	<!-- Points at a local DebrisServer (`docker compose up -d` in the
+	     repository's Server/ folder, dashboard at http://localhost:8080). Register an
 	     app there and replace api_key with the dbr_… key it shows once —
 	     the placeholder below starts, but every upload is rejected 401
 	     (visible in the debug UI's "Last upload outcome" row). -->

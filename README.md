@@ -346,6 +346,10 @@ tools; CI builds and tests that Linux slice in the same `swift` image the
 server uses. Pull requests run the SDK jobs, the server jobs or both,
 depending on the paths they touch.
 
+[CONTRIBUTING.md](CONTRIBUTING.md) covers building, testing and what a pull
+request needs. Report vulnerabilities privately, as
+[SECURITY.md](SECURITY.md) describes.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

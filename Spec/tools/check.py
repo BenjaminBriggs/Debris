@@ -35,6 +35,7 @@ OPENAPI = SPEC_DIR / "openapi.yaml"
 FIXTURES = SPEC_DIR / "fixtures"
 MANIFEST = FIXTURES / "manifest.json"
 BASE_URI = "urn:debris:openapi"
+HTTP_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
 class Problems:
@@ -159,6 +160,8 @@ def main() -> int:
     examples: dict[tuple[str, str], set[str]] = {}
     for path, item in document["paths"].items():
         for method, operation in item.items():
+            if method not in HTTP_METHODS:  # a path's summary, parameters, servers...
+                continue
             content = operation.get("requestBody", {}).get("content", {}).get("application/json", {})
             examples[(method, path)] = {
                 example["externalValue"].removeprefix("fixtures/")

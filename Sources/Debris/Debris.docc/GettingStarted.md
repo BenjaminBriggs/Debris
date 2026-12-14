@@ -10,7 +10,7 @@ DebrisServer dashboard, bundle the generated plist, and call `start()`.
   tvOS targets compile (the module is empty there); on visionOS diagnostics
   work but MetricKit provides no metric reports.
 - Swift 6. The package has zero dependencies.
-- A running [DebrisServer](https://github.com/BenjaminBriggs/DebrisServer),
+- A running [DebrisServer](https://github.com/BenjaminBriggs/Debris/tree/main/Server),
   reachable over https.
 
 ## Installation

@@ -1,0 +1,50 @@
+# Weekly update PRs for the pinned GitHub Actions SHAs, the server's
+# SwiftPM dependencies, and the Docker base-image digests in Server/'s
+# Dockerfile and compose files.
+#
+# The SDK package at the root has no dependencies, so only /Server gets a
+# `swift` entry. Dependabot's SwiftPM updater works in a clone of the whole
+# repository, so the server's `..` path dependency (DebrisModels) resolves.
+#
+# Postgres major versions are ignored: a new major can't open the old
+# major's data directory, so a merged bump leaves production unbootable.
+# Upgrade majors by hand with a dump and restore (Server/README ▸ Backups).
+#
+# Each ecosystem's bumps arrive as one grouped PR a week, not one per
+# package, image or action.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: swift
+    directory: /Server
+    schedule:
+      interval: weekly
+    groups:
+      server-swift:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /Server
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker-images:
+        patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directory: /Server
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      compose-images:
+        patterns: ["*"]

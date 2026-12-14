@@ -1,6 +1,8 @@
 # Changelog
 
-Debris follows semantic versioning. Because the server rejects unknown wire
+Debris follows semantic versioning. From 0.3.0 one version number covers
+the SDK, the server (`Server/`) and the wire schema. Because the server
+rejects unknown wire
 `schemaVersion`s (422) and the SDK deletes permanently rejected reports,
 **deploy a DebrisServer that speaks a release's wire schema before shipping
 app builds with that release** — the table below records which SDK versions
@@ -14,6 +16,31 @@ than silent traffic decay.
 | 0.1.0 | 1 | DebrisServer speaking schema 1 |
 
 ## Unreleased
+
+Repository:
+
+- DebrisServer moved into this repository, in `Server/`, with its full
+  history; the DebrisServer repository is archived. The server image is
+  now `ghcr.io/benjaminbriggs/debris-server` (it was
+  `ghcr.io/benjaminbriggs/debrisserver`); update `docker-compose.prod.yml`
+  deployments to the new name.
+
+Server (no wire change; schema 2):
+
+- Crash-free percentages no longer trap at the count cap and the 0.001
+  sample rate.
+- Ingest answers 422, not 500, for U+0000, control characters in identity
+  fields and Postgres data errors, so one bad report can't stall a device's
+  queue. Wire string caps count UTF-8 bytes as well as characters.
+- CSV exports quote CRLF and double a quote that carries a combining mark.
+- Every sign-in starts a fresh session; logout ends the identity
+  provider's session where it supports that.
+- Production hardening applies to every environment but `development`
+  and `testing`, and a remote database without `sslmode=require` refuses
+  to boot. 5xx logs carry only a Postgres error's SQLSTATE.
+- The k-floor counts raw install tokens, not sample-weighted estimates.
+- Triage saves only the fields a form submits, and keeps details through
+  Ignore and Reopen.
 
 Upload queue (no wire change; schema 2):
 

@@ -6,7 +6,8 @@ Debris collects the diagnostics Apple already generates on-device (crashes,
 hangs, memory exceptions, and optionally CPU/disk-write exceptions and slow
 launches) plus daily performance metrics (hangs, hitches, launch/resume times,
 termination counts), converts them to a compact typed JSON wire format
-(schema v2), and uploads them to your own [DebrisServer](https://github.com/BenjaminBriggs/DebrisServer).
+(schema v2), and uploads them to your own [DebrisServer](Server/README.md),
+which lives in this repository's `Server/` folder.
 
 - **iOS 27+ / macOS 27+ / visionOS 27+** (MetricKit's Swift Codable
   diagnostics API), Swift 6, zero dependencies. On visionOS, diagnostics work;
@@ -316,11 +317,26 @@ launch.
 
 ## Development
 
-The sibling checkout layout matters: DebrisServer depends on this package via
-`.package(path: "../Debris")` during development. On Linux the manifest
-exposes only `DebrisModels` (and its tests) — the reporter needs MetricKit
-and the symbols CLI needs Apple's developer tools; CI builds and tests that
-Linux slice in the same `swift` image the server uses.
+This repository holds the whole system:
+
+| Path | What |
+|---|---|
+| `Package.swift`, `Sources/`, `Tests/` | The SDK package: the reporter, `DebrisModels`, `DebrisDebugUI` and `debris-symbols`. |
+| [`Server/`](Server/README.md) | DebrisServer: the Vapor ingest API, symbolication and the dashboard. |
+| `Example/` | A sample app that reports to a local server. |
+| [`ROADMAP.md`](ROADMAP.md), [`CHANGELOG.md`](CHANGELOG.md) | The road to 1.0 and the release history. |
+
+Adding Debris with SwiftPM fetches the repository but builds only the
+products your app uses; the server is a separate package in `Server/` and
+never becomes part of an app.
+
+`Server/Package.swift` depends on this package by path (`..`) for
+`DebrisModels`, so the server always builds the wire models from its own
+commit. On Linux the manifest exposes only `DebrisModels` (and its tests) —
+the reporter needs MetricKit and the symbols CLI needs Apple's developer
+tools; CI builds and tests that Linux slice in the same `swift` image the
+server uses. Pull requests run the SDK jobs, the server jobs or both,
+depending on the paths they touch.
 
 ## License
 

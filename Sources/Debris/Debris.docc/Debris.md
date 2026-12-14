@@ -3,7 +3,7 @@
 Privacy-first crash and performance reporting for iOS 27+, macOS 27+, and
 visionOS 27+ (diagnostics only — MetricKit has no daily metrics there),
 built exclusively on MetricKit, reporting to your own DebrisServer
-(the sibling `DebrisServer` repository).
+(the `Server/` folder of the Debris repository).
 
 ## Overview
 

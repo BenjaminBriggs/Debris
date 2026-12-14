@@ -1,0 +1,42 @@
+#extend("layout"):
+#export("title"):Weekly digest#endexport
+#export("body"):
+<div class="page-head">
+    <div>
+        <h1>Weekly digest</h1>
+        <div class="sub">#(windowMiddle) to #(weekEnd), compared with #(windowStart) to #(priorEnd)</div>
+    </div>
+</div>
+
+#if(count(apps) == 0):
+<div class="card"><p class="empty">No apps registered yet.</p></div>
+#endif
+#for(app in apps):
+<div class="card">
+    <div class="card-head"><h2>#(app.appName)</h2><a class="card-note" href="/dashboard?app=#(app.appID)">Open overview</a></div>
+    <div class="kv-row"><span class="k">Reports</span><span class="v">#(app.reportsThisWeek) this week, #(app.reportsPriorWeek) the week before</span></div>
+    <div class="kv-row"><span class="k">Crash-free sessions</span><span class="v">#if(app.crashFreeThisWeek != ""):#(app.crashFreeThisWeek)#else:&mdash;#endif this week, #if(app.crashFreePriorWeek != ""):#(app.crashFreePriorWeek)#else:&mdash;#endif the week before</span></div>
+    <div class="kv-row"><span class="k">New groups</span><span class="v">#(app.newGroups) first seen this week</span></div>
+    <div class="kv-row"><span class="k">Regressed</span><span class="v">#if(app.regressedGroups > 0):<span class="error">#(app.regressedGroups) #if(app.regressedGroups == 1):group#else:groups#endif came back after a fix</span>#else:<span class="muted">&mdash;</span>#endif</span></div>
+    #if(count(app.climbers) > 0):
+    <h3>Fastest-growing groups</h3>
+    <table>
+        <thead><tr><th>Group</th><th class="num">This week</th><th class="num">Week before</th></tr></thead>
+        <tbody>
+            #for(climber in app.climbers):
+            <tr>
+                <td class="primary"><a href="/dashboard/groups/#(climber.signature)?app=#(app.appID)">#(climber.title)</a></td>
+                <td class="num">#(climber.thisWeek)</td>
+                <td class="num">#(climber.priorWeek)</td>
+            </tr>
+            #endfor
+        </tbody>
+    </table>
+    #endif
+</div>
+#endfor
+<p class="footnote">Rates count production builds only. A new group is one whose
+first report ever arrived this week; counting first appearances per version
+would credit old failures to new releases. All dates are day-coarse.</p>
+#endexport
+#endextend

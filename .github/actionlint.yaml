@@ -1,0 +1,5 @@
+# GitHub's macOS 27 preview image (see the header of workflows/ci.yml) isn't
+# in actionlint's list of hosted labels yet.
+self-hosted-runner:
+  labels:
+    - xcode-27

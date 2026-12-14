@@ -1,0 +1,26 @@
+# BuildKit's per-Dockerfile ignore file for `docker build -f
+# Server/Dockerfile .`. Paths are relative to the build context — the
+# repository root — not to this file.
+
+# Build products (gigabytes, and macOS ones are useless in a Linux build).
+**/.build
+**/.swiftpm
+**/DerivedData
+
+# Version control and editor/OS litter.
+**/.git
+**/.github
+**/xcuserdata
+**/*.xcuserstate
+**/.DS_Store
+
+# Secrets never enter an image.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+
+# Not needed to build the server (the Dockerfile copies only what it
+# compiles; this just keeps the context upload small).
+Example
+docs

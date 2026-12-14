@@ -1,0 +1,116 @@
+#extend("layout"):
+#export("title"):Apps#endexport
+#export("body"):
+<div class="page-head">
+    <div>
+        <h1>Apps</h1>
+        <div class="sub">Apps that report to this server. Each build bundles its app&rsquo;s <span class="mono">DebrisConfig.plist</span>.</div>
+    </div>
+</div>
+
+#if(isAdmin):
+<div class="card">
+    <h2>Register an app</h2>
+    #if(formError != ""):
+    <p class="error">#(formError)</p>
+    #endif
+    <form method="post" action="/dashboard/apps" class="inline-form">
+        <input type="hidden" name="csrfToken" value="#(csrfToken)">
+        <div class="grow field">Name
+            <input type="text" name="name" value="#(formName)" placeholder="e.g. Acme">
+        </div>
+        <div class="grow field">Bundle ID
+            <input type="text" name="bundleID" value="#(formBundleID)" placeholder="io.acme.app">
+        </div>
+        <button type="submit" class="btn-primary">Register</button>
+    </form>
+    <p class="footnote">Keys and the plist are shown once, at registration or rotation. They are stored hashed and cannot be retrieved later. Scripted setups can use <span class="mono">swift run App register-app --name &lt;name&gt; --bundle-id &lt;id&gt;</span>.</p>
+</div>
+#endif
+
+#if(count(apps) == 0):
+<div class="card"><p class="empty">No apps registered yet.</p></div>
+#else:
+#for(app in apps):
+<div class="card flush">
+    <div class="app-head">
+        <div>
+            <div class="name-row">
+                <span class="name">#(app.name)</span>
+                <span class="bundle">#(app.bundleID)</span>
+            </div>
+            <div class="meta">#(app.reportCount) diagnostics, registered #(app.createdOn)</div>
+        </div>
+        <div class="app-links">
+            <a href="/dashboard?app=#(app.id)">Overview</a>
+            <a href="/dashboard/apps/#(app.id)/versions">Releases</a>
+            <a href="/dashboard/apps/#(app.id)/metrics">Metrics</a>
+        </div>
+    </div>
+    #if(isAdmin):
+    <div class="app-toolbar">
+        <form method="post" action="/dashboard/apps/#(app.id)/sample-rate">
+            <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <label class="tool"><span class="tool-label">Sampling, % of installs</span>
+                <span class="tool-row">
+                    <input type="number" name="samplePercent" min="1" max="100" value="#(app.samplePercent)">
+                    <button type="submit" class="btn-secondary">Set</button>
+                </span>
+            </label>
+        </form>
+        <div class="tool">
+            <span class="tool-label">Keys</span>
+            <span class="tool-row">
+                <form method="post" action="/dashboard/apps/#(app.id)/rotate-key">
+                    <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                    <button type="submit" class="btn-secondary">Rotate ingest key</button>
+                </form>
+                <form method="post" action="/dashboard/apps/#(app.id)/rotate-symbols-key">
+                    <input type="hidden" name="csrfToken" value="#(csrfToken)">
+                    <button type="submit" class="btn-secondary">Rotate symbols key</button>
+                </form>
+            </span>
+        </div>
+        <form method="post" action="/dashboard/apps/#(app.id)/symbols" enctype="multipart/form-data">
+            <input type="hidden" name="csrfToken" value="#(csrfToken)">
+            <label class="tool"><span class="tool-label">Symbol map (JSON)</span>
+                <span class="tool-row">
+                    <input type="file" name="payload" accept=".json,application/json">
+                    <button type="submit" class="btn-secondary">Upload</button>
+                </span>
+            </label>
+        </form>
+    </div>
+    #endif
+    <div class="app-body#if(count(app.symbolMaps) == 0): inset#endif">
+        #for(rejection in app.schemaRejections):
+        <p class="callout">#(rejection.count) submission(s) rejected for unsupported wire schema v#(rejection.schemaVersion), last seen #(rejection.lastSeen). Builds in the field run an incompatible SDK version, and their reports are being discarded.</p>
+        #endfor
+        #if(count(app.symbolMaps) == 0):
+        <p class="hint">No symbol maps yet. To symbolicate crashes, run <span class="mono">debris-symbols &lt;dSYMs&gt; --app-version &lt;v&gt; --build-number &lt;b&gt; --upload &lt;base-url&gt; --api-key &lt;symbols key&gt;</span>. Uploads take the symbols key (<span class="mono">dbrs_…</span>), not the ingest key bundled in the app.</p>
+        #else:
+        <h3>Symbol maps</h3>
+        <table class="symbol-maps">
+            <thead><tr><th>Version</th><th class="num">Binaries</th><th>Uploaded</th></tr></thead>
+            <tbody>
+                #for(map in app.symbolMaps):
+                <tr><td>#(map.version)</td><td class="num">#(map.binaries)</td><td>#(map.uploadedOn)</td></tr>
+                #endfor
+            </tbody>
+        </table>
+        #endif
+    </div>
+</div>
+#endfor
+#endif
+#if(isAdmin):
+<p class="footnote">Rotating a key takes effect immediately: the old key stops
+working, and builds need the newly issued plist. Sampling below 100% is for
+large fleets. Each install reports everything or nothing (re-rolled at each
+30-day token rotation), dashboard counts scale up to estimated totals, and the
+rate ships in the plist, so it only affects builds that bundle a newly issued
+one. Small fleets should stay at 100%: sampled counts are estimates, and rare
+crashes may go unreported.</p>
+#endif
+#endexport
+#endextend

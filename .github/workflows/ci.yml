@@ -67,8 +67,9 @@ jobs:
             sdk=true
           fi
           # Server jobs: Server/, the root manifest and the wire models the
-          # server compiles, and this workflow.
-          if grep -qE '^(Server/|Package\.swift$|Sources/DebrisModels/|Tests/DebrisModelsTests/|\.github/workflows/)' <<<"$changed"; then
+          # server compiles, the contract its conformance tests post (Spec/),
+          # and this workflow.
+          if grep -qE '^(Server/|Package\.swift$|Sources/DebrisModels/|Tests/DebrisModelsTests/|Spec/|\.github/workflows/)' <<<"$changed"; then
             server=true
           fi
           echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
@@ -79,8 +80,9 @@ jobs:
   spec:
     # The published contract (Spec/): openapi.yaml is valid, and every
     # fixture passes or fails its schema as fixtures/manifest.json says.
-    # The SDK tests check the fixtures are what the SDK sends. Seconds, so
-    # it runs on every change.
+    # The SDK tests check the fixtures are what the SDK sends; the server's
+    # ContractConformanceTests check it answers them as the manifest says.
+    # Seconds, so it runs on every change.
     name: "Spec: lint & validate fixtures"
     runs-on: ubuntu-latest
     steps:

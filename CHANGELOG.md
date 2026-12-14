@@ -36,6 +36,9 @@ Wire contract (no wire change; schema 2):
 - The SDK and `debris-symbols` encode JSON canonically: keys sorted,
   slashes unescaped. The bytes change, not the meaning; a backend must not
   depend on key order.
+- DebrisServer's tests post every fixture and check the manifest's answer,
+  first time and on replay, and that a refused body stores nothing. A
+  contract change now runs the server suite too.
 
 Server (no wire change; schema 2):
 

@@ -35,8 +35,7 @@ public enum Uploader {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
     ) async throws -> Result {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
+        let encoder = SymbolUploadPayload.encoder()
         var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/symbols"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

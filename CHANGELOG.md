@@ -25,6 +25,15 @@ Repository:
   `ghcr.io/benjaminbriggs/debrisserver`); update `docker-compose.prod.yml`
   deployments to the new name.
 
+Wire contract (no wire change; schema 2):
+
+- The contract is published: `Spec/openapi.yaml` (OpenAPI 3.1) and request
+  fixtures in `Spec/fixtures/`, each valid one exactly what the SDK sends.
+  [docs/backend.md](docs/backend.md) covers running your own backend.
+- The SDK and `debris-symbols` encode JSON canonically: keys sorted,
+  slashes unescaped. The bytes change, not the meaning; a backend must not
+  depend on key order.
+
 Server (no wire change; schema 2):
 
 - Crash-free percentages no longer trap at the count cap and the 0.001

@@ -15,7 +15,7 @@ For a security or privacy vulnerability, don't open an issue: follow
 
 | Path | What | Toolchain |
 |---|---|---|
-| `Sources/`, `Tests/` | The SDK package: the reporter, `DebrisModels`, `DebrisDebugUI`, `debris-symbols` | Xcode 27.1 or later, on macOS 27 |
+| `Sources/`, `Tests/` | The SDK package: the reporter, `DebrisModels`, `DebrisDebugUI`, `debris-symbols` | Xcode 27.1 or later |
 | `Server/` | DebrisServer | Swift 6.1, Docker (for Postgres) |
 | `Spec/` | The wire contract and its fixtures | Python 3.12 |
 

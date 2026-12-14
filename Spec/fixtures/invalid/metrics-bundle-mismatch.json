@@ -1,0 +1,131 @@
+{
+  "reports": [
+    {
+      "appBundleID": "com.example.other",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "includesMultipleAppVersions": false,
+      "installToken": "5F0C2E1A-7B3D-4C8E-9A61-2D4F6B8E0C13",
+      "isTestFlightApp": false,
+      "lowPowerModeEnabled": true,
+      "metrics": {
+        "applicationResumeTime": {
+          "buckets": [
+            {
+              "count": 31,
+              "lower": 0,
+              "upper": 0.25
+            }
+          ]
+        },
+        "backgroundTermination": {
+          "abnormalTerminationCount": 0,
+          "badAccessTerminationCount": 0,
+          "fileLockTerminationCount": 0,
+          "highCPUTerminationCount": 0,
+          "illegalInstructionTerminationCount": 0,
+          "memoryLimitTerminationCount": 3,
+          "normalTerminationCount": 20,
+          "systemPressureTerminationCount": 5,
+          "taskTimeoutTerminationCount": 2,
+          "watchdogTerminationCount": 1
+        },
+        "cpuInstructionsCount": 1234567890,
+        "cpuTimeSeconds": 845.5,
+        "extendedLaunch": {
+          "buckets": [
+            {
+              "count": 3,
+              "lower": 1,
+              "upper": 2
+            }
+          ]
+        },
+        "foregroundTermination": {
+          "abnormalTerminationCount": 0,
+          "badAccessTerminationCount": 1,
+          "illegalInstructionTerminationCount": 0,
+          "memoryLimitTerminationCount": 1,
+          "normalTerminationCount": 12,
+          "watchdogTerminationCount": 0
+        },
+        "gpuTimeSeconds": 61.25,
+        "hangTime": {
+          "buckets": [
+            {
+              "count": 7,
+              "lower": 0.25,
+              "upper": 0.5
+            },
+            {
+              "count": 2,
+              "lower": 0.5,
+              "upper": 1
+            },
+            {
+              "count": 1,
+              "lower": 1,
+              "upper": 2
+            }
+          ]
+        },
+        "hitchTime": {
+          "hitchRatio": 0.0125,
+          "totalAnimationTimeSeconds": 120,
+          "totalHitchTimeSeconds": 1.5
+        },
+        "metalFrameRate": [
+          {
+            "activeDrawingSeconds": 120,
+            "frameCount": 7140,
+            "framesPerSecond": 59.5,
+            "layerName": "MapView"
+          }
+        ],
+        "optimizedTimeToFirstDraw": {
+          "buckets": [
+            {
+              "count": 9,
+              "lower": 0.25,
+              "upper": 0.5
+            }
+          ]
+        },
+        "peakMemoryBytes": 412090368,
+        "scrollHitchTime": {
+          "hitchRatio": 0.03125,
+          "totalHitchTimeSeconds": 0.75,
+          "totalScrollTimeSeconds": 24
+        },
+        "suspendedMemoryBytes": {
+          "average": 96468992,
+          "count": 14,
+          "standardDeviation": 1048576
+        },
+        "timeToFirstDraw": {
+          "buckets": [
+            {
+              "count": 4,
+              "lower": 0.5,
+              "upper": 1
+            },
+            {
+              "count": 1,
+              "lower": 1,
+              "upper": 1.5
+            }
+          ]
+        }
+      },
+      "osVersion": "27.1",
+      "platform": "iOS",
+      "platformArchitecture": "arm64e",
+      "reportID": "7A1E3C55-2B4D-4E6F-8091-A2B3C4D5E601",
+      "sampleRate": 0.5,
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    }
+  ],
+  "schemaVersion": 2
+}

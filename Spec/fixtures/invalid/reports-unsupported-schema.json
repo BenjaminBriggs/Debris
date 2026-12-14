@@ -1,0 +1,96 @@
+{
+  "reports": [
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "breadcrumbs": [
+            {
+              "message": "Opened checkout",
+              "sessionOffsetSeconds": 2.5
+            },
+            {
+              "message": "Tapped Pay",
+              "sessionOffsetSeconds": 41.25
+            }
+          ],
+          "callStackTree": {
+            "binaryInfo": {
+              "1C2D3E4F-5A6B-3C7D-8E9F-0A1B2C3D4E5F": {
+                "name": "libsystem_kernel.dylib"
+              },
+              "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A": {
+                "name": "DemoApp"
+              },
+              "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44": {
+                "name": "UIKitCore"
+              }
+            },
+            "callStackPerThread": true,
+            "threads": [
+              {
+                "frames": [
+                  {
+                    "binaryUUID": "1C2D3E4F-5A6B-3C7D-8E9F-0A1B2C3D4E5F",
+                    "depth": 0,
+                    "offsetIntoBinaryTextSegment": 4624
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 1,
+                    "offsetIntoBinaryTextSegment": 81920
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 2,
+                    "offsetIntoBinaryTextSegment": 80112
+                  },
+                  {
+                    "binaryUUID": "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44",
+                    "depth": 3,
+                    "offsetIntoBinaryTextSegment": 1204224
+                  }
+                ],
+                "threadAttributed": true
+              },
+              {
+                "frames": [
+                  {
+                    "binaryUUID": "1C2D3E4F-5A6B-3C7D-8E9F-0A1B2C3D4E5F",
+                    "depth": 0,
+                    "offsetIntoBinaryTextSegment": 3120
+                  },
+                  {
+                    "binaryUUID": "1C2D3E4F-5A6B-3C7D-8E9F-0A1B2C3D4E5F",
+                    "depth": 1,
+                    "offsetIntoBinaryTextSegment": 9876
+                  }
+                ]
+              }
+            ]
+          },
+          "exceptionCode": 1,
+          "exceptionType": 1,
+          "kind": "crash",
+          "signal": 11,
+          "terminationCategory": "badAccess",
+          "terminationReason": "Namespace SIGNAL, Code 11 Segmentation fault: 11",
+          "virtualMemoryRegionInfo": "0 is not in any region."
+        }
+      ],
+      "installToken": "5F0C2E1A-7B3D-4C8E-9A61-2D4F6B8E0C13",
+      "isTestFlightApp": false,
+      "lowPowerModeEnabled": false,
+      "osVersion": "27.1",
+      "platform": "iOS",
+      "platformArchitecture": "arm64e",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-9D0E1F2A3B01",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    }
+  ],
+  "schemaVersion": 1
+}

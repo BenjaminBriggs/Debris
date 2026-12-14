@@ -57,7 +57,7 @@ services:
     logging: *logging
 
   postgres:
-    image: postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     restart: unless-stopped
     environment:
       POSTGRES_DB: debris
@@ -81,7 +81,7 @@ services:
   # Daily pg_dump into backup_data, pruned on the app's retention window
   # (same RETENTION_MONTHS). Copy dumps off this host — see README ▸ Backups.
   backup:
-    image: postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     restart: unless-stopped
     depends_on:
       postgres:

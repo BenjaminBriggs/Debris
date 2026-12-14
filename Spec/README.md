@@ -19,7 +19,7 @@ Three checks hold the contract to the code that speaks it, each in CI.
 |---|---|
 | The valid fixtures are what the SDK sends. | `ContractFixtureTests` in `Tests/DebrisModelsTests` and `Tests/DebrisSymbolsKitTests` build each case from the wire models, encode it with the SDK's encoder, and compare the bytes with the fixture minus its whitespace. |
 | `openapi.yaml` is valid, and each fixture passes or fails its schema as the manifest says. A valid fixture uses no field the schema leaves out. | `tools/check.py`, the "Spec" CI job. |
-| Every limit in the schema is one the server enforces. | Written from the server's validation code; the invalid fixtures each break one limit. |
+| DebrisServer answers each fixture as the manifest says, first time and on replay, and stores nothing from a refused one. | `ContractConformanceTests` in `Server/Tests/AppTests`, the "Server" CI job. |
 
 The SDK encodes canonically (keys sorted, no whitespace, slashes
 unescaped), so a given report always encodes to the same bytes. A backend
@@ -47,8 +47,12 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 ```
 
 A backend may answer 400 or 422 to any body the manifest gives either: the
-SDK treats them alike. Post a valid fixture twice and the second answer
-counts every row as a duplicate. Symbol fixtures need the symbols key.
+SDK treats them alike. Post a valid fixture again and the answer is its
+`replay`: every report row counted as a duplicate, or the symbol map
+replaced by its copy. Symbol fixtures need the symbols key.
+
+DebrisServer's `ContractConformanceTests` (in `Server/Tests/AppTests`) do
+exactly this on every CI run that touches the server or `Spec/`.
 
 ## Changing the contract
 

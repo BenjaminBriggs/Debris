@@ -14,7 +14,7 @@
 # Base images are pinned by digest; Dependabot proposes updates.
 
 # Build stage — a release binary with a static Swift stdlib.
-FROM swift:6.1-noble@sha256:6e43114610e161e38ad41636ebcafd6940dc67dfab355eace3a0ca100b2263db AS build
+FROM swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222 AS build
 WORKDIR /workspace
 
 # Dependencies first: resolution only re-runs when a manifest or the
@@ -40,7 +40,7 @@ RUN --mount=type=cache,id=debris-server-build,target=/workspace/Server/.build \
     && cp /usr/libexec/swift/linux/swift-backtrace-static /staging/swift-backtrace
 
 # Runtime stage — minimal, non-root.
-FROM ubuntu:noble@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55 AS runner
+FROM ubuntu:noble@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runner
 # curl serves the HEALTHCHECK below.
 RUN apt-get update -q \
     && DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends \

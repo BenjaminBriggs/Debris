@@ -1,0 +1,24 @@
+{
+  "reports": [
+    {
+      "appBundleID": "com.example.demo",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-9D0E1F2A3B0B",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    }
+  ],
+  "schemaVersion": 2
+}

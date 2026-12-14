@@ -8,7 +8,8 @@
 - Each valid fixture uses only fields the schema documents, and is listed
   among its operation's examples.
 - Each status the manifest expects is one its operation documents, and
-  each expected response body matches that response's schema.
+  each expected response body, first time and on replay, matches that
+  response's schema.
 
 It does not check that a server behaves this way; that is the job of the
 conformance tests, which post these fixtures to a running backend.
@@ -212,16 +213,19 @@ def main() -> int:
                     problems.add(file, f"sends a field the schema doesn't document: {undocumented}")
             if file not in examples[(method, path)]:
                 problems.add(file, f"not among the examples of {entry['request']}")
-            if "response" not in entry:
-                problems.add(file, "a 2xx fixture needs the expected 'response'")
-            elif response_key is not None:
-                response = resolve(document, operation["responses"][response_key])
-                response_schema = response["content"]["application/json"]["schema"]["$ref"]
-                error = first_error(schema_for(response_schema), entry["response"])
-                if error:
-                    problems.add(file, f"'response' doesn't match {response_schema}: {error}")
-        elif "response" in entry:
-            problems.add(file, "only 2xx fixtures carry a 'response'")
+            for key in ("response", "replay"):
+                if key not in entry:
+                    problems.add(file, f"a 2xx fixture needs the expected '{key}'")
+                elif response_key is not None:
+                    response = resolve(document, operation["responses"][response_key])
+                    response_schema = response["content"]["application/json"]["schema"]["$ref"]
+                    error = first_error(schema_for(response_schema), entry[key])
+                    if error:
+                        problems.add(file, f"'{key}' doesn't match {response_schema}: {error}")
+        else:
+            for key in ("response", "replay"):
+                if key in entry:
+                    problems.add(file, f"only 2xx fixtures carry a '{key}'")
         checked += 1
 
     # Every example is a fixture that the manifest expects to succeed.

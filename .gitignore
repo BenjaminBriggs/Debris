@@ -3,3 +3,6 @@
 .swiftpm/
 DerivedData/
 xcuserdata/
+# Spec/tools/check.py (see Spec/README.md)
+.venv/
+__pycache__/

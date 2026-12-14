@@ -1,0 +1,7 @@
+# Direct dependencies of check.py. Regenerate requirements.txt with:
+#   uv pip compile --generate-hashes --python-version 3.12 requirements.in -o requirements.txt
+jsonschema
+openapi-spec-validator
+pyyaml
+referencing
+rfc3339-validator

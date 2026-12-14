@@ -1,5 +1,5 @@
-# CI for the whole repository: the SDK package at the root and the server
-# in Server/.
+# CI for the whole repository: the SDK package at the root, the server in
+# Server/, and the wire contract in Spec/.
 #
 # Pull requests run only the jobs their changes can reach (the `changes`
 # job below). Pushes to main and v* tags run everything, and only they
@@ -73,6 +73,26 @@ jobs:
           fi
           echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
           echo "server=$server" >> "$GITHUB_OUTPUT"
+
+  # ------------------------------------------------------------- Spec
+
+  spec:
+    # The published contract (Spec/): openapi.yaml is valid, and every
+    # fixture passes or fails its schema as fixtures/manifest.json says.
+    # The SDK tests check the fixtures are what the SDK sends; the server
+    # tests check the server answers them as the manifest says. Seconds,
+    # so it runs on every change.
+    name: "Spec: lint & validate fixtures"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the checker's pinned dependencies
+        run: python -m pip install --require-hashes -r Spec/tools/requirements.txt
+      - name: Check the spec and fixtures
+        run: python Spec/tools/check.py
 
   # ---------------------------------------------------------------- SDK
 

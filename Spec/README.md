@@ -13,13 +13,14 @@ What the Debris SDK sends, and what it expects back. DebrisServer
 
 ## How it stays true
 
-Three checks hold the contract to the code that speaks it, each in CI.
+Four checks hold the contract to the code that speaks it, each in CI.
 
 | Claim | Checked by |
 |---|---|
 | The valid fixtures are what the SDK sends. | `ContractFixtureTests` in `Tests/DebrisModelsTests` and `Tests/DebrisSymbolsKitTests` build each case from the wire models, encode it with the SDK's encoder, and compare the bytes with the fixture minus its whitespace. |
 | `openapi.yaml` is valid, and each fixture passes or fails its schema as the manifest says. A valid fixture uses no field the schema leaves out. | `tools/check.py`, the "Spec" CI job. |
 | DebrisServer answers each fixture as the manifest says, first time and on replay, and stores no report, metrics or symbol row from a refused one. | `ContractConformanceTests` in `Server/Tests/AppTests`, the "Server" CI job. |
+| The SDK's real uploader and `debris-symbols` deliver the fixtures to a running server, which stores them; a bad report is split out and deleted alone; a wrong key or app keeps the queue. | `EndToEndTests` and `SymbolsEndToEndTests`, run by [`scripts/end-to-end.sh`](../scripts/end-to-end.sh) in the "End to end" CI job. |
 
 The schema's limits are written from the server's validation code. Each
 invalid fixture breaks one, so the conformance tests hold those to the

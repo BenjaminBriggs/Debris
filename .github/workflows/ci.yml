@@ -197,6 +197,46 @@ jobs:
           xcodebuild build -scheme Debris \
             -destination 'generic/platform=visionOS Simulator'
 
+  # ------------------------------------------------------------ End to end
+
+  end-to-end:
+    # The SDK's real uploader and debris-symbols' real uploader against a
+    # running DebrisServer and Postgres (scripts/end-to-end.sh): the
+    # contract's fixtures go through URLSession, the server stores them, and
+    # a replay proves it. macOS, because the SDK builds against MetricKit;
+    # macOS runners have no service containers, so Postgres comes from
+    # Homebrew.
+    name: "End to end: SDK → server → Postgres (macOS)"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true' || needs.changes.outputs.server == 'true'
+    runs-on: xcode-27
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Select Xcode 27
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app
+      - name: Cache the server's SwiftPM build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: Server/.build
+          key: spm-${{ runner.os }}-e2e-${{ hashFiles('Server/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-e2e-
+      - name: Start Postgres 17
+        run: |
+          brew install postgresql@17
+          pg="$(brew --prefix postgresql@17)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/pgdata" -U admin --auth=trust
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgres.log" \
+            -o "-p 5432 -k $RUNNER_TEMP" -w start
+          "$pg/createdb" -h localhost -p 5432 -U admin debris_e2e
+      - name: Run the end-to-end suites
+        env:
+          DATABASE_URL: postgres://admin:admin123@localhost:5432/debris_e2e
+        run: scripts/end-to-end.sh
+
   # ------------------------------------------------------------- Server
 
   server-test:

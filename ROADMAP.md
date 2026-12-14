@@ -165,11 +165,10 @@ Done (2026-12-14):
   fixture and check the manifest's status and response, first time and on
   replay, and that a refused body stores no report, metrics or symbol
   row.
+- End to end: a CI job (`scripts/end-to-end.sh`) runs the SDK's real
+  uploader and `debris-symbols` against a running server and Postgres.
 
 Next:
-
-- End to end: a CI job runs the SDK's real uploader and `debris-symbols`
-  against a running server and Postgres.
 - A schema-evolution policy: what may change within a `schemaVersion`, and
   how a backend learns of a new one.
 - The dashboard optional: an ingest-only deployment.

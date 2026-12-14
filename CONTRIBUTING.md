@@ -42,6 +42,14 @@ swift test
 See [Server/README.md](Server/README.md#development) for running the
 dashboard locally.
 
+End to end, from the repository root: the SDK's uploader and
+`debris-symbols` against a server the script builds and starts, on a
+Postgres database it may write to:
+
+```sh
+DATABASE_URL=postgres://admin:admin123@localhost:5433/debris_e2e scripts/end-to-end.sh
+```
+
 The contract, from the repository root:
 
 ```sh

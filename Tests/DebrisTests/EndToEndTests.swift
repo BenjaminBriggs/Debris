@@ -23,7 +23,9 @@ struct EndToEndTests {
         for entry in entries {
             let body = try EndToEnd.fixture(entry.file)
             let reports = try CrashReportCoding.decoder().decode(CrashReportSubmission.self, from: body).reports
-            let store = PendingReportStore(directory: EndToEnd.temporaryDirectory())
+            let directory = EndToEnd.temporaryDirectory()
+            defer { EndToEnd.remove(directory) }
+            let store = PendingReportStore(directory: directory)
             for report in reports { try await store.save(report) }
 
             let result = await ReportUploader(configuration: EndToEnd.configuration(), store: store).flush()
@@ -40,7 +42,9 @@ struct EndToEndTests {
         for entry in entries {
             let body = try EndToEnd.fixture(entry.file)
             let reports = try CrashReportCoding.decoder().decode(MetricsSubmission.self, from: body).reports
-            let store = PendingStore<MetricsReport>(directory: EndToEnd.temporaryDirectory())
+            let directory = EndToEnd.temporaryDirectory()
+            defer { EndToEnd.remove(directory) }
+            let store = PendingStore<MetricsReport>(directory: directory)
             for report in reports { try await store.save(report) }
 
             // The metrics URL is derived from the reports endpoint, as in an app.
@@ -61,7 +65,9 @@ struct EndToEndTests {
         good.reportID = UUID()  // new to the server on every run
         let bad = try EndToEnd.reports(in: "invalid/reports-nul-in-string.json")[0]
         good.installToken = bad.installToken  // one batch: the SDK never mixes tokens
-        let store = PendingReportStore(directory: EndToEnd.temporaryDirectory())
+        let directory = EndToEnd.temporaryDirectory()
+        defer { EndToEnd.remove(directory) }
+        let store = PendingReportStore(directory: directory)
         try await store.save(good)
         try await store.save(bad)
 
@@ -79,7 +85,9 @@ struct EndToEndTests {
     /// drain and every report stays queued.
     @Test func aWrongKeyKeepsTheQueue() async throws {
         let reports = try EndToEnd.reports(in: "reports/crash.json")
-        let store = PendingReportStore(directory: EndToEnd.temporaryDirectory())
+        let directory = EndToEnd.temporaryDirectory()
+        defer { EndToEnd.remove(directory) }
+        let store = PendingReportStore(directory: directory)
         for report in reports { try await store.save(report) }
 
         let configuration = DebrisConfiguration(endpoint: EndToEnd.reportsEndpoint, apiKey: "dbr_not-a-key")
@@ -94,7 +102,9 @@ struct EndToEndTests {
     /// also keeps the queue.
     @Test func anotherAppsReportKeepsTheQueue() async throws {
         let reports = try EndToEnd.reports(in: "invalid/reports-bundle-mismatch.json")
-        let store = PendingReportStore(directory: EndToEnd.temporaryDirectory())
+        let directory = EndToEnd.temporaryDirectory()
+        defer { EndToEnd.remove(directory) }
+        let store = PendingReportStore(directory: directory)
         for report in reports { try await store.save(report) }
 
         let result = await ReportUploader(configuration: EndToEnd.configuration(), store: store).flush()
@@ -171,7 +181,12 @@ enum EndToEnd {
         #expect(answer == ["accepted": 0, "duplicates": rows], "\(what)", sourceLocation: sourceLocation)
     }
 
+    /// A fresh queue directory; `remove` it when the test is done.
     static func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(component: "debris-e2e-\(UUID().uuidString)")
+    }
+
+    static func remove(_ directory: URL) {
+        try? FileManager.default.removeItem(at: directory)
     }
 }

@@ -4,9 +4,10 @@
 # EndToEndTests.swift, Tests/DebrisSymbolsKitTests/SymbolsEndToEndTests.swift).
 #
 # Needs macOS 27 with Xcode 27 (the SDK builds against MetricKit), and a
-# Postgres database in DATABASE_URL that the script may migrate and write
-# to. It registers com.example.demo there, the app every fixture is for;
-# if the app already exists it rotates its keys instead.
+# throwaway Postgres database in DATABASE_URL, named *_e2e or *_test, that
+# the script may migrate and write to. It registers com.example.demo
+# there, the app every fixture is for; if the app already exists it
+# rotates its keys instead.
 #
 #   DATABASE_URL=postgres://admin:admin123@localhost:5433/debris_e2e scripts/end-to-end.sh
 #
@@ -15,6 +16,17 @@ set -euo pipefail
 
 : "${DATABASE_URL:?set DATABASE_URL to a Postgres database for the test server}"
 export DATABASE_URL
+# Rotating com.example.demo's keys would break a real app using them, so
+# only a database named as a throwaway one will do.
+database=${DATABASE_URL##*/}
+database=${database%%\?*}
+case "$database" in
+  *_e2e | *_test) ;;
+  *)
+    echo "DATABASE_URL names the database '$database'; use a throwaway one named *_e2e or *_test." >&2
+    exit 1
+    ;;
+esac
 repo=$(cd "$(dirname "$0")/.." && pwd)
 port=${DEBRIS_E2E_PORT:-8791}
 base_url="http://127.0.0.1:$port"
@@ -27,10 +39,20 @@ app="$(swift build --show-bin-path)/App"
 
 echo "== Migrating and registering com.example.demo"
 "$app" migrate --yes
-keys=$("$app" register-app --name "End to end" --bundle-id com.example.demo 2>&1 || true)
-if ! grep -q 'dbr_' <<<"$keys"; then
-  keys=$("$app" rotate-key --bundle-id com.example.demo
-         "$app" rotate-symbols-key --bundle-id com.example.demo)
+# Each command prints its error and exits 0 for a bad bundle ID, and
+# fails outright for anything else (say, no database).
+if ! keys=$("$app" register-app --name "End to end" --bundle-id com.example.demo 2>&1); then
+  echo "register-app failed:" >&2
+  echo "$keys" >&2
+  exit 1
+fi
+if grep -q 'already registered' <<<"$keys"; then
+  if ! keys=$("$app" rotate-key --bundle-id com.example.demo 2>&1 &&
+              "$app" rotate-symbols-key --bundle-id com.example.demo 2>&1); then
+    echo "Rotating com.example.demo's keys failed:" >&2
+    echo "$keys" >&2
+    exit 1
+  fi
 fi
 ingest_key=$(grep -oE 'dbr_[A-Za-z0-9_-]+' <<<"$keys" | head -n 1)
 symbols_key=$(grep -oE 'dbrs_[A-Za-z0-9_-]+' <<<"$keys" | head -n 1)
@@ -67,15 +89,15 @@ DEBRIS_E2E_INGEST_KEY="$ingest_key" \
 DEBRIS_E2E_SYMBOLS_KEY="$symbols_key" \
   swift test --filter 'EndToEndTests' 2>&1 | tee "$work/test.log" || status=$?
 
-# A skipped suite passes silently; here it means the variables didn't reach it.
-if grep -qE '(Suite|Test) .*EndToEnd.* skipped' "$work/test.log"; then
-  echo "An end-to-end suite was skipped." >&2
-  status=1
-fi
-if ! grep -qE 'Test run with [1-9][0-9]* tests' "$work/test.log"; then
-  echo "No end-to-end test ran." >&2
-  status=1
-fi
+# A skipped suite passes silently (it would mean the variables didn't reach
+# it), and a renamed or compiled-out one simply vanishes: each must say it
+# passed.
+for suite in EndToEndTests SymbolsEndToEndTests; do
+  if ! grep -qE "Suite $suite passed" "$work/test.log"; then
+    echo "The $suite suite didn't run and pass." >&2
+    status=1
+  fi
+done
 if [ "$status" -ne 0 ]; then
   echo "== Server log" >&2
   cat "$work/server.log" >&2

@@ -44,9 +44,11 @@ dashboard locally.
 
 End to end, from the repository root: the SDK's uploader and
 `debris-symbols` against a server the script builds and starts, on a
-Postgres database it may write to:
+throwaway Postgres database (named `*_e2e` or `*_test`). With the compose
+Postgres running, create one once, then run the script:
 
 ```sh
+docker exec debris-postgres createdb -U admin debris_e2e
 DATABASE_URL=postgres://admin:admin123@localhost:5433/debris_e2e scripts/end-to-end.sh
 ```
 

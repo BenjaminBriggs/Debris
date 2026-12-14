@@ -1,6 +1,6 @@
 # Weekly update PRs for the pinned GitHub Actions SHAs, the server's
-# SwiftPM dependencies, and the Docker base-image digests in Server/'s
-# Dockerfile and compose files.
+# SwiftPM dependencies, the Docker base-image digests in Server/'s
+# Dockerfile and compose files, and the spec checker's Python packages.
 #
 # The SDK package at the root has no dependencies, so only /Server gets a
 # `swift` entry. Dependabot's SwiftPM updater works in a clone of the whole
@@ -47,4 +47,11 @@ updates:
         update-types: ["version-update:semver-major"]
     groups:
       compose-images:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /Spec/tools
+    schedule:
+      interval: weekly
+    groups:
+      spec-tools:
         patterns: ["*"]

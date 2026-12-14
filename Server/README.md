@@ -38,8 +38,8 @@ swift run App serve
 swift test                    # uses the debris_test database
 ```
 
-Host ports 5433/5051/5557 are used because Bunting's postgres/pgadmin/dex own
-5432/5050/5556 on this machine.
+Host ports 5433/5051/5557 leave the defaults (5432/5050/5556) free for a
+Postgres, pgAdmin or Dex already running on your machine.
 
 Every day-coarse date (`received_on`, quota days, …) is a UTC calendar day,
 whatever the host's time zone (`UTCDay`); the suite asserts stored dates

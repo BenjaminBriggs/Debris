@@ -17,7 +17,7 @@ func configure(_ app: Application) async throws {
     app.logger.logLevel = Environment.get("LOG_LEVEL")
         .flatMap { Logger.Level(rawValue: $0) } ?? .notice
 
-    // Host port 5433 (see docker-compose.yml; 5432 belongs to Bunting).
+    // Host port 5433 (see docker-compose.yml), clear of a local Postgres on 5432.
     let defaultDatabaseURL = app.environment == .testing
         ? "postgres://admin:admin123@localhost:5433/debris_test"
         : "postgres://admin:admin123@localhost:5433/debris"

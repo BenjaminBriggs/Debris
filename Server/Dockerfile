@@ -39,7 +39,7 @@ RUN --mount=type=cache,id=debris-server-build,target=/workspace/Server/.build \
     && cp "$(swift build -c release --show-bin-path)/App" /staging/App \
     && cp /usr/libexec/swift/linux/swift-backtrace-static /staging/swift-backtrace
 
-# Runtime stage — minimal, non-root (Bunting pattern adapted to Swift).
+# Runtime stage — minimal, non-root.
 FROM ubuntu:noble@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runner
 # curl serves the HEALTHCHECK below.
 RUN apt-get update -q \

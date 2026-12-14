@@ -6,10 +6,13 @@ import XCTVapor
 
 /// DebrisServer against the published wire contract in `Spec/`.
 ///
-/// Every fixture in `Spec/fixtures/manifest.json` is posted the way a client
-/// posts it and must get the manifest's status; a valid one must get its
+/// Every fixture in `Spec/fixtures/manifest.json` is posted with the app's
+/// key and must get the manifest's status; a valid one must get its
 /// `response`, then its `replay` when it comes again. A refused body must
-/// store nothing. The SDK's `ContractFixtureTests` prove the valid fixtures
+/// store no report, metrics or symbol row. Bodies go up uncompressed:
+/// `debris-symbols` gzips its uploads, but the HTTP server inflates them
+/// before routing, which these in-memory requests don't pass through.
+/// The SDK's `ContractFixtureTests` prove the valid fixtures
 /// are byte for byte what the SDK sends, so between them the two suites hold
 /// both ends to one contract, and a change to either side fails in the pull
 /// request that makes it.
@@ -35,12 +38,22 @@ final class ContractConformanceTests: XCTestCase {
 
     func testEveryFixtureGetsTheManifestsAnswer() async throws {
         let manifest = try Manifest.load()
-        XCTAssertGreaterThan(manifest.fixtures.count, 0)
-        for entry in manifest.fixtures {
+        let refused = manifest.fixtures.filter { !$0.succeeds }
+        let valid = manifest.fixtures.filter(\.succeeds)
+        XCTAssertGreaterThan(refused.count, 0)
+        XCTAssertGreaterThan(valid.count, 0)
+
+        // Refused bodies first, into empty tables. Several reuse a valid
+        // fixture's IDs, so after the valid ones a wrongly stored row would
+        // hide behind the duplicate it makes.
+        for entry in refused {
             try await send(entry, expecting: entry.response)
         }
-        // Refused bodies stored nothing: the tables hold exactly the rows
-        // the valid fixtures' answers counted.
+        try await assertStoredRows(reports: 0, metrics: 0, symbolMaps: 0)
+
+        for entry in valid {
+            try await send(entry, expecting: entry.response)
+        }
         try await assertStoredRows(matchAcceptedIn: manifest)
     }
 
@@ -89,6 +102,7 @@ final class ContractConformanceTests: XCTestCase {
         })
     }
 
+    /// The tables hold exactly the rows the valid fixtures' answers counted.
     private func assertStoredRows(
         matchAcceptedIn manifest: Manifest,
         file: StaticString = #filePath,
@@ -99,12 +113,27 @@ final class ContractConformanceTests: XCTestCase {
                 .filter { $0.request == request && $0.succeeds }
                 .reduce(0) { $0 + ($1.response?["accepted"] ?? 0) }
         }
+        try await assertStoredRows(
+            reports: accepted("POST /api/v1/reports"),
+            metrics: accepted("POST /api/v1/metrics"),
+            symbolMaps: accepted("POST /api/v1/symbols"),
+            file: file, line: line
+        )
+    }
+
+    private func assertStoredRows(
+        reports: Int,
+        metrics: Int,
+        symbolMaps: Int,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
         let crashRows = try await CrashReportModel.query(on: app.db).count()
         let metricsRows = try await MetricsReportModel.query(on: app.db).count()
-        let symbolMaps = try await SymbolMapModel.query(on: app.db).count()
-        XCTAssertEqual(crashRows, accepted("POST /api/v1/reports"), "diagnostic rows", file: file, line: line)
-        XCTAssertEqual(metricsRows, accepted("POST /api/v1/metrics"), "metrics rows", file: file, line: line)
-        XCTAssertEqual(symbolMaps, accepted("POST /api/v1/symbols"), "symbol maps", file: file, line: line)
+        let symbolRows = try await SymbolMapModel.query(on: app.db).count()
+        XCTAssertEqual(crashRows, reports, "diagnostic rows", file: file, line: line)
+        XCTAssertEqual(metricsRows, metrics, "metrics rows", file: file, line: line)
+        XCTAssertEqual(symbolRows, symbolMaps, "symbol maps", file: file, line: line)
     }
 }
 

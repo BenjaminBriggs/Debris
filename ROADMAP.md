@@ -163,7 +163,8 @@ Done (2026-12-14):
   and a backend's privacy duties.
 - Server conformance: DebrisServer's `ContractConformanceTests` post every
   fixture and check the manifest's status and response, first time and on
-  replay, and that a refused body stores nothing.
+  replay, and that a refused body stores no report, metrics or symbol
+  row.
 
 Next:
 

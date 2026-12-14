@@ -5,7 +5,7 @@
 # Issuer host `auth.localhost` resolves to 127.0.0.1 in the browser (RFC 6761)
 # and to the host gateway inside the app container (see docker-compose
 # extra_hosts), so both the browser redirect and the server-side token exchange
-# reach dex. Port 5557 because Bunting's dev dex owns 5556 on this machine.
+# reach dex. Port 5557, clear of a local dex on the default 5556.
 issuer: http://auth.localhost:5557/dex
 
 storage:

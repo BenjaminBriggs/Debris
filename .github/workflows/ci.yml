@@ -79,9 +79,8 @@ jobs:
   spec:
     # The published contract (Spec/): openapi.yaml is valid, and every
     # fixture passes or fails its schema as fixtures/manifest.json says.
-    # The SDK tests check the fixtures are what the SDK sends; the server
-    # tests check the server answers them as the manifest says. Seconds,
-    # so it runs on every change.
+    # The SDK tests check the fixtures are what the SDK sends. Seconds, so
+    # it runs on every change.
     name: "Spec: lint & validate fixtures"
     runs-on: ubuntu-latest
     steps:

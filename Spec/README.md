@@ -27,9 +27,11 @@ must not depend on that: key order and whitespace carry no meaning.
 
 Some rules are beyond JSON Schema, so the schema accepts a few bodies a
 backend must still refuse: U+0000 in any string, frame depths that skip a
-level, symbol offsets out of order, and a report for another app's bundle
-ID. Their fixtures are marked `"matchesSchema": true` and carry a 4xx
-status. The schema's `maxLength` counts code points, never fewer than the
+level, more than 10,000 frames in one call stack tree across all its
+threads, symbol offsets out of order, a binary UUID twice in one symbols
+upload, an integer beyond a signed 64-bit one, and a report for another
+app's bundle ID. Those with fixtures are marked `"matchesSchema": true` and
+carry a 4xx status. The schema's `maxLength` counts code points, never fewer than the
 characters the server counts, so a string within it is within the limit.
 
 ## Testing a backend with the fixtures
@@ -61,7 +63,8 @@ counts every row as a duplicate. Symbol fixtures need the symbols key.
    DEBRIS_WRITE_FIXTURES=1 swift test --filter ContractFixtureTests
    ```
 
-   Three invalid fixtures are hand-written, because the SDK can't produce
+   That run only writes; run it again without the variable to check the
+   new fixtures. Three invalid fixtures are hand-written, because the SDK can't produce
    them (`reports-truncated`, `reports-missing-app-version` and
    `reports-frame-depth-gap`); the writer leaves them alone.
 3. Update `openapi.yaml` and `fixtures/manifest.json`, then run the

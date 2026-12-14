@@ -40,7 +40,7 @@ import Testing
         }()),
     ]
 
-    @Test(arguments: fixtures.map(\.file))
+    @Test(.disabled(if: SymbolSpecFiles.writing, "rewriting the fixtures"), arguments: fixtures.map(\.file))
     func fixtureIsWhatTheCLISends(file: String) throws {
         let payload = try #require(Self.fixtures.first { $0.file == file }).payload
         let published = try SymbolSpecFiles.fixture(file)
@@ -51,8 +51,9 @@ import Testing
     }
 
     /// `DEBRIS_WRITE_FIXTURES=1 swift test --filter SymbolContractFixtureTests`
-    /// rewrites these fixtures from the values above.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["DEBRIS_WRITE_FIXTURES"] == "1"))
+    /// rewrites these fixtures from the values above (and skips the check,
+    /// which would race the writer).
+    @Test(.enabled(if: SymbolSpecFiles.writing))
     func writeFixtures() throws {
         for (file, payload) in Self.fixtures {
             let wire = try SymbolUploadPayload.encoder().encode(payload)
@@ -70,6 +71,8 @@ enum SymbolSpecFiles {
         .deletingLastPathComponent()  // repository root
         .appendingPathComponent("Spec/fixtures")
 
+    static let writing = ProcessInfo.processInfo.environment["DEBRIS_WRITE_FIXTURES"] == "1"
+
     static func fixture(_ file: String) throws -> Data {
         try Data(contentsOf: fixturesURL.appendingPathComponent(file))
     }
@@ -78,7 +81,7 @@ enum SymbolSpecFiles {
         let url = fixturesURL.appendingPathComponent(file)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url)
+        try data.write(to: url, options: .atomic)
     }
 
     /// Two-space indents, `"key": value`, `{}`/`[]` when empty, and a final

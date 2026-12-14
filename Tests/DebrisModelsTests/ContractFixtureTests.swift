@@ -8,7 +8,7 @@ import Testing
 /// value, and must decode back to that value. A wire change that isn't
 /// reflected in the published fixtures fails here.
 @Suite struct ContractFixtureTests {
-    @Test(arguments: ContractFixtures.valid.map(\.file))
+    @Test(.disabled(if: SpecFiles.writing, "rewriting the fixtures"), arguments: ContractFixtures.valid.map(\.file))
     func validFixtureIsWhatTheSDKSends(file: String) throws {
         let entry = try #require(ContractFixtures.valid.first { $0.file == file })
         let published = try SpecFiles.fixture(file)
@@ -17,7 +17,7 @@ import Testing
         #expect(try entry.body.decodes(from: published))
     }
 
-    @Test(arguments: ContractFixtures.invalid.map(\.file))
+    @Test(.disabled(if: SpecFiles.writing, "rewriting the fixtures"), arguments: ContractFixtures.invalid.map(\.file))
     func invalidFixtureMatchesItsValue(file: String) throws {
         let entry = try #require(ContractFixtures.invalid.first { $0.file == file })
         let published = try SpecFiles.fixture(file)
@@ -42,7 +42,7 @@ import Testing
 
     /// Every generated fixture is in the manifest, and the manifest names no
     /// file that doesn't exist.
-    @Test func manifestListsEveryFixture() throws {
+    @Test(.disabled(if: SpecFiles.writing, "rewriting the fixtures")) func manifestListsEveryFixture() throws {
         struct Manifest: Decodable {
             struct Fixture: Decodable {
                 let file: String
@@ -61,8 +61,10 @@ import Testing
     }
 
     /// `DEBRIS_WRITE_FIXTURES=1 swift test --filter ContractFixtureTests`
-    /// rewrites the generated fixtures from the values above.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["DEBRIS_WRITE_FIXTURES"] == "1"))
+    /// rewrites the generated fixtures from the values above. The tests that
+    /// read them sit that run out, since they would race the writer; run
+    /// again without the variable to check.
+    @Test(.enabled(if: SpecFiles.writing))
     func writeFixtures() throws {
         for entry in ContractFixtures.valid + ContractFixtures.invalid {
             try SpecFiles.write(SpecFiles.prettyPrinted(try entry.body.wireBytes()), to: entry.file)
@@ -78,6 +80,9 @@ enum SpecFiles {
         .deletingLastPathComponent()  // repository root
         .appendingPathComponent("Spec/fixtures")
 
+    /// `DEBRIS_WRITE_FIXTURES=1`: rewrite the fixtures instead of checking them.
+    static let writing = ProcessInfo.processInfo.environment["DEBRIS_WRITE_FIXTURES"] == "1"
+
     static func fixture(_ file: String) throws -> Data {
         try Data(contentsOf: fixturesURL.appendingPathComponent(file))
     }
@@ -86,7 +91,7 @@ enum SpecFiles {
         let url = fixturesURL.appendingPathComponent(file)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url)
+        try data.write(to: url, options: .atomic)
     }
 
     /// Indents canonical (whitespace-free) JSON two spaces a level, with

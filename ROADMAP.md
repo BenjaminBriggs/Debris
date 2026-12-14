@@ -169,6 +169,7 @@ Done (2026-12-14):
   uploader and `debris-symbols` against a running server and Postgres.
 
 Next:
+
 - A schema-evolution policy: what may change within a `schemaVersion`, and
   how a backend learns of a new one.
 - The dashboard optional: an ingest-only deployment.

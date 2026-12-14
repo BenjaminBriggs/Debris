@@ -217,13 +217,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Select Xcode 27
         run: sudo xcode-select -s /Applications/Xcode_27.1.app
+      - name: Name the toolchain
+        id: toolchain
+        # In the cache key: a build from another Swift can't be reused.
+        run: echo "swift=$(swift --version 2>&1 | head -n 1 | shasum | cut -c 1-12)" >> "$GITHUB_OUTPUT"
       - name: Cache the server's SwiftPM build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: Server/.build
-          key: spm-${{ runner.os }}-e2e-${{ hashFiles('Server/Package.resolved') }}
+          key: spm-${{ runner.os }}-e2e-${{ steps.toolchain.outputs.swift }}-${{ hashFiles('Server/Package.resolved') }}
           restore-keys: |
-            spm-${{ runner.os }}-e2e-
+            spm-${{ runner.os }}-e2e-${{ steps.toolchain.outputs.swift }}-
       - name: Start Postgres 17
         run: |
           brew install postgresql@17

@@ -197,6 +197,52 @@ jobs:
           xcodebuild build -scheme Debris \
             -destination 'generic/platform=visionOS Simulator'
 
+  symbols-action:
+    # The upload-symbols action (upload-symbols/action.yml) as an adopter's
+    # workflow runs it, on an archive laid out as `xcodebuild archive`
+    # writes one (scripts/fixture-archive.sh), with Xcode's real dwarfdump,
+    # otool and nm. It only extracts; the end-to-end job uploads an archive
+    # to a running server.
+    name: "SDK: upload-symbols action (macOS)"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode 27
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app
+      - name: Build a fixture archive
+        run: scripts/fixture-archive.sh "$RUNNER_TEMP/Fixture.xcarchive"
+      - name: Extract its symbols with the action
+        uses: ./upload-symbols
+        with:
+          path: ${{ runner.temp }}/Fixture.xcarchive
+          output: ${{ runner.temp }}/symbols.json
+      - name: Check what the action extracted
+        run: |
+          json="$RUNNER_TEMP/symbols.json"
+          expect() {
+            actual=$(plutil -extract "$1" raw -o - "$json" 2>&1 || true)
+            if [ "$actual" != "$2" ]; then
+              echo "::error::$1 is '$actual', not '$2'"
+              exit 1
+            fi
+          }
+          # The version and build come from the archive's Info.plist.
+          expect appVersion 1.2.3
+          expect buildNumber 45
+          # One map per slice of the universal binary (plutil gives an
+          # array's count), each named after it and holding the local
+          # function only the dSYM keeps.
+          expect symbolMaps 2
+          expect symbolMaps.0.binaryName Fixture
+          expect symbolMaps.1.binaryName Fixture
+          helpers=$(grep -o '"_fixtureHelper"' "$json" | wc -l | tr -d ' ')
+          if [ "$helpers" != 2 ]; then
+            echo "::error::_fixtureHelper appears in $helpers maps, not 2"
+            exit 1
+          fi
+
   # ------------------------------------------------------------ End to end
 
   end-to-end:

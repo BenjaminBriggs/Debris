@@ -20,8 +20,9 @@ enum SVGChart {
     /// stretches to the card; the peak and the sparse axis labels are HTML
     /// around it, so text stays one size at any card width (inside a stretched
     /// viewBox it scaled with the card — 7px in a half-width card, 16px in a
-    /// full-width one). Every bar gets a native tooltip. `markClass` tints the
-    /// bars ("", "good", "danger") via the CSS `.mark` variants.
+    /// full-width one). Bars are square-cornered, like the rest of the pixel
+    /// brand. Every bar gets a native tooltip. `markClass` tints the bars
+    /// ("", "good", "danger") via the CSS `.mark` variants.
     static func columns(
         _ bars: [Bar], width: Double = 720, height: Double = 180, markClass: String = ""
     ) -> String {
@@ -43,14 +44,11 @@ enum SVGChart {
             let x = Double(index) * slot + (slot - barWidth) / 2
             let barHeight = max(plotHeight * Double(bar.count) / Double(maxCount), bar.count > 0 ? 2 : 0)
             let y = plotBottom - barHeight
-            let radius = min(4, barWidth / 2, barHeight)
             let barMark = bar.barClass.map { "mark \($0)" } ?? mark
             if bar.count > 0 {
                 marks += """
-                <path class="\(barMark)" d="M\(f(x)),\(f(plotBottom)) V\(f(y + radius)) \
-                Q\(f(x)),\(f(y)) \(f(x + radius)),\(f(y)) H\(f(x + barWidth - radius)) \
-                Q\(f(x + barWidth)),\(f(y)) \(f(x + barWidth)),\(f(y + radius)) V\(f(plotBottom)) Z">\
-                <title>\(escape(bar.label)): \(bar.count)</title></path>
+                <rect class="\(barMark)" x="\(f(x))" y="\(f(y))" width="\(f(barWidth))" height="\(f(barHeight))">\
+                <title>\(escape(bar.label)): \(bar.count)</title></rect>
                 """
             } else {
                 marks += """
@@ -114,13 +112,15 @@ enum SVGChart {
     }
 
     /// The daily "debris field" (diagnostics per day; the last day is today).
-    /// Each day is a column of fragments, each fragment standing for `unit`
-    /// reports — a round number picked so the busiest day needs at most
-    /// `maxRows`. A remainder is a shorter shard on top, tilted like the
-    /// wordmark's debris, so a column's height stays proportional to its
-    /// count. Today is still filling, so its fragments are outlined rather
-    /// than solid (a line chart plunged at its end). Exact counts ride on each
-    /// column's <title>; the key under the chart says what a fragment is worth.
+    /// Each day is a pile of square pixels, each standing for `unit` reports —
+    /// a round number picked so the busiest day needs at most `maxRows`. A
+    /// remainder is a shorter piece on top, so a pile's height stays
+    /// proportional to its count. Today is still filling: its pile is ash
+    /// (`partial`), and its top piece is the loose one — slipped half a pixel
+    /// sideways, in the accent, the same move as the wordmark's full stop
+    /// (`loose`; the slip is horizontal, so the pile's height is unchanged).
+    /// Exact counts ride on each column's <title>; the key under the chart
+    /// says what a pixel is worth.
     static func fragments(_ days: [Bar], maxRows: Int = 8) -> String {
         guard days.contains(where: { $0.count > 0 }) else {
             return #"<p class="empty">No data yet</p>"#
@@ -128,12 +128,10 @@ enum SVGChart {
         let peak = days.map(\.count).max() ?? 1
         let unit = fragmentUnit(peak: peak, maxRows: maxRows)
         let rows = (peak + unit - 1) / unit
-        let size = 20.0, gap = 4.0, pitch = size + gap, slot = 38.0
+        let size = 20.0, gap = 2.0, pitch = size + gap, slot = 38.0
         let headroom = 6.0
         let width = slot * Double(days.count)
         let height = headroom + Double(rows) * pitch - gap
-        // Fixed, varied tilts so shards scatter the same way on every render.
-        let tilts = [-11.0, 7.0, -4.0, 12.0, -8.0, 5.0, -13.0, 9.0]
 
         var columns = ""
         for (index, day) in days.enumerated() {
@@ -142,22 +140,24 @@ enum SVGChart {
             let x = Double(index) * slot + (slot - size) / 2
             let whole = day.count / unit
             let remainder = day.count % unit
-            var shapes = ""
-            for row in 0..<whole {
-                let y = height - Double(row) * pitch - size
-                shapes += #"<rect class="\#(fragment)" x="\#(f(x))" y="\#(f(y))" width="\#(f(size))" height="\#(f(size))" rx="3"/>"#
+            // (top, height) of each piece, bottom up.
+            var pieces: [(top: Double, height: Double)] = (0..<whole).map { row in
+                (height - Double(row) * pitch - size, size)
             }
             if remainder > 0 {
                 let shard = max(size * Double(remainder) / Double(unit), 4)
-                let y = height - Double(whole) * pitch - shard
-                let tilt = tilts[index % tilts.count]
+                pieces.append((height - Double(whole) * pitch - shard, shard))
+            }
+            var shapes = ""
+            for (offset, piece) in pieces.enumerated() {
+                let loose = isToday && offset == pieces.count - 1
                 shapes += """
-                <rect class="\(fragment)" x="\(f(x))" y="\(f(y))" width="\(f(size))" height="\(f(shard))" rx="2" \
-                transform="rotate(\(f(tilt)) \(f(x + size / 2)) \(f(y + shard / 2)))"/>
+                <rect class="\(loose ? "frag loose" : fragment)" x="\(f(loose ? x + size / 2 : x))" \
+                y="\(f(piece.top))" width="\(f(size))" height="\(f(piece.height))"/>
                 """
             }
             if day.count == 0 {
-                shapes = #"<rect class="frag-zero" x="\#(f(x))" y="\#(f(height - 2))" width="\#(f(size))" height="2" rx="1"/>"#
+                shapes = #"<rect class="frag-zero" x="\#(f(x))" y="\#(f(height - 2))" width="\#(f(size))" height="2"/>"#
             }
             let label = isToday ? "today so far" : day.label
             columns += "<g><title>\(escape(label)): \(grouped(day.count))</title>\(shapes)</g>"
@@ -166,7 +166,7 @@ enum SVGChart {
         let key = unit == 1 ? "1 report" : "\(grouped(unit)) reports"
         return """
         <div class="debris">\
-        <svg viewBox="0 0 \(f(width)) \(f(height))" role="img" \
+        <svg viewBox="0 0 \(f(width)) \(f(height))" role="img" shape-rendering="crispEdges" \
         aria-label="Reports per day, peak \(peak)" class="chart debris-plot">\(columns)</svg>\
         <div class="debris-axis"><span>\(escape(days.first?.label ?? ""))</span>\
         <span class="debris-key"><i></i>\(key)</span><span>Today</span></div>\
@@ -191,54 +191,83 @@ enum SVGChart {
         }
     }
 
-    /// Tiny inline trend line for table rows and cards — no axes, grid, or
-    /// labels; the adjacent text label (climbing/steady/falling) carries the
-    /// meaning, per the "never encode only in geometry" rule. Empty when the
-    /// series has no signal (the template shows an em dash instead).
+    /// Tiny inline trend for table rows and cards — no axes, grid, or labels;
+    /// the adjacent text label (climbing/steady/falling) carries the meaning,
+    /// per the "never encode only in geometry" rule. Empty when the series has
+    /// no signal (the template shows an em dash instead).
     ///
-    /// `tone` tints the line by direction (climbing/steady/falling/new — the
-    /// design colors trends by what they mean). No arrowhead: an arrow follows
-    /// the last segment's slope, so it pointed up beside "falling" whenever
-    /// the final day ticked up. The last point is today's partial bucket: a
-    /// faint dashed tail.
+    /// Drawn in solid pixels, the way Micro 5 draws a stroke: one column of
+    /// square pixels per day, lit at the day's level (the peak on the top
+    /// row, zero on the bottom one). Where neighbours differ by more than a
+    /// row, each fills half the step, so the line never breaks — a diagonal
+    /// as a pixel font draws one. The SVG is drawn at its own size and never
+    /// scaled, so the pixels stay whole; at `pixel: 4` they match the 44px
+    /// Micro 5 figures beside them.
+    ///
+    /// `tone` tints the line by direction (climbing/steady/falling/new). The
+    /// last day is today and still filling, as on the debris field: its half
+    /// of the step is faint (`spark-today`), and its own pixel is the loose
+    /// one, slipped half a pixel sideways in the accent (`spark-head`) — the
+    /// SVG is that much wider. No arrowhead: it followed the last day's slope
+    /// and could point up beside "falling".
     static func sparkline(
-        _ series: [Int], width: Double = 96, height: Double = 24, tone: String = ""
+        _ series: [Int], pixel: Int = 3, rows: Int = 8, tone: String = ""
     ) -> String {
         guard series.count > 1, series.contains(where: { $0 > 0 }) else { return "" }
-        let maxValue = max(series.max() ?? 1, 1)
-        let pad = 2.0
-        let plotW = width - pad * 2
-        let plotH = height - pad * 2
-        let stepX = plotW / Double(series.count - 1)
+        let peak = max(series.max() ?? 1, 1)
+        let levels = series.map { Int((Double($0) / Double(peak) * Double(rows - 1)).rounded()) }
+        // A two-point series is all history; from three, the last is today.
+        let today = series.count > 2 ? series.count - 1 : nil
+        let slip = today == nil ? 0 : pixel / 2
+        let width = series.count * pixel + slip
+        let height = rows * pixel
 
-        func point(_ index: Int) -> (Double, Double) {
-            (pad + Double(index) * stepX, pad + plotH * (1 - Double(series[index]) / Double(maxValue)))
+        /// Rows `low...high` of the column at `x`, as one block.
+        func block(_ x: Int, _ low: Int, _ high: Int) -> String {
+            "M\(x) \((rows - 1 - high) * pixel)h\(pixel)v\((high - low + 1) * pixel)h-\(pixel)z"
         }
-        let completeCount = series.count > 2 ? series.count - 1 : series.count
-        var line = ""
-        for index in 0..<completeCount {
-            let (x, y) = point(index)
-            line += index == 0 ? "M\(f(x)),\(f(y)) " : "L\(f(x)),\(f(y)) "
+        var line = "", faint = "", head = ""
+        for (index, level) in levels.enumerated() {
+            // The rows this day covers: its own, plus its half of any step to
+            // a neighbour (the lower day takes rows up to the midpoint, the
+            // higher one the rest).
+            var low = level, high = level
+            for neighbour in [index - 1, index + 1] where levels.indices.contains(neighbour) {
+                let other = levels[neighbour]
+                let mid = (level + other) / 2
+                if other > level { high = max(high, mid) }
+                if other < level { low = min(low, mid + 1) }
+            }
+            let x = index * pixel
+            if index == today {
+                // Today has one neighbour, so its step runs one way.
+                head = block(x + slip, level, level)
+                if low < level { faint = block(x, low, level - 1) }
+                if high > level { faint = block(x, level + 1, high) }
+            } else {
+                line += block(x, low, high)
+            }
         }
         let sparkClass = tone.isEmpty ? "spark" : "spark \(tone)"
-        var partial = ""
-        if completeCount < series.count {
-            let (fromX, fromY) = point(completeCount - 1)
-            let (toX, toY) = point(completeCount)
-            partial = #"<path class="\#(sparkClass) partial" d="M\#(f(fromX)),\#(f(fromY)) L\#(f(toX)),\#(f(toY))"/>"#
-        }
+        let todayPaths = today == nil ? "" :
+            (faint.isEmpty ? "" : #"<path class="spark-today" d="\#(faint)"/>"#)
+            + #"<path class="spark-head" d="\#(head)"/>"#
         return """
-        <svg viewBox="0 0 \(f(width)) \(f(height))" width="\(f(width))" height="\(f(height))" \
-        role="img" aria-label="Daily trend, peak \(maxValue)" class="chart sparkline">\
-        \(partial)<path class="\(sparkClass)" d="\(line)"/></svg>
+        <svg viewBox="0 0 \(width) \(height)" width="\(width)" height="\(height)" \
+        role="img" aria-label="Daily trend, peak \(peak)" shape-rendering="crispEdges" \
+        class="chart sparkline"><path class="\(sparkClass)" d="\(line)"/>\(todayPaths)</svg>
         """
     }
 
-    /// Donut of categorical shares (OS version, app version) with an inline
-    /// legend. Slices beyond the fifth fold into a neutral "rest" wedge. Emits
-    /// the whole `.donut-wrap` (svg + legend) so the template needs one
-    /// `#unsafeHTML`; every share is printed as text in the legend.
-    static func donut(_ bars: [Bar], centerLabel: String = "") -> String {
+    /// A waffle of categorical shares (OS version, app version): a 10 × 10
+    /// grid of pixels, one per percent, filled column by column from the
+    /// bottom left, beside a legend headed by the total. Slices beyond the
+    /// fourth fold into a neutral "Other". Cells are allotted by largest
+    /// remainder, so the grid always holds exactly 100 and the legend's
+    /// percentages are the cell counts. Emits the whole `.waffle-wrap` (svg +
+    /// legend) so the template needs one `#unsafeHTML`; every share is
+    /// printed as text in the legend.
+    static func waffle(_ bars: [Bar], total totalLabel: String = "") -> String {
         let total = bars.reduce(0) { $0 + $1.count }
         guard total > 0 else { return #"<p class="empty">No data yet</p>"# }
 
@@ -247,63 +276,48 @@ enum SVGChart {
         let rest = bars.dropFirst(4).reduce(0) { $0 + $1.count }
         if rest > 0 { slices.append(Bar(label: "Other", count: rest)) }
 
-        let size = 108.0
-        let cx = size / 2, cy = size / 2
-        let radius = size / 2 - 2
-        let hole = radius * 0.52
-        var arcs = ""
-        var legend = ""
-        var angle = -90.0  // 12 o'clock
-        for (index, slice) in slices.enumerated() {
-            let fraction = Double(slice.count) / Double(total)
-            let sweep = fraction * 360
-            let end = angle + sweep
-            let cls = index < 4 ? "s\(index + 1)" : "s-rest"
-            // A single full-circle slice can't be drawn as an arc; use a circle.
-            if slices.count == 1 {
-                arcs += #"<circle cx="\#(f(cx))" cy="\#(f(cy))" r="\#(f(radius))" class="\#(cls)"/>"#
-            } else {
-                let (x0, y0) = polar(cx, cy, radius, angle)
-                let (x1, y1) = polar(cx, cy, radius, end)
-                let large = sweep > 180 ? 1 : 0
-                arcs += """
-                <path class="\(cls)" d="M\(f(cx)),\(f(cy)) L\(f(x0)),\(f(y0)) \
-                A\(f(radius)),\(f(radius)) 0 \(large) 1 \(f(x1)),\(f(y1)) Z">\
-                <title>\(escape(slice.label)): \(pct(fraction))</title></path>
-                """
-            }
-            let dotName = index < 4 ? cls : "s-rest"
-            legend += """
-            <div class="row"><span class="dot \(dotName)"></span>\
-            <span class="name">\(escape(slice.label))</span>\
-            <span class="pct">\(pct(fraction))</span></div>
-            """
-            angle = end
+        let exact = slices.map { Double($0.count) * 100 / Double(total) }
+        var cells = exact.map { Int($0) }
+        let byRemainder = exact.indices.sorted {
+            exact[$0] - Double(cells[$0]) > exact[$1] - Double(cells[$1])
         }
-        let center = centerLabel.isEmpty ? "" :
-            #"<text x="\#(f(cx))" y="\#(f(cy + 4))" text-anchor="middle" class="value">\#(escape(centerLabel))</text>"#
+        for index in byRemainder.prefix(100 - cells.reduce(0, +)) { cells[index] += 1 }
+
+        let cell = 11.0, gap = 2.0, pitch = cell + gap
+        let side = 10 * pitch - gap
+        var groups = ""
+        var legend = ""
+        var filled = 0
+        for (index, slice) in slices.enumerated() {
+            let cls = index < 4 ? "s\(index + 1)" : "s-rest"
+            var rects = ""
+            for _ in 0..<cells[index] {
+                let column = filled / 10, row = filled % 10
+                rects += #"<rect x="\#(f(Double(column) * pitch))" y="\#(f(Double(9 - row) * pitch))" width="\#(f(cell))" height="\#(f(cell))"/>"#
+                filled += 1
+            }
+            if rects.isEmpty == false {
+                groups += #"<g class="\#(cls)"><title>\#(escape(slice.label)): \#(cells[index])%</title>\#(rects)</g>"#
+            }
+            legend += """
+            <div class="row"><span class="dot \(cls)"></span>\
+            <span class="name">\(escape(slice.label))</span>\
+            <span class="pct">\(cells[index])%</span></div>
+            """
+        }
+        let head = totalLabel.isEmpty ? "" :
+            #"<div class="waffle-total"><span class="label">Total</span><span class="n">\#(escape(totalLabel))</span></div>"#
 
         return """
-        <div class="donut-wrap">
-        <svg viewBox="0 0 \(f(size)) \(f(size))" width="\(f(size))" height="\(f(size))" \
-        role="img" aria-label="Share breakdown" class="chart">
-        \(arcs)<circle cx="\(f(cx))" cy="\(f(cy))" r="\(f(hole))" class="hole"/>\(center)
-        </svg>
-        <div class="donut-legend">\(legend)</div>
+        <div class="waffle-wrap">
+        <svg viewBox="0 0 \(f(side)) \(f(side))" width="\(f(side))" height="\(f(side))" \
+        role="img" aria-label="Share breakdown" shape-rendering="crispEdges" class="chart">\(groups)</svg>
+        <div class="waffle-legend">\(head)\(legend)</div>
         </div>
         """
     }
 
     // MARK: - Helpers
-
-    private static func polar(_ cx: Double, _ cy: Double, _ r: Double, _ degrees: Double) -> (Double, Double) {
-        let radians = degrees * .pi / 180
-        return (cx + r * cos(radians), cy + r * sin(radians))
-    }
-
-    private static func pct(_ fraction: Double) -> String {
-        String(format: "%.0f%%", fraction * 100)
-    }
 
     private static func f(_ value: Double) -> String {
         String(format: "%.1f", value)

@@ -584,7 +584,7 @@ enum StatsQueries {
     }
 
     /// The apps whose given version (normally `latestVersions`) has only
-    /// TestFlight reports, crash or metrics — the purple "beta" pill instead
+    /// TestFlight reports, crash or metrics — the dashed "beta" pill instead
     /// of "latest", as on the Releases page, so a beta's em-dash production
     /// figures read as "no production yet" rather than missing data. A NULL
     /// channel counts as production, as everywhere else.

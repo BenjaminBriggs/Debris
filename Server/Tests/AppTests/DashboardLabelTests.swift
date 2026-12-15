@@ -32,7 +32,7 @@ final class DashboardLabelTests: DashboardTestCase {
 
         let overview = try await page("/dashboard", cookie: cookie)
         XCTAssertTrue(overview.contains(#"<span class="badge pill-latest">2.0.0 latest</span>"#), overview)
-        // The subtitle says which figures are production-only.
+        // The page's Notes say which figures are production-only.
         XCTAssertTrue(overview.contains("Rates and crash counts are production builds"))
 
         let appPage = try await page("/dashboard?app=\(registeredApp.id!.uuidString)", cookie: cookie)

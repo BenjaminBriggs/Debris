@@ -165,13 +165,6 @@ extension DashboardHelpers {
         SVGChart.grouped(value)
     }
 
-    /// Compact count for tight spots like a donut's center ("5.9k", "12k").
-    func compactCount(_ value: Int) -> String {
-        if value >= 10_000 { return "\(value / 1000)k" }
-        if value >= 1000 { return String(format: "%.1fk", Double(value) / 1000) }
-        return "\(value)"
-    }
-
     /// Crash-free rate display class: the same thresholds as the release
     /// traffic light — green ≥ 99.5%, amber ≥ 98%, red below.
     func rateClass(_ rate: Double?) -> String {

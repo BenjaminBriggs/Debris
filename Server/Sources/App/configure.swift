@@ -81,6 +81,10 @@ func configure(_ app: Application) async throws {
     )
 
     app.views.use(.leaf)
+    // The nav's light/dark toggle: <html data-theme="#theme()"> and the
+    // form's return path (ThemeController.swift).
+    app.leaf.tags["theme"] = ThemeTag()
+    app.leaf.tags["currentPath"] = CurrentPathTag()
     // Replace Vapor's default stack: RouteLoggingMiddleware logs every
     // request (method + full URL) at info, and the default ErrorMiddleware
     // logs URL + User-Agent for every error. Security headers go outermost so

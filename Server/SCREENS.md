@@ -103,7 +103,9 @@ app in context:      [logo]  Overview  ┃ ◆ App Name │ Crashes  Releases �
   four buttons and CSS shows the one that fits: switching to the theme the
   system already uses sends `auto`, which clears the cookie and goes back
   to following the system. The page reads the choice as
-  `<html data-theme>` (`#theme()`), on the sign-in pages too.
+  `<html data-theme>` (`#theme()`), on the sign-in pages too. A page
+  rendered in answer to a POST (a form error, the show-once key) has no
+  toggle: it can't be returned to.
 - **email · Logout** far right. Logout stays a CSRF-checked POST, styled
   as a link.
 

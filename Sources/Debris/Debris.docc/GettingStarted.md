@@ -153,8 +153,15 @@ view. Symbol-level only; file/line resolution stays offline with your
 dSYMs.
 
 Only function names and offsets leave the machine, never the dSYMs, and
-uploading is optional: without symbols, frames read `binary + offset`. The
-README's Symbolication section details what is sent and how to leave
+uploading is optional: without symbols, frames read `binary + offset`. To
+read a crash either way, download its JSON from the crash page and name its
+frames on your machine, with file and line and nothing uploaded:
+
+```sh
+debris-symbols symbolicate crash-<id>.json MyApp.xcarchive
+```
+
+The README's Symbolication section details what is sent and how to leave
 binaries out, with recipes for GitHub Actions, Xcode Cloud, fastlane and an
 Xcode build phase.
 

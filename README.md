@@ -215,6 +215,9 @@ Crash call stacks arrive as `binary name + UUID + offset`. Uploading
 symbols is optional. With them, the dashboard names the function in each
 frame (symbol-level only; file/line stays offline). Without them, it still
 counts, groups and trends every crash, and frames read `binary + offset`.
+Either way, `debris-symbols symbolicate` names a crash's frames on your
+machine, with file and line, uploading nothing (see
+[Symbolicate on your machine](#symbolicate-on-your-machine)).
 
 Upload from the CI job that archives your app. Given the `.xcarchive`,
 `debris-symbols` uploads every dSYM in it (the app's, and each embedded
@@ -249,9 +252,9 @@ they're in the server's backups. To control that:
   warning rather than failing, so CI keeps working when a framework goes
   away.
 - **Send nothing.** The rest of Debris works without symbols. To read a
-  stack, symbolicate it yourself with `atos` and the build's dSYM: the
-  crash page's raw diagnostic JSON holds each frame's binary UUID and
-  offset into `__TEXT`.
+  crash, download its JSON from the crash page and name its frames on your
+  machine with `debris-symbols symbolicate` (see
+  [Symbolicate on your machine](#symbolicate-on-your-machine)).
 
 ### GitHub Actions
 
@@ -384,6 +387,35 @@ can never fail a build. Without it, failures exit 1. A build phase only sees
 its own target's dSYM, so prefer uploading the whole archive from CI, which
 covers frameworks and extensions too.
 
+### Symbolicate on your machine
+
+`debris-symbols symbolicate` names a crash's frames from the build's dSYMs,
+with file and line, on your machine. Nothing is uploaded, so it suits a team
+that keeps function names off the server, and it gives file and line, which
+the dashboard never shows, to a team that uploads. On the crash page, click
+**Download JSON**, then pass the file and the archive of the build that
+crashed:
+
+```console
+$ debris-symbols symbolicate crash-4F1C….json MyApp.xcarchive
+Thread 0 (attributed)
+  MyApp + 0x58e0  closure #1 in closure #2 in closure #1 in ContentView.body.getter (ContentView.swift:61)
+    MyApp + 0x56c4  closure #2 in closure #1 in ContentView.body.getter (ContentView.swift:60)
+      SwiftUICore + 0x126000
+```
+
+Frames match the dSYMs by binary UUID, and a frame in a binary you have no
+dSYM for, such as a system framework, keeps its `binary + offset`. Keep
+each release's archive, or at least its dSYMs: Xcode's Organizer keeps the
+archives you make yourself, but a CI build's need storing somewhere private.
+A dSYM from another build names nothing, and the command says so when a
+binary in the crash was built differently. It fails if no frame matched. `.dSYM` paths work in place of
+the archive, and `-` reads the JSON from stdin, so the crash page's raw
+diagnostic JSON can be pasted in (`pbpaste | debris-symbols symbolicate -
+MyApp.xcarchive`). It runs Xcode's `atos`, looking up return addresses one
+byte early as the dashboard does, so a frame names the line that made the
+call, not the line after it.
+
 ## Products
 
 | Product | Use |
@@ -405,8 +437,8 @@ app version/build, OS version and platform (e.g. `iOS 27.0` — no OS build
 number), hardware family (e.g. `iPhone15,3`), architecture, a TestFlight
 flag, and Low Power Mode state.
 Call stacks are **not symbolicated** on-device — upload symbol maps with
-`debris-symbols` (see [Symbolication](#symbolication)) or symbolicate offline
-with your dSYMs using the stored binary UUIDs and offsets.
+`debris-symbols`, or name a crash's frames on your machine with
+`debris-symbols symbolicate` (see [Symbolication](#symbolication)).
 
 Per report: the 30-day rotating install token described above (for distinct-
 device counts on the dashboard), nothing else identifying.

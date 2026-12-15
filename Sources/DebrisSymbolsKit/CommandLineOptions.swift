@@ -37,6 +37,9 @@ public struct CommandLineOptions: Equatable, Sendable {
           The symbols key is read from $\(apiKeyVariable); --api-key is the fallback.
           --upload requires https unless the host is localhost or --allow-insecure is given.
           --soft-fail turns every failure into a warning and exit status 0.
+
+        To read a crash on this machine instead, uploading nothing:
+               debris-symbols symbolicate <crash.json> <MyApp.xcarchive>   (see --help there)
         """
 
     public struct UsageError: Error, CustomStringConvertible {

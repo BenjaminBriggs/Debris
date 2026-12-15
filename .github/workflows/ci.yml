@@ -202,7 +202,9 @@ jobs:
     # workflow runs it, on an archive laid out as `xcodebuild archive`
     # writes one (scripts/fixture-archive.sh), with Xcode's real dwarfdump,
     # otool and nm. It only extracts; the end-to-end job uploads an archive
-    # to a running server.
+    # to a running server. Then `debris-symbols symbolicate` names a crash
+    # in that build from the archive with Xcode's real atos, as a team that
+    # uploads no symbols reads a stack.
     name: "SDK: upload-symbols action (macOS)"
     needs: changes
     if: needs.changes.outputs.sdk == 'true'
@@ -211,8 +213,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Select Xcode 27
         run: sudo xcode-select -s /Applications/Xcode_27.1.app
-      - name: Build a fixture archive
-        run: scripts/fixture-archive.sh "$RUNNER_TEMP/Fixture.xcarchive"
+      - name: Build a fixture archive, and a crash in it
+        run: scripts/fixture-archive.sh "$RUNNER_TEMP/Fixture.xcarchive" "$RUNNER_TEMP/crash.json"
       - name: Extract its symbols with the action
         uses: ./upload-symbols
         with:
@@ -240,6 +242,27 @@ jobs:
           helpers=$(grep -o '"_fixtureHelper"' "$json" | wc -l | tr -d ' ')
           if [ "$helpers" != 2 ]; then
             echo "::error::_fixtureHelper appears in $helpers maps, not 2"
+            exit 1
+          fi
+      - name: Symbolicate the crash on this machine
+        run: |
+          # The action's build directory, so this is already built.
+          scratch="$RUNNER_TEMP/debris-symbols-build"
+          swift build -c release --product debris-symbols --scratch-path "$scratch"
+          bin=$(swift build -c release --product debris-symbols --scratch-path "$scratch" --show-bin-path)
+          stack=$("$bin/debris-symbols" symbolicate "$RUNNER_TEMP/crash.json" "$RUNNER_TEMP/Fixture.xcarchive")
+          echo "$stack"
+          # Every frame in the app named with its line (the callers' looked
+          # up one byte early, so the line of the call), and the system
+          # frame, with no dSYM given, left as binary + offset.
+          for line in 'fixtureHelper (fixture.c:4)' 'fixtureEntry (fixture.c:6)' 'main (fixture.c:8)'; do
+            if ! grep -qF -- "$line" <<<"$stack"; then
+              echo "::error::symbolicate printed no '$line'"
+              exit 1
+            fi
+          done
+          if ! grep -qE '^ +libsystem_kernel\.dylib \+ 0x1210$' <<<"$stack"; then
+            echo "::error::symbolicate named the system frame, or dropped it"
             exit 1
           fi
 

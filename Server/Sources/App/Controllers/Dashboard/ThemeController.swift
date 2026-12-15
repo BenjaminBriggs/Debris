@@ -63,10 +63,16 @@ struct ThemeController: RouteCollection {
     }
 
     /// `back` when it is a dashboard path on this host; otherwise the
-    /// overview. Keeps the redirect from being pointed anywhere else.
+    /// overview. Keeps the redirect from being pointed anywhere else, and
+    /// from carrying anything but printable ASCII into the Location header:
+    /// URLComponents accepts a raw CR/LF (it percent-encodes it when
+    /// parsing), and the original string is what gets sent back.
+    /// `#currentPath()` only ever renders a request's already-encoded path
+    /// and query, which pass.
     static func returnPath(_ back: String?) -> String {
         guard
             let back, back.hasPrefix("/dashboard"),
+            back.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }),
             let components = URLComponents(string: back),
             components.scheme == nil, components.host == nil,
             components.path == "/dashboard" || components.path.hasPrefix("/dashboard/")
@@ -84,13 +90,14 @@ struct ThemeTag: LeafTag {
 }
 
 /// `#currentPath()` — the page's path and query, for the theme toggle's
-/// `back` field. Only a GET page can be returned to; a page rendered in
-/// answer to a POST (a form error, the show-once key) sends the reader to
-/// the overview instead. Escaped like any tag output.
+/// `back` field. Empty on a page rendered in answer to a POST (a form
+/// error, the show-once key page): that page can't be returned to, so the
+/// layout leaves the toggle out rather than navigate away from it and lose
+/// what it shows. Escaped like any tag output.
 struct CurrentPathTag: LeafTag {
     func render(_ ctx: LeafContext) throws -> LeafData {
         guard let request = ctx.request, request.method == .GET else {
-            return .string("/dashboard")
+            return .string("")
         }
         let url = request.url
         return .string(url.query.map { "\(url.path)?\($0)" } ?? url.path)

@@ -7,7 +7,7 @@
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <link rel="stylesheet" href="/styles.css?v=brand-5">
+    <link rel="stylesheet" href="/styles.css?v=brand-6">
 </head>
 <body>
     <header>
@@ -47,15 +47,18 @@
                 </details>
                 <!-- Light/dark toggle. Zero JS, so all four buttons are here and the CSS
                      shows the one that fits: a moon on a light page, a sun on a dark one.
-                     Switching to the system's own theme sends "auto" and clears the choice. -->
+                     Switching to the system's own theme sends "auto" and clears the choice.
+                     Left out on a page answering a POST, which can't be returned to. -->
+                #if(currentPath() != ""):
                 <form method="post" action="/dashboard/theme" class="nav-theme">
                     <input type="hidden" name="csrfToken" value="#(csrfToken)">
                     <input type="hidden" name="back" value="#currentPath()">
-                    <button type="submit" name="theme" value="dark" class="theme-btn to-dark" title="Dark theme" aria-label="Dark theme"><svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true" shape-rendering="crispEdges"><path d="M2 0h2v1h-2zM1 1h2v1h-2zM0 2h2v1h-2zM0 3h2v1h-2zM0 4h3v1h-3zM1 5h5v1h-5zM2 6h3v1h-3z"/></svg></button>
-                    <button type="submit" name="theme" value="auto" class="theme-btn to-dark-auto" title="Dark theme" aria-label="Dark theme"><svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true" shape-rendering="crispEdges"><path d="M2 0h2v1h-2zM1 1h2v1h-2zM0 2h2v1h-2zM0 3h2v1h-2zM0 4h3v1h-3zM1 5h5v1h-5zM2 6h3v1h-3z"/></svg></button>
-                    <button type="submit" name="theme" value="light" class="theme-btn to-light" title="Light theme" aria-label="Light theme"><svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true" shape-rendering="crispEdges"><path d="M3 0h1v1h-1zM1 1h1v1h-1zM5 1h1v1h-1zM2 2h3v1h-3zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM2 4h3v1h-3zM1 5h1v1h-1zM5 5h1v1h-1zM3 6h1v1h-1z"/></svg></button>
-                    <button type="submit" name="theme" value="auto" class="theme-btn to-light-auto" title="Light theme" aria-label="Light theme"><svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true" shape-rendering="crispEdges"><path d="M3 0h1v1h-1zM1 1h1v1h-1zM5 1h1v1h-1zM2 2h3v1h-3zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM2 4h3v1h-3zM1 5h1v1h-1zM5 5h1v1h-1zM3 6h1v1h-1z"/></svg></button>
+                    <button type="submit" name="theme" value="dark" class="theme-btn to-dark" title="Switch to dark theme" aria-label="Switch to dark theme"><svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true" shape-rendering="crispEdges"><path d="M2 0h2v1h-2zM1 1h2v1h-2zM0 2h2v1h-2zM0 3h2v1h-2zM0 4h3v1h-3zM1 5h5v1h-5zM2 6h3v1h-3z"/></svg></button>
+                    <button type="submit" name="theme" value="auto" class="theme-btn to-dark-auto" title="Switch to dark theme" aria-label="Switch to dark theme"><svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true" shape-rendering="crispEdges"><path d="M2 0h2v1h-2zM1 1h2v1h-2zM0 2h2v1h-2zM0 3h2v1h-2zM0 4h3v1h-3zM1 5h5v1h-5zM2 6h3v1h-3z"/></svg></button>
+                    <button type="submit" name="theme" value="light" class="theme-btn to-light" title="Switch to light theme" aria-label="Switch to light theme"><svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true" shape-rendering="crispEdges"><path d="M3 0h1v1h-1zM1 1h1v1h-1zM5 1h1v1h-1zM2 2h3v1h-3zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM2 4h3v1h-3zM1 5h1v1h-1zM5 5h1v1h-1zM3 6h1v1h-1z"/></svg></button>
+                    <button type="submit" name="theme" value="auto" class="theme-btn to-light-auto" title="Switch to light theme" aria-label="Switch to light theme"><svg width="14" height="14" viewBox="0 0 7 7" aria-hidden="true" shape-rendering="crispEdges"><path d="M3 0h1v1h-1zM1 1h1v1h-1zM5 1h1v1h-1zM2 2h3v1h-3zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM2 4h3v1h-3zM1 5h1v1h-1zM5 5h1v1h-1zM3 6h1v1h-1z"/></svg></button>
                 </form>
+                #endif
                 <span class="nav-email">#(email)</span>
                 <form method="post" action="/dashboard/logout" class="nav-logout-form">
                     <input type="hidden" name="csrfToken" value="#(csrfToken)">

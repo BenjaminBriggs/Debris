@@ -153,6 +153,10 @@ cookie is HttpOnly and SameSite=Lax; in production it is named
 dashboard cookie is `debris_theme` (light or dark, set by the nav's theme
 toggle; absent means follow the system).
 
+The dashboard needs a browser with CSS `light-dark()`: Safari 17.5,
+Chrome 123, Firefox 120 or later. Every color is a `light-dark()` pair, so
+an older browser renders the pages without their colors.
+
 Local dev uses the bundled `dex` service (see `dex/config.yaml`): log in as
 `admin@debris.dev` / `password`. Note: `*.localhost` resolves to 127.0.0.1 in
 browsers, but not always in `curl` — pass `--resolve auth.localhost:5557:127.0.0.1`

@@ -264,7 +264,8 @@ enum SVGChart {
     /// bottom left, beside a legend headed by the total. Slices beyond the
     /// fourth fold into a neutral "Other". Cells are allotted by largest
     /// remainder, so the grid always holds exactly 100 and the legend's
-    /// percentages are the cell counts. Emits the whole `.waffle-wrap` (svg +
+    /// percentages are the cell counts (a slice too small for a cell reads
+    /// "<1%"). Emits the whole `.waffle-wrap` (svg +
     /// legend) so the template needs one `#unsafeHTML`; every share is
     /// printed as text in the legend.
     static func waffle(_ bars: [Bar], total totalLabel: String = "") -> String {
@@ -299,10 +300,12 @@ enum SVGChart {
             if rects.isEmpty == false {
                 groups += #"<g class="\#(cls)"><title>\#(escape(slice.label)): \#(cells[index])%</title>\#(rects)</g>"#
             }
+            // A slice too small for a cell still has reports: "<1%", not "0%".
+            let share = cells[index] == 0 && slice.count > 0 ? "&lt;1%" : "\(cells[index])%"
             legend += """
             <div class="row"><span class="dot \(cls)"></span>\
             <span class="name">\(escape(slice.label))</span>\
-            <span class="pct">\(cells[index])%</span></div>
+            <span class="pct">\(share)</span></div>
             """
         }
         let head = totalLabel.isEmpty ? "" :

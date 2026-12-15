@@ -64,11 +64,11 @@ final class TrendDirectionTests: XCTestCase {
         let headline = OverviewController().trendHeadline(padded30: doubled, hasBaseline: true)
         XCTAssertEqual(headline.word, Trend.direction(of: doubled).rawValue)
         XCTAssertEqual(headline.word, "climbing")
-        XCTAssertEqual(headline.caption, "26 reports in the last 30 days, up 100% week on week")
+        XCTAssertEqual(headline.caption, "Up 100% week on week")
 
         let fresh = OverviewController().trendHeadline(padded30: doubled, hasBaseline: false)
         XCTAssertEqual(fresh.word, "new")
-        XCTAssertEqual(fresh.caption, "26 reports in the last 30 days, under two weeks of history to compare")
+        XCTAssertEqual(fresh.caption, "Under two weeks of history to compare")
     }
 
     func testSparklineEmptyWhenNoSignal() {
@@ -83,6 +83,28 @@ final class TrendDirectionTests: XCTestCase {
         let svg = SVGChart.sparkline([4, 4, 3, 1, 2, 5], tone: "falling")
         XCTAssertTrue(svg.contains("class=\"spark falling\""))
         XCTAssertFalse(svg.contains("marker"))
+    }
+
+    /// A line in solid pixels: a jump from the bottom row to the top is split
+    /// between the two days, so it never breaks; the SVG is drawn at its own
+    /// size, plus room for today's head, slipped half a pixel.
+    func testSparklineIsDrawnInPixels() {
+        let svg = SVGChart.sparkline([0, 7, 7])
+        XCTAssertTrue(svg.contains(#"viewBox="0 0 10 24" width="10" height="24""#))
+        // Day one fills rows 0–3, day two rows 4–7, today only its own.
+        XCTAssertTrue(svg.contains(#"<path class="spark" d="M0 12h3v12h-3zM3 0h3v12h-3z"/>"#))
+        XCTAssertTrue(svg.contains(#"<path class="spark-head" d="M7 0h3v3h-3z"/>"#))
+        XCTAssertFalse(svg.contains("spark-today"))
+
+        // Today's half of a fall is faint; its own row is the head.
+        let falling = SVGChart.sparkline([7, 7, 0])
+        XCTAssertTrue(falling.contains(#"<path class="spark-today" d="M6 12h3v9h-3z"/>"#))
+        XCTAssertTrue(falling.contains(#"<path class="spark-head" d="M7 21h3v3h-3z"/>"#))
+
+        // Two days are both history: no today, no head, no room for one.
+        let history = SVGChart.sparkline([1, 2], pixel: 4)
+        XCTAssertTrue(history.contains(#"width="8" height="32""#))
+        XCTAssertFalse(history.contains("spark-head"))
     }
 }
 

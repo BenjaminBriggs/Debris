@@ -35,8 +35,11 @@
     #endif
 </div>
 #endfor
-<p class="footnote">Rates count production builds only. A new group is one whose
-first report ever arrived this week; counting first appearances per version
-would credit old failures to new releases. All dates are day-coarse.</p>
+<details class="notes">
+<summary>Notes</summary>
+<p>Rates count production builds only. A new group is one whose first report
+ever arrived this week; counting first appearances per version would credit
+old failures to new releases. All dates are day-coarse.</p>
+</details>
 #endexport
 #endextend

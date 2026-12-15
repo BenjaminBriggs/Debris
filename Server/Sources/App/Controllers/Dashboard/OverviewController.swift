@@ -20,8 +20,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let bundleID: String
         /// "" when the app has no versioned reports yet (no pill).
         let latestVersion: String
-        /// "pill-latest" (teal) normally, "pill-beta" (violet) when the latest
-        /// version is TestFlight-only; "" leaves the default grey badge for an
+        /// "pill-latest" (solid moss) normally, "pill-beta" (dashed) when the
+        /// latest version is TestFlight-only; "" leaves the default grey badge for an
         /// app with no signal yet.
         let pillClass: String
         /// "latest", or "beta" for a TestFlight-only latest version — the
@@ -32,7 +32,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         /// "5,204 diagnostics, shipped 3d ago" / "registered 2026-03-03".
         let meta: String
         /// True when the app has neither sessions nor reports in the window:
-        /// the card collapses to an explainer instead of dashes everywhere.
+        /// the card collapses to a one-line "no reports yet" instead of
+        /// dashes everywhere.
         let degraded: Bool
         /// Production crash-free sessions, "" without a denominator.
         let prodRate: String
@@ -44,8 +45,6 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         /// 30-day reports sparkline, toned by direction; "" = no signal.
         let spark: String
         let trend: String
-        /// Grouped 30-day report count for the sparkline caption.
-        let reports30: String
         // Production count tiles (grouped for display).
         let crashes: String
         /// Crashes tile goes danger ink while the latest release regressed.
@@ -67,7 +66,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let totalOpenGroups: Int
         let totalRegressed: Int
         // Fleet diagnostics-per-day chart + its climbing/steady/falling
-        // headline ("5,921 reports in the last 30 days, up 6% week on week").
+        // headline ("Steady", "Up 6% week on week").
         let fleetChart: String
         let fleetTrend: String
         let fleetTrendCaption: String
@@ -79,7 +78,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
     }
 
     /// The single-app overview (nav selector → `?app=<id>`): a crash-free hero,
-    /// the app's latest release, distribution donuts, and its trend. Rates come
+    /// the app's latest release, distribution waffles, and its trend. Rates come
     /// from the same channel sums as the fleet view.
     struct SingleAppOverviewContext: Codable {
         let appName: String
@@ -120,9 +119,9 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         /// Horizontal bars tinted per kind — crash orange, hang amber, CPU
         /// teal… — matching the kind badges.
         let kindBars: String
-        let osDonut: String
+        let osWaffle: String
         let osFullBreakdown: String
-        let versionDonut: String
+        let versionWaffle: String
         let topGroups: [GroupRow]
         let activeTab: String
         let navApps: [NavApp]
@@ -263,9 +262,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
                 rateClass: rateClass(prodRateValue),
                 betaRate: betaRate,
                 sessions: sessionCount > 0 ? "\(groupedCount(sessionCount)) sessions" : "",
-                spark: SVGChart.sparkline(series, width: 156, height: 40, tone: trend.rawValue),
+                spark: SVGChart.sparkline(series, pixel: 4, tone: trend.rawValue),
                 trend: trend.rawValue,
-                reports30: groupedCount(reports30),
                 crashes: groupedCount(counts?.crashes ?? 0),
                 crashesClass: regressed > 0 ? "danger" : "",
                 ooms: groupedCount(counts?.ooms ?? 0),
@@ -313,34 +311,37 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         return try await req.view.render("dashboard", context)
     }
 
-    /// The trend word plus its caption ("224 reports in the last 30 days, up
-    /// 6% week on week") for a 30-day padded daily series ending today. The
-    /// word is `Trend.direction`'s — the last 7 complete days against the 7
-    /// before, the same rule as every app card and group row on the page —
-    /// so a headline can't say climbing while every app below says steady.
+    /// The trend word plus its caption ("Up 6% week on week") for a 30-day
+    /// padded daily series ending today. The 30-day total isn't repeated: the
+    /// ledger above the chart already shows it. The word is
+    /// `Trend.direction`'s — the last 7 complete days against the 7 before,
+    /// the same rule as every app card and group row on the page — so a
+    /// headline can't say climbing while every app below says steady.
     func trendHeadline(padded30: [Int], hasBaseline: Bool) -> (word: String, caption: String) {
         let complete = padded30.dropLast()
         let recent = complete.suffix(7).reduce(0, +)
         let prior = complete.dropLast(7).suffix(7).reduce(0, +)
         let word = Trend.direction(of: padded30, hasBaseline: hasBaseline).rawValue
-        var caption = "\(groupedCount(padded30.reduce(0, +))) reports in the last 30 days"
+        let caption: String
         if hasBaseline == false {
-            caption += ", under two weeks of history to compare"
+            caption = "Under two weeks of history to compare"
         } else if prior > 0 {
             let ratio = Double(recent) / Double(prior)
             let delta = Int((ratio - 1) * 100)
-            if ratio >= 3 { caption += ", about \(Int(ratio.rounded()))× the week before" }
-            else if delta > 0 { caption += ", up \(delta)% week on week" }
-            else if delta < 0 { caption += ", down \(-delta)% week on week" }
-            else { caption += ", level week on week" }
+            if ratio >= 3 { caption = "About \(Int(ratio.rounded()))× the week before" }
+            else if delta > 0 { caption = "Up \(delta)% week on week" }
+            else if delta < 0 { caption = "Down \(-delta)% week on week" }
+            else { caption = "Level week on week" }
         } else if recent > 0 {
-            caption += ", after a week with none"
+            caption = "After a week with none"
+        } else {
+            caption = "None in the last two weeks"
         }
         return (word, caption)
     }
 
     /// Builds the single-app overview. Reuses the fleet aggregates scoped to one
-    /// app; the distribution donuts and trend use the app-filtered queries.
+    /// app; the distribution waffles and trend use the app-filtered queries.
     private func singleAppOverview(
         _ req: Request, app: AppModel, navApps: [NavApp]
     ) async throws -> View {
@@ -444,14 +445,14 @@ struct OverviewController: RouteCollection, DashboardHelpers {
                     barClass: "kind-\($0.label)"
                 )
             }),
-            osDonut: SVGChart.donut(
+            osWaffle: SVGChart.waffle(
                 bars(osMajor),
-                centerLabel: compactCount(osMajor.reduce(0) { $0 + $1.count })
+                total: groupedCount(osMajor.reduce(0) { $0 + $1.count })
             ),
             osFullBreakdown: SVGChart.rows(bars(osFull)),
-            versionDonut: SVGChart.donut(
+            versionWaffle: SVGChart.waffle(
                 bars(byVersion),
-                centerLabel: compactCount(byVersion.reduce(0) { $0 + $1.count })
+                total: groupedCount(byVersion.reduce(0) { $0 + $1.count })
             ),
             topGroups: try await groupRows(groupSummaries, on: req.db, appID: appID),
             activeTab: "overview",

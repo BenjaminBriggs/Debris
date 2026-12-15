@@ -1465,10 +1465,10 @@ final class DashboardTests: XCTestCase {
             // Two open groups in the Groups tile.
             XCTAssertTrue(alphaCard.contains(">2</div>"))
 
-            // Bravo has no data at all: the degraded explainer, no rate.
+            // Bravo has no data at all: the one-line "no reports yet", no rate.
             let bravoCard = self.overviewCard(named: "Bravo", in: html)
             XCTAssertFalse(bravoCard.isEmpty)
-            XCTAssertTrue(bravoCard.contains("No session metrics in the window yet"))
+            XCTAssertTrue(bravoCard.contains("No reports yet"))
             XCTAssertFalse(bravoCard.contains("%"))
         })
     }
@@ -1567,7 +1567,7 @@ final class DashboardTests: XCTestCase {
             XCTAssertEqual(res.status, .ok)
             let card = self.overviewCard(named: "Alpha", in: res.body.string)
             XCTAssertFalse(card.isEmpty)
-            XCTAssertFalse(card.contains("No session metrics in the window yet"))
+            XCTAssertFalse(card.contains("No reports yet"))
             XCTAssertTrue(card.contains("&mdash;"))
             XCTAssertFalse(card.contains("cf good"))
             XCTAssertTrue(card.contains("trend-word new"))
@@ -1584,7 +1584,7 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(html.contains("big-trend new"))
             // Diagnostic OOM reports, not the metrics page's terminations.
             XCTAssertTrue(html.contains("Out-of-memory reports"))
-            XCTAssertTrue(html.contains("under two weeks of history to compare"))
+            XCTAssertTrue(html.contains("Under two weeks of history to compare"))
         })
     }
 
@@ -1627,7 +1627,7 @@ final class DashboardTests: XCTestCase {
         })
     }
 
-    func testSingleAppOverviewRendersHeroDonutsAndTopGroups() async throws {
+    func testSingleAppOverviewRendersHeroWafflesAndTopGroups() async throws {
         let alpha = AppModel(name: "Alpha", bundleID: "com.example.alpha")
         try await alpha.create(on: app.db)
 
@@ -1652,9 +1652,9 @@ final class DashboardTests: XCTestCase {
             XCTAssertTrue(html.contains("Alpha"))
             // Hero crash-free (production) at display size.
             XCTAssertTrue(html.contains("96.07%"))  // 98/102, truncated
-            // Distribution donuts are emitted (CSP-safe inline SVG, not
-            // conic-gradient) and their titles render.
-            XCTAssertTrue(html.contains("donut-wrap"))
+            // Distribution waffles are emitted (CSP-safe inline SVG) and
+            // their titles render.
+            XCTAssertTrue(html.contains("waffle-wrap"))
             XCTAssertTrue(html.contains("By kind"))
             // The nav is in app context, with the app name active.
             XCTAssertTrue(html.contains("nav-app is-active"))

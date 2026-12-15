@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>Releases</h1>
-        <div class="sub">Health of each version of #(appName), most recently reported first</div>
+        <div class="sub">Most recently reported first</div>
     </div>
     <div class="head-actions">
         <a class="aside" href="/dashboard/apps/#(appID)/metrics">Performance metrics</a>
@@ -13,7 +13,7 @@
 </div>
 
 <div class="card">
-    <div class="card-head"><h2>Reports by version</h2><span class="card-note">Beta-only versions in violet</span></div>
+    <div class="card-head"><h2>Reports by version</h2><span class="card-note">Beta-only versions in grey</span></div>
     #unsafeHTML(versionChart)
 </div>
 
@@ -78,18 +78,20 @@
         </div>
         <button type="submit" class="btn-primary">Set</button>
     </form>
-    <p class="footnote">The first <span class="mono">debris-symbols</span> upload
-    for a version stamps its release date automatically. A date set here
-    replaces it.</p>
+    <p class="footnote">Set automatically by the first <span class="mono">debris-symbols</span> upload; a date here replaces it.</p>
 </div>
 #endif
-<p class="footnote">Channel comes from the SDK flag on each report: a version
-shows <b>TestFlight</b> while it&rsquo;s beta-only and gains <b>Prod</b> once App
-Store builds report in. Adoption is each version&rsquo;s share of distinct
-production devices over the last 30 days (counted with the rotating install
-token, a day behind), and shows a dash until token-carrying clients report.
-Crash-free rates per version are on the
+<details class="notes">
+<summary>Notes</summary>
+<p>Channel comes from the SDK flag on each report: a version shows
+<b>TestFlight</b> while it&rsquo;s beta-only and gains <b>Prod</b> once App
+Store builds report in.</p>
+<p>Adoption is each version&rsquo;s share of distinct production devices over
+the last 30 days (counted with the rotating install token, a day behind), and
+shows a dash until token-carrying clients report.</p>
+<p>Crash-free rates per version are on the
 <a href="/dashboard/apps/#(appID)/metrics">performance metrics</a> page; they
 come from Apple&rsquo;s daily termination aggregates, not a launch ping.</p>
+</details>
 #endexport
 #endextend

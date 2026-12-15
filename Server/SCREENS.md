@@ -22,22 +22,43 @@ Global display rules:
   k-suppression floor render `<5`, never exact (privacy).
 - All dates are day-coarse; breadcrumb times are offsets from session start.
 
-Visual language (all in `Public/styles.css` tokens, light and dark):
+Visual language (all in `Public/styles.css` tokens, light and dark; each
+color token is a `light-dark()` pair, so the theme follows the system unless
+the reader picks one with the nav toggle):
 
-- **Type** — Bricolage Grotesque for headings and figures, Hanken Grotesk
-  for everything else (its digits are tabular, so tables line up without a
-  mono face), JetBrains Mono only for code: stack frames, signatures, bundle
-  IDs, CLI commands. Labels are sentence case.
-- **Tone** — crash-free rates are tinted green ≥ 99.5%, amber ≥ 98%, red
-  below, everywhere they appear; text uses the darker `-ink` variant of each
-  tone for contrast. Open is the quiet default state; only `regressed`
-  shouts.
+- **Brand** — night, chalk, moss and phosphor, with square corners. The
+  wordmark is Micro 5 capitals drawn as inline SVG ("DEBRIS."), its full
+  stop slipped half a pixel out of line in the accent. The mark is Micro
+  5's D with its last pixel slipped the same way; it is the favicon
+  (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`) and never appears
+  beside or before the wordmark. Moss is the accent on light surfaces,
+  phosphor on night ones. The nav bar is night in both themes.
+- **Type** — Archivo at 112% width for headings, nav, buttons and figures
+  (tabular digits); Geist for everything else; Geist Mono for the
+  small-capital labels, table heads and badges, and for code: stack frames,
+  signatures, bundle IDs, CLI commands. Micro 5 sets only a few headline
+  figures — the single-app crash-free rate, the fleet and metrics ledgers,
+  and the rate and counts in each fleet-overview app row — at multiples of
+  11px so its pixels stay whole. Labels are written in sentence case; the
+  small capitals are CSS.
+- **Tone** — crash-free rates are tinted green (moss, or phosphor in dark
+  mode) ≥ 99.5%, amber ≥ 98%, red below, everywhere they appear; text uses
+  the darker `-ink` variant of each tone for contrast. Open is the quiet
+  default state (an outlined badge); only `regressed` is filled.
 - **Ledger** — headline figures sit in one ruled strip rather than separate
   tiles.
-- **Debris field** — the diagnostics-per-day chart stacks fragments (each
-  worth a round number of reports, keyed under the chart), with a remainder
-  as a tilted shard on top; today's column is outlined because it is still
-  filling.
+- **Debris field** — the diagnostics-per-day chart piles square pixels
+  (each worth a round number of reports, keyed under the chart), with a
+  remainder as a shorter piece on top. Today's pile is ash because it is
+  still filling, and its top piece is the loose one: slipped half a pixel
+  sideways, in the accent.
+- **Buttons** — pixel boxes: a 2px edge whose corners notch like a pixel
+  font's.
+- **Copy** — figures lead. A page subtitle is a short fact (scope, window);
+  a caption appears only when it adds information (a figure, a target), not
+  to restate its label. A page's reference copy — definitions, the
+  production/TestFlight split, CLI how-tos — sits in one closed **Notes**
+  disclosure at its foot (`<details>`, no JS).
 
 ## Navigation
 
@@ -45,22 +66,22 @@ The nav is **app-first**: there is no app selector control — the all-apps
 Overview *is* the app switcher, and the tab row changes with context.
 
 ```
-no app in context:   [logo]  Overview                                    More ⌄   email · Logout
-app in context:      [logo]  Overview  ┃ ◆ App Name │ Crashes  Releases ┃ More ⌄   email · Logout
+no app in context:   [logo]  Overview                                    More ⌄  ☾  email · Logout
+app in context:      [logo]  Overview  ┃ ◆ App Name │ Crashes  Releases ┃ More ⌄  ☾  email · Logout
                                         └───────── app pill ───────────┘
 ```
 
-- **Overview** always links to `/dashboard`, the all-apps view. Its active
-  treatment is a bottom underline sitting on the bar's own border — the
-  only underline in the nav.
+- **Overview** always links to `/dashboard`, the all-apps view. Active, it
+  turns phosphor behind a small square — the only marker in the nav.
 - **The app pill** appears once an app is in context (`?app=<id>` rides the
-  URLs; there is no session-stored selection): a bordered rounded group
-  holding the **app name** (bold, with a leading teal fragment — a tilted
-  square from the wordmark — that always marks app context), a hairline divider, then **Crashes** and **Releases**.
-  Items inside the pill mark active with teal text + weight, never an
-  underline — everything inside the pill is "this app", Overview outside
+  URLs; there is no session-stored selection): a group with a notched 1px
+  outline holding the **app name** (bold, with a leading phosphor pixel
+  that always marks app context), a hairline divider, then **Crashes** and
+  **Releases**. Items inside the pill mark active with phosphor text, never
+  the square — everything inside the pill is "this app", Overview outside
   it is "all apps".
-- **App name** links to the app's overview; teal when that screen is open.
+- **App name** links to the app's overview; phosphor when that screen is
+  open.
 - **Crashes** links to the app's **groups list** (`/dashboard/groups?app=`)
   — groups are the unit of triage; the raw crash list is one click further
   ("See every crash" on the groups page). Active on the groups list/detail
@@ -69,7 +90,19 @@ app in context:      [logo]  Overview  ┃ ◆ App Name │ Crashes  Releases �
   (`/dashboard/apps/<id>/versions`). Active there and on the metrics page.
 - **More** (with a drawn chevron) sits in the right cluster before the email: a zero-JS
   `details`/`summary` menu holding the secondary screens — Digest, Apps,
-  Access, Ops. Its summary goes bold-ink while one of them is open.
+  Access, Ops. Its summary turns chalk while one of them is open. When the
+  bar doesn't fit on one line (a tablet, a long app name) the right cluster
+  wraps to its own line, still at the right edge; on a phone (≤ 700px) it
+  sits under the logo and the menu drops as a full-width panel under the
+  bar.
+- **Theme toggle** after More: a pixel moon on a light page, a pixel sun
+  on a dark one. A CSRF-checked POST to `/dashboard/theme` that sets the
+  `debris_theme` cookie (light or dark, a year, HttpOnly) and returns to
+  the page (`back`, kept to `/dashboard` paths). Zero JS, so the form holds
+  four buttons and CSS shows the one that fits: switching to the theme the
+  system already uses sends `auto`, which clears the cookie and goes back
+  to following the system. The page reads the choice as
+  `<html data-theme>` (`#theme()`), on the sign-in pages too.
 - **email · Logout** far right. Logout stays a CSRF-checked POST, styled
   as a link.
 
@@ -93,30 +126,34 @@ The landing page and the app switcher.
 
 Shows: a **fleet ledger** of four figures — fleet crash-free sessions
 (production session sums weighted across every app, tinted by the traffic
-thresholds), diagnostics (30 days), open groups, regressed count — then the
+thresholds), diagnostics (30 days), open groups, regressed count, each
+uncaptioned (Notes defines them) — then the
 **Apps** list, one row per app in a single card (paginated at 50), each a
 four-column grid:
 
-- **identity** — name, a `version latest` pill (teal; grey before the app
+- **identity** — name, a `version latest` pill (moss; grey before the app
   has signal), a red `regressed n` badge when the latest release brought a
   group back, bundle id, and "N diagnostics, shipped 3d ago" (release
   marker; falls back to the registration date).
-- **crash-free sessions** — the app-wide production rate at display size,
+- **crash-free sessions** — the app-wide production rate in Micro 5,
   tinted green ≥ 99.5% / amber ≥ 98% / red below, with the TestFlight rate
   and production session count as separate labeled figures — beta never
   blends into the headline.
-- **reports, 30 days** — a sparkline tinted by direction (climbing orange /
-  falling green / steady and new neutral), captioned "Climbing, 2,190
-  total". No arrowhead: it followed the last day's slope and could point
-  up beside "falling".
+- **reports, 30 days** — a sparkline in solid 4px pixels (one column per
+  day, the pixel of the Micro 5 figures beside it), tinted by direction
+  (climbing red / falling green / steady and new neutral), captioned with
+  the trend word alone (the identity column already gives the total).
+  Today is still filling, as on the debris field: its half of the step is
+  faint and its own pixel slips half a pixel in the accent. No arrowhead:
+  it followed the last day's slope and could point up beside "falling".
 - **counts** — production crashes (red ink while regressed), OOMs, open
-  groups.
+  groups, in Micro 5.
 
 An app with neither sessions nor reports collapses the last three columns
-into a "no session metrics yet" explainer. The whole row links to the
-app's overview. Below the list: the fleet **diagnostics-per-day** debris
-field under a Climbing/Steady/Falling/New headline and a "5,921 reports in
-the last 30 days, up 6% week on week" caption.
+into a one-line "No reports yet" note. The whole row links to the app's
+overview. Below the list: the fleet **diagnostics-per-day** debris field
+under a Climbing/Steady/Falling/New headline and an "Up 6% week on week"
+caption (the ledger already gives the 30-day total).
 
 Every trend word on every page follows one rule (`Trend`): the last 7
 complete days against the 7 before — today is still filling, so it's left
@@ -140,8 +177,9 @@ TestFlight" caption, never blended); the **diagnostics-per-day** debris
 field with the same trend headline as the fleet page; **top crash groups**
 for this app (direction-tinted trend sparkline, k-floored users column, a
 "View all groups" link, links carrying the app scope); then **by-kind bars**
-(each bar tinted like its kind badge), **OS-major / app-version donuts**
-with the total in the hole, and an uncapped full-OS-version breakdown.
+(each bar tinted like its kind badge), **OS-major / app-version waffles**
+(one pixel per percent) with the total heading the legend, and an uncapped
+full-OS-version breakdown.
 
 ## Crashes (groups list) — `/dashboard/groups?app=<id>`
 
@@ -154,10 +192,10 @@ exception names, non-fatal messages/keys, and stack binary names — a group
 matches when any member report matches; signatures are deliberately not
 searchable), a "See every crash" link, and a **CSV export** honoring the
 current filters. Rows: title (sample summary), kind and state badges,
-**assignee**, 30-day trend sparkline with direction label, estimated count,
-distinct users (k-floored, em dash for pre-token clients), versions,
-first/last seen. Resolved and ignored rows render dimmed so open work reads
-first. Paginated at 50.
+**assignee**, 30-day trend sparkline (solid 3px pixels) with direction
+label, estimated count, distinct users (k-floored, em dash for pre-token
+clients), versions, first/last seen. Resolved and ignored rows render
+dimmed so open work reads first. Paginated at 50.
 
 ## All crashes — `/dashboard/crashes?app=<id>`
 
@@ -212,9 +250,9 @@ distinct groups, groups that first appeared in that version, adoption
 (device share of distinct production tokens), release date (stamped by the
 first `debris-symbols` upload or set manually — admin form), and **symbols
 coverage** (uploaded binary count, or a "no maps" badge). The latest
-release carries a teal `latest` pill; a TestFlight-only version carries a
-purple `beta` pill instead, and its bar on the reports-by-version chart
-takes the same purple. Crash counts link into the app-scoped crashes list;
+release carries a solid moss `latest` pill; a TestFlight-only version
+carries a dashed `beta` pill instead, and its bar on the reports-by-version
+chart is ash. Crash counts link into the app-scoped crashes list;
 CSV export; link to the performance metrics page.
 
 ## Metrics — `/dashboard/apps/<id>/metrics`

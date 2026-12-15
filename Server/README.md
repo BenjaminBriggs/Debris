@@ -149,7 +149,9 @@ routes run the sessions middleware — an API request carrying a session
 cookie never creates a row — and expired sessions are purged hourly. The
 cookie is HttpOnly and SameSite=Lax; in production it is named
 `__Host-debris_session`, which browsers only accept Secure, host-only, and
-`Path=/`. The pre-login session is deleted at sign-in.
+`Path=/`. The pre-login session is deleted at sign-in. The only other
+dashboard cookie is `debris_theme` (light or dark, set by the nav's theme
+toggle; absent means follow the system).
 
 Local dev uses the bundled `dex` service (see `dex/config.yaml`): log in as
 `admin@debris.dev` / `password`. Note: `*.localhost` resolves to 127.0.0.1 in
@@ -522,6 +524,6 @@ the context). Images are only published after the test job passes.
 
 ## License
 
-MIT — see [LICENSE](../LICENSE). The dashboard's bundled fonts (Bricolage
-Grotesque, Hanken Grotesk, JetBrains Mono) are under the SIL Open Font
+MIT — see [LICENSE](../LICENSE). The dashboard's bundled fonts (Archivo,
+Geist, Geist Mono, Micro 5; Latin subsets) are under the SIL Open Font
 License 1.1; each font's license sits beside it in `Public/fonts/`.

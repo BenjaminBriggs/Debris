@@ -87,6 +87,9 @@
         #endif
     </nav>
 </div>
-<p class="footnote">Dates are day-coarse by design: Debris never stores the minute a user crashed.</p>
+<details class="notes">
+<summary>Notes</summary>
+<p>Dates are day-coarse by design: Debris never stores the minute a user crashed.</p>
+</details>
 #endexport
 #endextend

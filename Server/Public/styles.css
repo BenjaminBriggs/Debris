@@ -1,96 +1,126 @@
 /* Debris dashboard. Vendored, self-contained: self-hosted fonts (Public/fonts),
    inline SVG for charts, no external requests — CSP is default-src 'self' with
    no inline styles, so every visual pattern is a class here. Colors are the
-   tokens below; the dark theme overrides the same tokens under
-   prefers-color-scheme at the end of the file.
+   tokens below, each a light-dark() pair: the theme follows the system
+   unless the reader picks one with the nav toggle.
 
-   Type roles: Bricolage Grotesque for headings and figures (its optical-size
-   axis tightens it at display sizes), Hanken Grotesk for everything else (its
-   figures are tabular, so tables line up without a mono face), JetBrains Mono
-   only for things that are code — stack frames, signatures, bundle IDs, CLI
-   commands. Labels are sentence case. Tone colors come in pairs: the base
-   value paints marks and fills, the -ink value is the text-contrast variant. */
+   Brand: night, chalk, moss and phosphor, square corners, and pixels. The
+   wordmark is Micro 5 capitals drawn as SVG in the templates; its full stop
+   slips half a pixel out of line and takes the accent. Moss is the accent on
+   light surfaces, phosphor on night ones. The nav bar is night in both
+   themes.
+
+   Type roles: Archivo at 112% width for headings, nav, buttons and figures;
+   Geist for reading; Geist Mono for labels (small capitals) and for things
+   that are code — stack frames, signatures, bundle IDs, CLI commands. Micro 5
+   only for a handful of headline figures, at multiples of 11px so its pixels
+   stay whole. Tone colors come in pairs: the base value paints marks and
+   fills, the -ink value is the text-contrast variant. */
 
 @font-face {
-    font-family: 'Bricolage Grotesque';
-    src: url('/fonts/bricolage-grotesque.woff2') format('woff2');
-    font-weight: 200 800;
+    font-family: 'Archivo';
+    src: url('/fonts/archivo.woff2') format('woff2');
+    font-weight: 100 900;
+    font-stretch: 62% 125%;
     font-display: swap;
 }
 @font-face {
-    font-family: 'Hanken Grotesk';
-    src: url('/fonts/hanken-grotesk.woff2') format('woff2');
+    font-family: 'Geist';
+    src: url('/fonts/geist.woff2') format('woff2');
     font-weight: 100 900;
     font-display: swap;
 }
 @font-face {
-    font-family: 'JetBrains Mono';
-    src: url('/fonts/jetbrains-mono.woff2') format('woff2');
-    font-weight: 400 800;
+    font-family: 'Geist Mono';
+    src: url('/fonts/geist-mono.woff2') format('woff2');
+    font-weight: 100 900;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Micro 5';
+    src: url('/fonts/micro-5.woff2') format('woff2');
+    font-weight: 400;
     font-display: swap;
 }
 
 :root {
-    color-scheme: light;
+    /* Every color token is a light-dark() pair, so the theme is this one
+       property: the system's choice, unless the reader picked one with the
+       nav toggle (html[data-theme], set from a cookie). */
+    color-scheme: light dark;
 
-    --surface-page: #f0f2f3;
-    --surface-card: #ffffff;
-    --surface-nav: #ffffff;
-    --surface-inset: #f6f7f8;
-    --surface-sunk: #eceff1;
-    --row-hover: #f7f9f9;
+    --surface-page: light-dark(#f2f2ec, #0b0c0b);
+    --surface-card: light-dark(#ffffff, #121310);
+    --surface-inset: light-dark(#f7f7f2, #171814);
+    --surface-sunk: light-dark(#ecece4, #1f201b);
+    --row-hover: light-dark(#f8f8f3, #161713);
 
-    --border: #dce2e6;
-    --border-soft: #eaeef0;
-    --border-strong: #c5cdd3;
+    --border: light-dark(#ddddd4, #272922);
+    --border-soft: light-dark(#e9e9e1, #1d1e1a);
+    --border-strong: light-dark(#c9cbc2, #3a3c35);
+    /* The heavy rule under table heads. */
+    --rule: light-dark(#0b0c0b, #8a8c86);
 
-    --text-primary: #172026;
-    --text-secondary: #3a464e;
-    --text-muted: #5d6971;
-    --text-faint: #7b858d;
+    --text-primary: light-dark(#0b0c0b, #f2f2ec);
+    --text-secondary: light-dark(#2a2b27, #c9cbc2);
+    --text-muted: light-dark(#5c5e58, #9a9c95);
+    --text-faint: light-dark(#7d7f79, #6e7069);
 
-    --accent: #2f6d70;
-    --accent-hover: #24575a;
-    --accent-wash: #e5f0ef;
+    --accent: light-dark(#4d6b00, #c8f03c);
+    --accent-hover: light-dark(#3a5100, #ddf77a);
+    --accent-wash: light-dark(#eef3dd, #1d2410);
+    /* Text on an accent fill. */
+    --on-accent: light-dark(#ffffff, #0b0c0b);
+    /* Text on a danger fill (the regressed badge, the failing verdict). */
+    --on-danger: light-dark(#ffffff, #1a0806);
 
-    --nav-muted: #56626a;
-    --pill-bg: #eef4f3;
-    --pill-border: #d3dfdd;
+    /* The nav bar: night in both themes, phosphor for what's active. */
+    --nav-bg: #0b0c0b;
+    --nav-line: light-dark(#2e3028, #272922);
+    --nav-text: #b9bbb3;
+    --nav-strong: #f2f2ec;
+    --nav-accent: #c8f03c;
+    --nav-pill: #15160f;
+    --nav-hover: #22241c;
 
-    --good: #3d8f6b;
-    --good-ink: #2a7453;
-    --good-wash: #e4f2ea;
-    --warn: #d6a531;
-    --warn-ink: #8c680b;
-    --warn-wash: #f8efd6;
-    --danger: #e0632e;
-    --danger-ink: #b5461a;
-    --danger-wash: #fcebe2;
-    --slate-ink: #48698a;
-    --slate-wash: #e7eef5;
-    --violet-ink: #5b57a0;
-    --violet-wash: #eeedf8;
+    --good: light-dark(#4d6b00, #b4dc2e);
+    --good-ink: light-dark(#4d6b00, #c8f03c);
+    --warn: light-dark(#d98e04, #e9a93a);
+    --warn-ink: light-dark(#8f5500, #f2b955);
+    --danger: light-dark(#c8291d, #f0604f);
+    --danger-ink: light-dark(#b3261b, #ff7b6b);
+    --danger-wash: light-dark(#fbe7e4, #2e1512);
 
-    --input-bg: #ffffff;
-    --focus: #2f6d70;
+    --btn-primary-bg: light-dark(#0b0c0b, #c8f03c);
+    --btn-primary-hover: light-dark(#2a2b27, #ddf77a);
+    --btn-primary-fg: light-dark(#f2f2ec, #0b0c0b);
 
-    /* Categorical series ramp — shared with SVGChart.swift via these vars. */
-    --series-1: #2f6d70;
-    --series-2: #6ba7aa;
-    --series-3: #a9cccd;
-    --series-4: #5a7c9e;
-    --series-5: #6d6aad;
+    --input-bg: light-dark(#ffffff, #161713);
+    --focus: light-dark(#4d6b00, #c8f03c);
 
-    --radius-card: 12px;
-    --radius-ctl: 8px;
-    --radius-badge: 5px;
-    --shadow-card: 0 1px 2px rgba(23, 32, 38, 0.04);
-    --shadow-pop: 0 14px 36px rgba(23, 32, 38, 0.14);
+    /* Categorical series ramp — ink, moss, ash, fill — shared with
+       SVGChart.swift via these vars. Series 5 (beta builds, app-launch
+       reports) is ash. */
+    --series-1: light-dark(#0b0c0b, #e4e5de);
+    --series-2: light-dark(#4d6b00, #c8f03c);
+    --series-3: light-dark(#8a8c86, #7d7f79);
+    --series-4: light-dark(#c9cbc2, #4a4c45);
+    --series-5: light-dark(#8a8c86, #7d7f79);
+    --series-rest: light-dark(#ecece4, #272922);
 
-    --font-disp: 'Bricolage Grotesque', system-ui, sans-serif;
-    --font-body: 'Hanken Grotesk', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --radius-card: 0;
+    --radius-ctl: 0;
+    --radius-badge: 0;
+    --shadow-card: none;
+    --shadow-pop: 0 14px 36px light-dark(rgba(11, 12, 11, 0.18), rgba(0, 0, 0, 0.6));
+
+    --font-pixel: 'Micro 5', 'Geist Mono', monospace;
+    --font-disp: 'Archivo', system-ui, sans-serif;
+    --font-body: 'Geist', system-ui, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 
@@ -103,110 +133,141 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
-.disp { font-family: var(--font-disp); letter-spacing: -0.01em; }
+.disp { font-family: var(--font-disp); font-stretch: 112%; letter-spacing: -0.01em; }
 code, pre, .mono { font-family: var(--font-mono); }
 code, .mono { font-size: 0.92em; }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--accent-hover); text-decoration: underline; text-underline-offset: 3px; }
 
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ---- Nav ------------------------------------------------------------- */
+/* A night bar in both themes. Nav type is Archivo, sentence case; whatever
+   is active turns phosphor. */
 
 header {
-    background: var(--surface-nav);
-    border-bottom: 1px solid var(--border);
+    background: var(--nav-bg);
+    border-bottom: 1px solid var(--nav-line);
 }
+header :focus-visible { outline-color: var(--nav-accent); }
 
-/* Bar: 15px vertical padding — the Overview underline's -17px margin below
-   is derived from it as -(padding-bottom + border). */
+/* The bar wraps whenever it doesn't fit (a long app name, a tablet): the
+   right cluster drops to its own line and stays at the right edge, so the
+   More menu still opens on-screen. */
 nav.nav {
     max-width: 1240px;
     margin: 0 auto;
-    padding: 15px 32px;
+    padding: 16px 32px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 12px 16px;
 }
 
 .nav-left { display: flex; align-items: center; gap: 30px; min-width: 0; }
 .nav-group { display: flex; align-items: center; gap: 22px; min-width: 0; }
 
-nav .brand { display: flex; align-items: center; color: var(--text-primary); }
+nav .brand { display: flex; align-items: center; color: var(--nav-strong); }
 nav .brand:hover { text-decoration: none; }
-nav .brand svg { display: block; height: 26px; width: auto; }
+nav .brand svg { display: block; height: 22px; width: auto; }
 
-/* Inline wordmark: the name inherits the theme's text color; the debris
-   fragments use brand tokens so both flip in dark mode. */
-.brand svg text { fill: currentColor; }
-.wm-teal { fill: var(--accent); }
-.wm-teal2 { fill: var(--series-2); }
-.wm-orange { fill: var(--danger); }
+/* The wordmark: Micro 5 capitals drawn on their pixel grid. The letters take
+   the text color around them; the full stop takes the accent. */
+.wordmark .wm { fill: currentColor; }
+.wordmark .wm-dot { fill: var(--nav-accent); }
 
-/* Overview: the one global tab. Its active treatment is the underline,
-   pulled down onto the bar's own bottom border. */
-.nav-link { font-size: 14px; font-weight: 500; color: var(--nav-muted); }
-.nav-link:hover { color: var(--text-primary); text-decoration: none; }
-.nav-link.is-active {
+.nav-link, .nav-tab, .nav-app, .nav-more > summary, .nav-menu a, .nav-right button.nav-logout {
+    font-family: var(--font-disp);
+    font-stretch: 112%;
+    font-size: 14px;
     font-weight: 600;
-    color: var(--text-primary);
-    border-bottom: 2px solid var(--accent);
-    padding-bottom: 16px;
-    margin-bottom: -17px;
+    line-height: 1;
 }
 
-/* The app pill: everything inside it is "this app". Active items inside
-   use teal + weight — never the underline. */
+/* Overview: the one global tab. Active, it turns phosphor behind a small
+   square — the only marker in the nav. */
+.nav-link { display: inline-flex; align-items: center; gap: 7px; color: var(--nav-text); white-space: nowrap; }
+.nav-link:hover { color: var(--nav-strong); text-decoration: none; }
+.nav-link.is-active { color: var(--nav-accent); }
+.nav-link.is-active::before { content: ""; width: 5px; height: 5px; background: currentColor; flex: none; }
+
+/* The app pill: everything inside it is "this app". A stepped 1px outline
+   (four offset shadows, so the corners notch like a pixel box). Active items
+   inside turn phosphor. */
 .nav-pill {
     display: flex;
     align-items: center;
     gap: 14px;
-    background: var(--pill-bg);
-    border: 1px solid var(--pill-border);
-    border-radius: 10px;
-    padding: 6px 14px;
+    background: var(--nav-pill);
+    box-shadow: 0 -1px 0 0 var(--nav-line), 0 1px 0 0 var(--nav-line),
+        -1px 0 0 0 var(--nav-line), 1px 0 0 0 var(--nav-line);
+    padding: 8px 12px;
     min-width: 0;
 }
 .nav-app {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--text-primary);
+    font-weight: 650;
+    color: var(--nav-strong);
     white-space: nowrap;
 }
-.nav-app:hover { text-decoration: none; }
-.nav-app.is-active { color: var(--accent); }
-/* App context mark: a single debris fragment from the wordmark, always teal. */
+.nav-app:hover { color: var(--nav-accent); text-decoration: none; }
+.nav-app.is-active { color: var(--nav-accent); }
+/* App context mark: one phosphor pixel, always. */
 .nav-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 1.5px;
-    background: var(--accent);
-    transform: rotate(12deg);
+    width: 6px;
+    height: 6px;
+    background: var(--nav-accent);
     flex: none;
 }
-.nav-pill-div { width: 1px; height: 16px; background: var(--pill-border); }
-.nav-tab { font-size: 14px; font-weight: 500; color: var(--nav-muted); }
-.nav-tab:hover { color: var(--text-primary); text-decoration: none; }
-.nav-tab.is-active { font-weight: 600; color: var(--accent); }
+.nav-pill-div { width: 1px; height: 14px; background: var(--nav-line); }
+.nav-tab { color: var(--nav-text); white-space: nowrap; }
+.nav-tab:hover { color: var(--nav-strong); text-decoration: none; }
+.nav-tab.is-active { color: var(--nav-accent); }
 
-.nav-right { display: flex; align-items: center; gap: 18px; }
-.nav-email { font-size: 13px; color: var(--text-muted); }
+.nav-right { display: flex; align-items: center; gap: 22px; margin-left: auto; }
+.nav-email { font: 11px var(--font-mono); color: var(--nav-text); }
 .nav-logout-form { display: flex; }
 /* A button, not an anchor: logout stays a CSRF-checked POST, styled as a link. */
 .nav-right button.nav-logout {
     background: none;
     border: none;
+    box-shadow: none;
     height: auto;
+    margin: 0;
     padding: 0;
-    font: 600 13px var(--font-body);
-    color: var(--accent);
+    color: var(--nav-text);
 }
-.nav-right button.nav-logout:hover { background: none; color: var(--accent-hover); text-decoration: underline; text-underline-offset: 3px; }
+.nav-right button.nav-logout:hover { background: none; color: var(--nav-strong); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Light/dark toggle: a pixel moon on a light page, a pixel sun on a dark one.
+   Zero JS, so the form holds four submit buttons and these rules show the
+   one that fits the theme on screen and the system's own; switching to the
+   system's theme sends "auto", which clears the reader's choice. */
+.nav-theme { display: flex; }
+.nav-right button.theme-btn {
+    display: none;
+    background: none;
+    border: none;
+    box-shadow: none;
+    height: auto;
+    margin: 0;
+    padding: 2px;
+    color: var(--nav-text);
+}
+.nav-right button.theme-btn:hover { background: none; color: var(--nav-accent); }
+.theme-btn svg { display: block; fill: currentColor; }
+@media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) .nav-right button.to-dark,
+    :root[data-theme="dark"] .nav-right button.to-light-auto { display: block; }
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .nav-right button.to-light,
+    :root[data-theme="light"] .nav-right button.to-dark-auto { display: block; }
+}
 
 /* Zero-JS More menu: native details/summary with a drawn chevron. */
 .nav-more { position: relative; }
@@ -216,9 +277,7 @@ nav .brand svg { display: block; height: 26px; width: auto; }
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--nav-muted);
+    color: var(--nav-text);
 }
 .nav-more > summary::-webkit-details-marker { display: none; }
 .nav-more > summary::after {
@@ -230,30 +289,27 @@ nav .brand svg { display: block; height: 26px; width: auto; }
     transform: translateY(-2px) rotate(45deg);
 }
 .nav-more[open] > summary::after { transform: translateY(1px) rotate(-135deg); }
-.nav-more > summary:hover { color: var(--text-primary); }
+.nav-more > summary:hover { color: var(--nav-strong); }
 .nav-more[open] > summary,
-.nav-more.is-active > summary { font-weight: 600; color: var(--text-primary); }
+.nav-more.is-active > summary { color: var(--nav-strong); }
 .nav-menu {
     position: absolute;
-    top: calc(100% + 12px);
+    top: calc(100% + 15px);
     right: 0;
     z-index: 10;
     min-width: 170px;
-    background: var(--surface-nav);
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    background: var(--nav-pill);
+    border: 1px solid var(--nav-line);
     padding: 6px;
     display: flex;
     flex-direction: column;
     box-shadow: var(--shadow-pop);
 }
 .nav-menu a {
-    font-size: 13.5px;
-    color: var(--text-primary);
-    padding: 8px 10px;
-    border-radius: 6px;
+    color: var(--nav-strong);
+    padding: 10px 10px;
 }
-.nav-menu a:hover { background: var(--pill-bg); text-decoration: none; }
+.nav-menu a:hover { background: var(--nav-hover); color: var(--nav-accent); text-decoration: none; }
 
 /* ---- Page frame ------------------------------------------------------ */
 
@@ -273,10 +329,11 @@ main {
 
 h1 {
     font-family: var(--font-disp);
-    font-size: 32px;
+    font-stretch: 112%;
+    font-size: 34px;
     line-height: 1.1;
     font-weight: 650;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.02em;
     margin: 0;
     overflow-wrap: anywhere;
 }
@@ -307,8 +364,9 @@ h1 {
 .section-head h2 {
     margin: 0;
     font-family: var(--font-disp);
-    font-size: 19px;
-    font-weight: 600;
+    font-stretch: 112%;
+    font-size: 20px;
+    font-weight: 650;
     letter-spacing: -0.01em;
 }
 
@@ -342,8 +400,9 @@ h1 {
 }
 
 h2, .card-title {
-    font-family: var(--font-body);
-    font-size: 15px;
+    font-family: var(--font-disp);
+    font-stretch: 112%;
+    font-size: 16px;
     font-weight: 650;
     color: var(--text-primary);
     margin: 0 0 14px;
@@ -372,8 +431,16 @@ a.card-note:hover { color: var(--accent-hover); }
     .grid-2, .grid-3, .hero-grid { grid-template-columns: 1fr; }
 }
 
-/* Small sentence-case label above a figure or field. */
-.label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+/* Small label above a figure: Geist Mono small capitals. Written in
+   sentence case in the templates; the capitals are only CSS. */
+.label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
 
 /* ---- Ledger: a row of headline figures in one ruled strip ------------ */
 /* Cells sit on the strip's border color; the 1px grid gap is the rule, so
@@ -394,11 +461,13 @@ a.card-note:hover { color: var(--accent-hover); }
 .ledger > div { background: var(--surface-card); padding: 16px 22px 18px; min-width: 0; }
 .ledger .value {
     font-family: var(--font-disp);
+    font-stretch: 112%;
     font-size: 32px;
     font-weight: 600;
     line-height: 1.05;
     letter-spacing: -0.02em;
-    margin-top: 8px;
+    font-variant-numeric: tabular-nums;
+    margin-top: 10px;
     color: var(--text-primary);
 }
 .ledger .caption { font-size: 12.5px; color: var(--text-muted); margin-top: 6px; }
@@ -410,27 +479,20 @@ a.card-note:hover { color: var(--accent-hover); }
 
 .hero { padding: 22px 26px 20px; }
 .hero-rate { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
-.hero .big {
-    font-family: var(--font-disp);
-    font-size: 68px;
-    font-weight: 600;
-    line-height: 1;
-    letter-spacing: -0.035em;
-    color: var(--text-primary);
-}
+.hero .big { color: var(--text-primary); }
 /* The threshold verdict next to the rate — words, not just a color. */
 .verdict {
-    font-size: 12.5px;
-    font-weight: 650;
-    border-radius: 6px;
-    padding: 3px 9px;
-    background: var(--surface-sunk);
+    font: 600 11px/1 var(--font-mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 5px 7px;
+    border: 1px solid var(--border-strong);
     color: var(--text-secondary);
     white-space: nowrap;
 }
-.verdict.good { background: var(--good-wash); color: var(--good-ink); }
-.verdict.warn { background: var(--warn-wash); color: var(--warn-ink); }
-.verdict.danger { background: var(--danger-wash); color: var(--danger-ink); }
+.verdict.good { border-color: var(--good-ink); color: var(--good-ink); }
+.verdict.warn { border-color: var(--warn-ink); color: var(--warn-ink); }
+.verdict.danger { border-color: var(--danger); background: var(--danger); color: var(--on-danger); }
 .hero .caption { font-size: 13px; color: var(--text-muted); margin-top: 10px; }
 
 .figures {
@@ -481,29 +543,46 @@ a.app-row {
 a.app-row:first-child { border-top: none; }
 a.app-row:hover { background: var(--row-hover); text-decoration: none; }
 a.app-row:hover .name { color: var(--accent); }
-.app-row .name { font-size: 16px; font-weight: 650; color: var(--text-primary); }
+.app-row .name { font-family: var(--font-disp); font-stretch: 112%; font-size: 16px; font-weight: 650; color: var(--text-primary); }
 .app-row .bundle { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); margin-top: 4px; }
 .app-row .meta { font-size: 12.5px; color: var(--text-muted); margin-top: 3px; }
-.app-row .label { font-size: 12.5px; margin-bottom: 4px; }
-.app-row .cf {
-    font-family: var(--font-disp);
-    font-size: 28px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    line-height: 1.05;
-    color: var(--text-primary);
-}
+.app-row .label { font-size: 10.5px; margin-bottom: 6px; }
+.app-row .cf { color: var(--text-primary); }
 .app-row .cf-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 12.5px; color: var(--text-muted); }
 .app-row .cf-sub b { color: var(--text-secondary); font-weight: 650; }
 .app-row .counts { display: flex; gap: 22px; }
-.app-row .counts .n { font-family: var(--font-disp); font-size: 21px; font-weight: 600; line-height: 1.1; margin-top: 2px; }
 .app-row .span-rest { grid-column: 2 / -1; font-size: 13px; color: var(--text-muted); line-height: 1.55; max-width: 70ch; }
 
-.health-spark .sparkline { width: 100%; max-width: 240px; height: auto; display: block; }
+.health-spark .sparkline { display: block; }
 .spark-caption { font-size: 12.5px; color: var(--text-muted); margin-top: 6px; }
 .trend-word { font-weight: 650; text-transform: capitalize; color: var(--text-secondary); }
 .trend-word.climbing { color: var(--danger-ink); }
 .trend-word.falling { color: var(--good-ink); }
+
+/* Figures: Archivo, expanded, tabular. */
+.figure .n, .release .version, .big-trend, .hist-single .n {
+    font-stretch: 112%;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Micro 5 — the wordmark's face — for a handful of headline figures only:
+   the single-app crash-free rate, the ledgers marked .headline (fleet
+   overview, metrics) and the fleet overview's app rows. Sizes are multiples
+   of 11px, so each font pixel is a whole number of screen pixels; at
+   line-height 0.5 the line box hugs the capitals. */
+.hero .big, .ledger.headline .value, .app-row .cf, .app-row .counts .n {
+    font-family: var(--font-pixel);
+    font-weight: 400;
+    font-stretch: normal;
+    letter-spacing: 0;
+    line-height: 0.5;
+    -webkit-font-smoothing: none;
+}
+.hero .big { font-size: 132px; }
+.ledger.headline .value { font-size: 66px; margin-top: 18px; margin-bottom: 4px; }
+.app-row .cf { font-size: 44px; margin-top: 14px; margin-bottom: 4px; }
+.app-row .counts .n { font-size: 33px; margin-top: 12px; }
+.hero-rate { margin-top: 20px; }
 
 /* Tone ink for figures: crash-free thresholds (≥ 99.5% good, ≥ 98% warn,
    below danger) and counts that are bad news. After the components so it
@@ -533,10 +612,14 @@ a.app-row:hover .name { color: var(--accent); }
 
 .debris { margin-top: 4px; }
 .chart.debris-plot { height: auto; overflow: visible; }
+/* Square pixels, ink. Today is still filling, so its pile is ash, and its top
+   piece is the loose one: slipped half a pixel, in the accent — the same move
+   as the wordmark's full stop. */
 .chart .frag { fill: var(--series-1); }
-.chart .frag.partial { fill: none; stroke: var(--series-1); stroke-width: 1.5; stroke-dasharray: 3 2.5; }
-.chart .frag-zero { fill: var(--border); }
-.chart.debris-plot g:hover .frag:not(.partial) { fill: var(--accent-hover); }
+.chart .frag.partial { fill: var(--series-3); }
+.chart .frag.loose { fill: var(--accent); }
+.chart .frag-zero { fill: var(--border-strong); }
+.chart.debris-plot g:hover .frag:not(.loose) { fill: var(--accent); }
 .debris-axis {
     display: flex;
     justify-content: space-between;
@@ -550,9 +633,7 @@ a.app-row:hover .name { color: var(--accent); }
 .debris-key i {
     width: 10px;
     height: 10px;
-    border-radius: 2px;
     background: var(--series-1);
-    transform: rotate(-11deg);
 }
 
 /* ---- Tables ---------------------------------------------------------- */
@@ -562,10 +643,11 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 thead th {
     text-align: left;
     padding: 10px 14px;
-    font-size: 12.5px;
-    font-weight: 600;
+    font: 500 10.5px/1.3 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: var(--text-muted);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 2px solid var(--rule);
     white-space: nowrap;
 }
 
@@ -603,6 +685,9 @@ td.chan-cell .badge + .badge { margin-left: 5px; }
    cells fit them; the flush first/last-column gutters are unchanged. */
 @media (max-width: 1200px) {
     thead th, tbody td { padding-left: 10px; padding-right: 10px; }
+    /* Small capitals set wider than sentence case; close them up here. */
+    thead th { font-size: 10px; letter-spacing: 0.03em; }
+    .badge { letter-spacing: 0.03em; padding: 0 4px; }
     /* Group tables still ran 45px over (badges, sparkline and dates don't
        wrap); first seen is on the group page, and "new" marks fresh groups. */
     table.group-table .g-first { display: none; }
@@ -617,83 +702,99 @@ table.symbol-maps th:first-child, table.symbol-maps td:first-child { padding-lef
 .badge {
     display: inline-flex;
     align-items: center;
-    height: 20px;
-    padding: 0 7px;
-    font: 600 11.5px/1 var(--font-body);
+    height: 18px;
+    padding: 0 5px;
+    font: 600 10px/1 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-badge);
-    background: var(--surface-sunk);
+    background: transparent;
     color: var(--text-secondary);
     white-space: nowrap;
     vertical-align: middle;
 }
 
-/* Kind badges: the kind string maps to a class via the templates. */
-.badge.kind-crash, .badge.kind-memoryException { color: var(--danger-ink); background: var(--danger-wash); }
-.badge.kind-hang { color: var(--warn-ink); background: var(--warn-wash); }
-.badge.kind-cpuException { color: var(--accent); background: var(--accent-wash); }
-.badge.kind-diskWriteException { color: var(--slate-ink); background: var(--slate-wash); }
-.badge.kind-appLaunch { color: var(--violet-ink); background: var(--violet-wash); }
-.badge.kind-nonFatal { color: var(--good-ink); background: var(--good-wash); }
+/* Kind badges: the kind string maps to a class via the templates. Outlined,
+   tinted only where the kind is serious. */
+.badge.kind-crash, .badge.kind-memoryException { color: var(--danger-ink); border-color: var(--danger); }
+.badge.kind-hang { color: var(--warn-ink); border-color: var(--warn-ink); }
+.badge.kind-cpuException { color: var(--text-primary); border-color: var(--text-primary); }
+.badge.kind-diskWriteException { color: var(--text-muted); border-color: var(--text-muted); }
+.badge.kind-appLaunch { color: var(--text-muted); border-color: var(--text-muted); border-style: dashed; }
+.badge.kind-nonFatal { color: var(--good-ink); border-color: var(--good-ink); }
 
-/* State badges. Open is the normal state, so it stays quiet; regressed is
-   the one that shouts. */
-.badge.badge-open { color: var(--text-secondary); background: var(--surface-sunk); }
-.badge.badge-regressed { color: #ffffff; background: var(--danger); }
-.badge.badge-resolved { color: var(--good-ink); background: var(--good-wash); }
-.badge.badge-ignored { color: var(--text-muted); background: var(--surface-sunk); }
+/* State badges. Open is the normal state, so it stays an outline; regressed
+   is the one that shouts. */
+.badge.badge-open { color: var(--text-primary); border-color: var(--text-primary); }
+.badge.badge-regressed { color: var(--on-danger); background: var(--danger); border-color: var(--danger); }
+.badge.badge-resolved { color: var(--good-ink); border-color: var(--good-ink); }
+.badge.badge-ignored { color: var(--text-muted); border-style: dashed; }
 
-/* Channel + release pills. */
-.badge.chan-prod { color: var(--slate-ink); background: var(--slate-wash); }
-.badge.chan-tf { color: var(--violet-ink); background: var(--violet-wash); }
-.badge.pill-latest { color: var(--accent); background: var(--accent-wash); }
-.badge.pill-beta { color: var(--violet-ink); background: var(--violet-wash); }
+/* Channel + release pills. Beta is provisional, so it's dashed. */
+.badge.chan-prod { color: var(--text-primary); border-color: var(--text-primary); }
+.badge.chan-tf { color: var(--text-secondary); border-color: var(--text-muted); border-style: dashed; }
+.badge.pill-latest { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.badge.pill-beta { color: var(--text-secondary); border-color: var(--text-muted); border-style: dashed; }
 
 /* ---- Buttons & forms ------------------------------------------------- */
 
+/* Buttons are pixel boxes: four offset shadows draw a 2px edge whose corners
+   notch like a pixel font's. The 2px margin keeps that edge inside the
+   layout, so a button lines up with a 36px input. */
 button, .btn {
-    font: 600 13.5px var(--font-body);
-    border-radius: var(--radius-ctl);
-    height: 36px;
-    padding: 0 15px;
+    font: 600 13px var(--font-disp);
+    font-stretch: 112%;
+    border-radius: 0;
+    height: 32px;
+    margin: 2px;
+    padding: 0 14px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     white-space: nowrap;
     cursor: pointer;
-    border: 1px solid var(--border-strong);
+    border: 0;
+    --edge: var(--border-strong);
+    box-shadow: 0 -2px 0 0 var(--edge), 0 2px 0 0 var(--edge), -2px 0 0 0 var(--edge), 2px 0 0 0 var(--edge);
     background: var(--input-bg);
     color: var(--text-primary);
-    transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+    transition: background-color 0.12s, color 0.12s;
 }
-button:hover, .btn:hover { background: var(--surface-inset); border-color: var(--text-faint); text-decoration: none; }
+button:hover, .btn:hover { background: var(--surface-inset); --edge: var(--text-faint); text-decoration: none; }
+button:focus-visible, .btn:focus-visible { outline-offset: 4px; }
 
 button.btn-primary, .btn-primary {
-    background: var(--accent);
-    color: #ffffff;
-    border-color: var(--accent);
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-fg);
+    --edge: var(--btn-primary-bg);
 }
-button.btn-primary:hover, .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+button.btn-primary:hover, .btn-primary:hover {
+    background: var(--btn-primary-hover);
+    color: var(--btn-primary-fg);
+    --edge: var(--btn-primary-hover);
+}
 
 button.btn-secondary, .btn-secondary {
     background: var(--input-bg);
     color: var(--text-primary);
-    border-color: var(--border-strong);
+    --edge: var(--border-strong);
 }
 .btn-outline {
     background: var(--input-bg);
-    color: var(--accent);
-    border-color: var(--accent);
+    color: var(--text-primary);
+    --edge: var(--text-primary);
 }
-.btn-outline:hover { color: var(--accent-hover); }
+.btn-outline:hover { color: var(--text-primary); --edge: var(--text-primary); }
 button.btn-ghost, .btn-ghost {
     background: none;
     color: var(--accent);
-    border-color: transparent;
+    box-shadow: none;
     padding: 0 8px;
     font-weight: 600;
 }
-button.btn-ghost:hover, .btn-ghost:hover { background: var(--accent-wash); border-color: transparent; color: var(--accent-hover); }
+button.btn-ghost:hover, .btn-ghost:hover { background: var(--accent-wash); color: var(--accent-hover); }
 button.btn-ghost.danger { color: var(--danger-ink); }
 button.btn-ghost.danger:hover { background: var(--danger-wash); color: var(--danger-ink); }
 
@@ -731,7 +832,7 @@ select {
     -webkit-appearance: none;
     appearance: none;
     padding-right: 34px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237b858d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235c5e58' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 12px center;
 }
@@ -746,7 +847,8 @@ select:focus, textarea:focus, input:focus {
 }
 input[type="file"] { font: 13px var(--font-body); color: var(--text-muted); max-width: 250px; }
 input[type="file"]::file-selector-button {
-    font: 600 13px var(--font-body);
+    font: 600 13px var(--font-disp);
+    font-stretch: 112%;
     height: 36px;
     padding: 0 13px;
     margin-right: 10px;
@@ -821,7 +923,6 @@ ol.breadcrumbs .off {
 
 details.thread {
     border: 1px solid var(--border);
-    border-radius: 10px;
     overflow: hidden;
     margin-bottom: 10px;
 }
@@ -887,7 +988,6 @@ ol.stack .none { color: var(--text-faint); }
 pre.raw {
     background: var(--surface-inset);
     border: 1px solid var(--border);
-    border-radius: 8px;
     padding: 14px 16px;
     overflow-x: auto;
     font-size: 12px;
@@ -948,17 +1048,17 @@ details.raw-json[open] > summary::before { transform: translateY(-2px) rotate(45
 progress.bar-meter {
     display: block;
     width: 100%;
-    height: 6px;
+    height: 8px;
     border: none;
-    border-radius: 3px;
+    border-radius: 0;
     background: var(--surface-sunk);
     -webkit-appearance: none;
     appearance: none;
     overflow: hidden;
 }
-progress.bar-meter::-webkit-progress-bar { background: var(--surface-sunk); border-radius: 3px; }
-progress.bar-meter::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
-progress.bar-meter::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
+progress.bar-meter::-webkit-progress-bar { background: var(--surface-sunk); }
+progress.bar-meter::-webkit-progress-value { background: var(--series-1); }
+progress.bar-meter::-moz-progress-bar { background: var(--series-1); }
 
 /* Categorical bar tints: the by-kind breakdown colors each bar like its kind
    badge; "s5" matches the series ramp (beta versions on the releases chart). */
@@ -968,10 +1068,10 @@ progress.bar-meter.kind-crash::-moz-progress-bar,
 progress.bar-meter.kind-memoryException::-moz-progress-bar { background: var(--danger); }
 progress.bar-meter.kind-hang::-webkit-progress-value { background: var(--warn); }
 progress.bar-meter.kind-hang::-moz-progress-bar { background: var(--warn); }
-progress.bar-meter.kind-cpuException::-webkit-progress-value { background: var(--accent); }
-progress.bar-meter.kind-cpuException::-moz-progress-bar { background: var(--accent); }
-progress.bar-meter.kind-diskWriteException::-webkit-progress-value { background: var(--series-4); }
-progress.bar-meter.kind-diskWriteException::-moz-progress-bar { background: var(--series-4); }
+progress.bar-meter.kind-cpuException::-webkit-progress-value { background: var(--series-1); }
+progress.bar-meter.kind-cpuException::-moz-progress-bar { background: var(--series-1); }
+progress.bar-meter.kind-diskWriteException::-webkit-progress-value { background: var(--text-muted); }
+progress.bar-meter.kind-diskWriteException::-moz-progress-bar { background: var(--text-muted); }
 progress.bar-meter.kind-appLaunch::-webkit-progress-value,
 progress.bar-meter.s5::-webkit-progress-value { background: var(--series-5); }
 progress.bar-meter.kind-appLaunch::-moz-progress-bar,
@@ -979,20 +1079,26 @@ progress.bar-meter.s5::-moz-progress-bar { background: var(--series-5); }
 progress.bar-meter.kind-nonFatal::-webkit-progress-value { background: var(--good); }
 progress.bar-meter.kind-nonFatal::-moz-progress-bar { background: var(--good); }
 
-.chart .mark { fill: var(--series-2); }
+.chart .mark { fill: var(--series-1); }
 .chart .mark:hover { fill: var(--accent); }
 .chart .mark.good { fill: var(--good); }
 .chart .mark.danger { fill: var(--danger); }
-.chart .mark-zero { fill: var(--border); }
+.chart .mark-zero { fill: var(--border-strong); }
 .chart .grid { stroke: var(--border-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chart .label { fill: var(--text-secondary); font: 12.5px var(--font-body); }
-.chart .value { fill: var(--text-primary); font: 600 15px var(--font-disp); }
-.chart .spark { fill: none; stroke: var(--text-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.chart .spark.partial { stroke-dasharray: 1.5 4; opacity: 0.5; }
+/* Sparklines: a line in solid pixels, one column per day, drawn the way
+   Micro 5 draws a stroke and at the SVG's own size (never scaled, so the
+   pixels stay whole). Today is still filling, as on the debris field: its
+   half of the step is faint and its own pixel is the loose one, slipped half
+   a pixel in the accent. */
+.chart.sparkline { width: auto; }
+.chart .spark { fill: var(--text-muted); }
+.chart .spark-today { fill: var(--border-strong); }
+.chart .spark-head { fill: var(--accent); }
 /* Trend tones: climbing crashes are bad (ember), falling good (green);
    steady and new (no baseline yet) stay neutral. */
-.chart .spark.climbing { stroke: var(--danger); }
-.chart .spark.falling { stroke: var(--good); }
+.chart .spark.climbing { fill: var(--danger); }
+.chart .spark.falling { fill: var(--good); }
 
 /* Row sparklines + climbing/steady/falling labels. More crashes is bad. */
 .trend-cell { white-space: nowrap; }
@@ -1001,32 +1107,40 @@ progress.bar-meter.kind-nonFatal::-moz-progress-bar { background: var(--good); }
 .hist-single { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 18px 0 6px; }
 .hist-single .n { font: 600 28px var(--font-disp); color: var(--text-primary); }
 .hist-single .t { font-size: 14px; color: var(--text-secondary); }
-.trend-cell .chart.sparkline { display: inline-block; width: 88px; vertical-align: middle; }
+.trend-cell .chart.sparkline { display: inline-block; vertical-align: middle; }
 .trend-label { font-size: 12.5px; font-weight: 600; margin-left: 8px; color: var(--text-muted); vertical-align: middle; }
 .trend-label.climbing { color: var(--danger-ink); }
 .trend-label.falling { color: var(--good-ink); }
 
-/* Donut slices reference the series ramp by class. */
+/* Waffles: a 10 x 10 grid of pixels, one per percent, filled column by
+   column; cells reference the series ramp by class. */
 .chart .s1 { fill: var(--series-1); }
 .chart .s2 { fill: var(--series-2); }
 .chart .s3 { fill: var(--series-3); }
 .chart .s4 { fill: var(--series-4); }
 .chart .s5 { fill: var(--series-5); }
-.chart .s-rest { fill: var(--border); }
-.chart .hole { fill: var(--surface-card); }
+.chart .s-rest { fill: var(--series-rest); }
 
-.donut-wrap { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-.donut-legend { flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
-.donut-legend .row { display: flex; align-items: center; gap: 9px; }
-.donut-legend .dot { width: 9px; height: 9px; border-radius: 2px; flex: none; }
-.donut-legend .dot.s1 { background: var(--series-1); }
-.donut-legend .dot.s2 { background: var(--series-2); }
-.donut-legend .dot.s3 { background: var(--series-3); }
-.donut-legend .dot.s4 { background: var(--series-4); }
-.donut-legend .dot.s5 { background: var(--series-5); }
-.donut-legend .dot.s-rest { background: var(--border); }
-.donut-legend .name { flex: 1; color: var(--text-primary); white-space: nowrap; }
-.donut-legend .pct { color: var(--text-muted); font-weight: 600; }
+.waffle-wrap { display: flex; align-items: flex-start; gap: 18px 24px; flex-wrap: wrap; }
+.waffle-wrap .chart { width: 128px; height: 128px; flex: none; }
+.waffle-legend { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 9px; font-size: 13px; }
+.waffle-total { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
+.waffle-total .n {
+    font: 600 26px/1 var(--font-disp);
+    font-stretch: 112%;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+}
+.waffle-legend .row { display: flex; align-items: center; gap: 10px; }
+.waffle-legend .dot { width: 10px; height: 10px; flex: none; }
+.waffle-legend .dot.s1 { background: var(--series-1); }
+.waffle-legend .dot.s2 { background: var(--series-2); }
+.waffle-legend .dot.s3 { background: var(--series-3); }
+.waffle-legend .dot.s4 { background: var(--series-4); }
+.waffle-legend .dot.s-rest { background: var(--series-rest); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.waffle-legend .name { flex: 1; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.waffle-legend .pct { color: var(--text-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---- Apps page ------------------------------------------------------- */
 
@@ -1082,6 +1196,28 @@ form.rotate-key { margin: 0; }
 .empty.pad, .pad { padding: 22px; }
 .footnote { font-size: 12.5px; line-height: 1.6; color: var(--text-muted); margin: 12px 0 0; max-width: 92ch; }
 main > .footnote { margin-top: 4px; }
+
+/* Notes: a page's reference copy (definitions, caveats, how-tos), folded
+   into one closed disclosure at its foot so the figures lead. Zero JS. */
+.notes { margin-top: 28px; border-top: 1px solid var(--border); }
+.notes summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 0 4px;
+    list-style: none;
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+.notes summary::-webkit-details-marker { display: none; }
+.notes summary::before { content: "+"; width: 1ch; color: var(--accent); }
+.notes[open] summary::before { content: "\2212"; }
+.notes summary:hover { color: var(--text-primary); }
+.notes p { font-size: 12.5px; line-height: 1.6; color: var(--text-muted); margin: 8px 0 0; max-width: 76ch; }
 .error { color: var(--danger-ink); }
 .muted { color: var(--text-faint); }
 
@@ -1089,7 +1225,7 @@ main > .footnote { margin-top: 4px; }
    one-time keys). */
 .callout {
     background: var(--danger-wash);
-    border-radius: 10px;
+    border-left: 3px solid var(--danger);
     padding: 12px 16px;
     font-size: 13.5px;
     color: var(--danger-ink);
@@ -1113,8 +1249,18 @@ main > .footnote { margin-top: 4px; }
 @media (max-width: 700px) {
     nav.nav { padding: 12px 16px; flex-wrap: wrap; gap: 10px 16px; }
     .nav-left { gap: 14px; flex-wrap: wrap; }
-    .nav-link.is-active { padding-bottom: 13px; margin-bottom: -14px; }
+    /* Archivo sets wide: let the app pill drop under Overview. */
+    .nav-group { flex-wrap: wrap; gap: 10px 18px; }
+    .nav-pill { gap: 12px; padding: 7px 10px; }
     .nav-email { display: none; }
+    /* The More menu drops as a full-width panel under the bar. Anchored to
+       More's right edge, it opened off the left of the screen once the right
+       cluster wrapped under the logo. */
+    nav.nav { position: relative; }
+    .nav-right { margin-left: 0; }
+    .nav-more { position: static; }
+    .nav-menu { top: 100%; left: 0; right: 0; min-width: 0; border-width: 1px 0; padding: 6px 4px; }
+    .nav-menu a { padding: 14px 12px; }
     main { padding: 22px 16px 44px; }
     h1 { font-size: 26px; }
     .page-head { flex-wrap: wrap; align-items: flex-start; margin-bottom: 20px; }
@@ -1124,8 +1270,9 @@ main > .footnote { margin-top: 4px; }
     .card.flush th:last-child, .card.flush td:last-child { padding-right: 18px; }
     .ledger > div { padding: 14px 16px 16px; }
     .ledger .value { font-size: 26px; }
+    .ledger.headline .value { font-size: 44px; margin-top: 14px; }
     .hero { padding: 18px; }
-    .hero .big { font-size: 52px; }
+    .hero .big { font-size: 88px; }
     .release .version { font-size: 32px; }
     a.app-row { grid-template-columns: 1fr; padding: 16px 18px; }
     .app-head { flex-wrap: wrap; padding: 16px 18px; }
@@ -1163,6 +1310,7 @@ main > .footnote { margin-top: 4px; }
 }
 
 /* ---- Sign-in --------------------------------------------------------- */
+/* The card opens with a night band carrying the wordmark, like the nav bar. */
 
 body.login-page {
     display: grid;
@@ -1176,18 +1324,23 @@ body.login-page {
     max-width: 100%;
     background: var(--surface-card);
     border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 36px 36px 32px;
+    padding: 0 36px 32px;
     box-shadow: var(--shadow-pop);
 }
-.login-box .brand svg { height: 34px; width: auto; display: block; margin-bottom: 30px; }
-.login-box h1 { font-size: 24px; margin-bottom: 10px; }
+.login-box .brand {
+    display: block;
+    margin: 0 -36px 30px;
+    padding: 24px 36px;
+    background: var(--nav-bg);
+    color: var(--nav-strong);
+}
+.login-box .brand svg { height: 27.5px; width: auto; display: block; }
+.login-box h1 { font-size: 26px; margin-bottom: 10px; }
 .login-box .msg { font-size: 14.5px; color: var(--text-secondary); line-height: 1.55; margin: 0 0 18px; }
 /* Reassurance, not a warning: neutral, never the error tint. */
 .login-box .note {
     background: var(--surface-inset);
     border: 1px solid var(--border-soft);
-    border-radius: 10px;
     padding: 12px 14px;
     font-size: 13px;
     color: var(--text-muted);
@@ -1195,67 +1348,4 @@ body.login-page {
     margin: 0 0 24px;
 }
 .login-box .actions { margin: 0; }
-.login-box .actions .btn { display: flex; width: 100%; height: 40px; font-size: 14px; }
-
-/* ---- Dark theme ------------------------------------------------------ */
-/* Every component is token-driven, so dark mode is this one override. */
-
-@media (prefers-color-scheme: dark) {
-    :root {
-        color-scheme: dark;
-
-        --surface-page: #101518;
-        --surface-card: #172024;
-        --surface-nav: #141b1f;
-        --surface-inset: #1c262b;
-        --surface-sunk: #222d33;
-        --row-hover: #1b252a;
-
-        --border: #26323a;
-        --border-soft: #1f2a30;
-        --border-strong: #34424b;
-
-        --text-primary: #e6ecef;
-        --text-secondary: #b6c1c8;
-        --text-muted: #8f9ba4;
-        --text-faint: #6f7b84;
-
-        --accent: #5cb6b9;
-        --accent-hover: #7fcbce;
-        --accent-wash: #15292a;
-
-        --nav-muted: #9aa6af;
-        --pill-bg: #16221f;
-        --pill-border: #273532;
-
-        --good: #57c295;
-        --good-ink: #6fd0a7;
-        --good-wash: #13281e;
-        --warn: #e2c15c;
-        --warn-ink: #e9cc70;
-        --warn-wash: #2a2413;
-        --danger: #f2754a;
-        --danger-ink: #f68f6a;
-        --danger-wash: #2f1b12;
-        --slate-ink: #93b2d2;
-        --slate-wash: #17212c;
-        --violet-ink: #aaa6e4;
-        --violet-wash: #1d1b33;
-
-        --input-bg: #1b2429;
-        --focus: #5cb6b9;
-
-        --series-1: #5cb6b9;
-        --series-2: #3f8f92;
-        --series-3: #2f5a5c;
-        --series-4: #7fa3c6;
-        --series-5: #9995d6;
-
-        --shadow-card: none;
-        --shadow-pop: 0 14px 40px rgba(0, 0, 0, 0.5);
-    }
-
-    button.btn-primary, .btn-primary,
-    button.btn-primary:hover, .btn-primary:hover { color: #0d1a1b; }
-    .badge.badge-regressed { color: #1a0d07; }
-}
+.login-box .actions .btn { display: flex; width: calc(100% - 4px); height: 36px; font-size: 14px; }

@@ -15,7 +15,8 @@ hide their controls from members and 403 the POSTs.
 
 Global display rules:
 
-- A missing rate renders an em dash with a quiet caption — never 0%/100%.
+- A missing rate renders an em dash — never 0%/100%; the page's Notes say
+  why a figure can be missing.
 - Under install-cohort sampling, counts are estimates scaled by 1/rate
   (rates and ratios need no correction).
 - Distinct-user counts and signature-scoped breakdown buckets below the

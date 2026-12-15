@@ -100,7 +100,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let betaOOMs: Int
         let openGroups: Int
         let latestVersion: String
-        /// The latest version is TestFlight-only: a violet "beta" pill, and
+        /// The latest version is TestFlight-only: a dashed "beta" pill, and
         /// the card says why its production figures are dashes.
         let latestIsBeta: Bool
         let latestRegressed: Int
@@ -116,8 +116,8 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         let perDayChart: String
         let perDayTrend: String
         let perDayCaption: String
-        /// Horizontal bars tinted per kind — crash orange, hang amber, CPU
-        /// teal… — matching the kind badges.
+        /// Horizontal bars tinted per kind — crash red, hang amber, CPU
+        /// ink… — matching the kind badges.
         let kindBars: String
         let osWaffle: String
         let osFullBreakdown: String

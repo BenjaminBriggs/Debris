@@ -1,3 +1,4 @@
+import Fluent
 import XCTVapor
 
 @testable import App
@@ -123,6 +124,34 @@ final class ThemeTests: XCTestCase {
         XCTAssertNil(signedOut.setCookie)
     }
 
+    /// A page rendered in answer to a POST can't be returned to, so it has
+    /// no toggle (following it would lose the form error or show-once key).
+    func testPagesAnsweringAPostHaveNoToggle() async throws {
+        let session = try await signIn()
+        let token = try await harness.csrfToken(cookie: session)
+        try await app.test(.POST, "/dashboard/access", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: "\(session); debris_theme=dark")
+            try req.content.encode(
+                ["csrfToken": token, "entry": "not an address", "role": "member"], as: .urlEncodedForm
+            )
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .badRequest)
+            let html = res.body.string
+            XCTAssertTrue(html.contains(#"data-theme="dark""#))
+            XCTAssertFalse(html.contains(#"action="/dashboard/theme""#))
+        })
+    }
+
+    /// The sign-in pages (outside the auth middleware) honour the choice too.
+    func testSignInPagesHonourTheChoice() async throws {
+        try await app.test(.GET, "/dashboard/signed-out", beforeRequest: { req in
+            req.headers.replaceOrAdd(name: .cookie, value: "debris_theme=dark")
+        }, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains(#"<html lang="en" data-theme="dark">"#))
+        })
+    }
+
     /// The return path can't be pointed off the dashboard.
     func testReturnPathStaysOnTheDashboard() {
         XCTAssertEqual(ThemeController.returnPath("/dashboard/groups?app=x"), "/dashboard/groups?app=x")
@@ -130,8 +159,41 @@ final class ThemeTests: XCTestCase {
         for hostile in [
             nil, "", "https://evil.test/dashboard", "//evil.test/dashboard",
             "/dashboardx", "/elsewhere", "/dashboard\\@evil.test", "/dashboard\r\nX: y",
+            // URLComponents parses these to a dashboard path; the raw CR/LF
+            // would land in the Location header.
+            "/dashboard/\r\nX: y", "/dashboard?x=\r\nSet-Cookie: a=1", "/dashboard/ x",
+            "/dashboard/caf\u{e9}",
         ] {
             XCTAssertEqual(ThemeController.returnPath(hostile), "/dashboard", String(describing: hostile))
         }
+    }
+}
+
+/// Hardened environments mark the theme cookie Secure, like the session's.
+final class ThemeProductionTests: XCTestCase {
+    func testProductionThemeCookieIsSecure() async throws {
+        setenv("DASHBOARD_BOOTSTRAP", "true", 1)
+        defer { unsetenv("DASHBOARD_BOOTSTRAP") }
+        let harness = try await DashboardHarness.make(DashboardHarness.production)
+        do {
+            try await DashboardAccessModel.query(on: harness.app.db).delete()
+            let login = try await harness.login(email: "founder@example.com")
+            let session = try XCTUnwrap(login)
+            let token = try await harness.csrfToken(cookie: session)
+            try await harness.app.test(.POST, "/dashboard/theme", beforeRequest: { req in
+                req.headers.replaceOrAdd(name: .cookie, value: session)
+                try req.content.encode(
+                    ["csrfToken": token, "theme": "dark", "back": "/dashboard"], as: .urlEncodedForm
+                )
+            }, afterResponse: { res async in
+                XCTAssertEqual(res.status, .seeOther)
+                let cookie = res.headers[.setCookie].first { $0.hasPrefix("debris_theme=") }
+                XCTAssertTrue(cookie?.contains("Secure") == true, cookie ?? "no theme cookie")
+            })
+        } catch {
+            try? await harness.shutdown()
+            throw error
+        }
+        try await harness.shutdown()
     }
 }

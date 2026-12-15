@@ -121,7 +121,7 @@ public struct SymbolExtractor: Sendable {
             throw ExtractionError(
                 "\(binaryPath) (\(slice.arch)) has no local symbols — it is stripped, and its "
                     + "map would name every frame after an exported symbol like main. "
-                    + "Pass its .dSYM instead (e.g. MyApp.xcarchive/dSYMs/*.dSYM)."
+                    + "Pass its .dSYM, or the whole .xcarchive, instead."
             )
         }
         let symbols = NMParser.parse(nmOutput, textSegmentVMAddr: vmaddr)

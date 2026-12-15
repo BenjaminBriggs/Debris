@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # End to end: the SDK's real uploader and debris-symbols' real uploader
 # against a running DebrisServer and Postgres (Tests/DebrisTests/
-# EndToEndTests.swift, Tests/DebrisSymbolsKitTests/SymbolsEndToEndTests.swift).
+# EndToEndTests.swift, Tests/DebrisSymbolsKitTests/SymbolsEndToEndTests.swift),
+# then the debris-symbols CLI uploading an Xcode archive
+# (scripts/fixture-archive.sh).
 #
 # Needs macOS 27 with Xcode 27 (the SDK builds against MetricKit), and a
 # throwaway Postgres database in DATABASE_URL, named *_e2e or *_test, that
@@ -116,6 +118,30 @@ for suite in EndToEndTests SymbolsEndToEndTests; do
     status=1
   fi
 done
+
+# The CLI as CI runs it: an Xcode archive in, its version and build from
+# the archive's Info.plist, one map per slice. The second upload replacing
+# both maps proves the server stored them (the first may replace them too,
+# on a database an earlier run used).
+echo "== Uploading an Xcode archive with debris-symbols"
+upload_archive() {
+  DEBRIS_SYMBOLS_KEY="$symbols_key" "$symbols_cli" "$work/Fixture.xcarchive" \
+    --upload "$base_url" 2>&1 | tee -a "$work/symbols.log"
+}
+if "$repo/scripts/fixture-archive.sh" "$work/Fixture.xcarchive" &&
+   swift build --product debris-symbols &&
+   symbols_cli="$(swift build --show-bin-path)/debris-symbols" &&
+   upload_archive && upload_archive; then
+  for line in 'app version 1.2.3, build 45' 'uploaded 2 symbol map(s)' '0 new, 2 replaced'; do
+    if ! grep -qF "$line" "$work/symbols.log"; then
+      echo "debris-symbols didn't print '$line'." >&2
+      status=1
+    fi
+  done
+else
+  echo "Uploading the fixture archive failed." >&2
+  status=1
+fi
 if [ "$status" -ne 0 ]; then
   echo "== Server log" >&2
   cat "$work/server.log" >&2

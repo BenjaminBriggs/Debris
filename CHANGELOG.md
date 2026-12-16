@@ -66,6 +66,22 @@ Server (no wire change; schema 2):
 - Triage saves only the fields a form submits, and keeps details through
   Ignore and Reopen.
 
+Dashboard:
+
+- A new look. The wordmark is Micro 5 pixel capitals, and the favicon is
+  its slipped D. Headings are Archivo, text is Geist and Geist Mono, and the
+  nav is a night bar. Micro 5 also sets the headline figures. The bundled
+  fonts change: Archivo, Geist, Geist Mono and Micro 5 replace Bricolage
+  Grotesque, Hanken Grotesk and JetBrains Mono.
+- Charts are drawn in square pixels: the daily debris field, waffles in
+  place of donuts, and sparklines in solid pixels.
+- Less prose: short subtitles, captions only where they add something, and
+  each page's reference text in a closed "Notes" section.
+- A light/dark toggle in the nav, remembered in a `debris_theme` cookie.
+  Without a choice the dashboard follows the system.
+- The More menu opens on-screen on phones and tablets, and the nav wraps
+  instead of overlapping when it doesn't fit.
+
 Symbols from CI (no wire change):
 
 - `debris-symbols` takes an `.xcarchive`: it uploads every dSYM in the

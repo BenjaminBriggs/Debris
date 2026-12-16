@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>Crash groups</h1>
-        <div class="sub">Reports with the same signature are one failure. <a href="/dashboard/crashes?app=#(selectedAppID)">See every crash</a></div>
+        <div class="sub">Grouped by signature. <a href="/dashboard/crashes?app=#(selectedAppID)">See every crash</a></div>
     </div>
     <form method="get" action="/dashboard/groups" class="filters">
         #if(selectedAppID != ""):
@@ -56,10 +56,6 @@
         </tbody>
     </table>
     </div>
-    <p class="footnote">Users is distinct devices in the last 30 days, counted
-    with a 30-day rotating install token. Reports more than a month apart are
-    unlinkable by design, so counts read slightly high across a rotation. A
-    dash means no token-carrying reports yet.</p>
     <nav class="pagination in-card">
         #if(hasPrevious):
         <a href="/dashboard/groups?page=#(page - 1)#(filterQuery)">Previous</a>
@@ -70,5 +66,14 @@
         #endif
     </nav>
 </div>
+
+<details class="notes">
+<summary>Notes</summary>
+<p>Reports with the same signature are one failure, and one group.</p>
+<p>Users is distinct devices in the last 30 days, counted with a 30-day
+rotating install token. Reports more than a month apart are unlinkable by
+design, so counts read slightly high across a rotation. A dash means no
+token-carrying reports yet.</p>
+</details>
 #endexport
 #endextend

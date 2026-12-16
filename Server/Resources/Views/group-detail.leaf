@@ -38,7 +38,7 @@
         <input type="hidden" name="app" value="#(selectedAppID)">
         <label>Resolve in version
             <input type="text" name="version" value="#(latestVersion)">
-            <span class="field-note">Prefilled with the newest version that reported it. A report from any later version reopens the group.</span>
+            <span class="field-note">A report from any later version reopens the group.</span>
         </label>
         <label>Assignee
             <input type="text" name="assignee" value="#(assignee)" placeholder="who owns the fix" maxlength="200">

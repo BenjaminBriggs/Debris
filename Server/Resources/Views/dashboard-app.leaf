@@ -4,7 +4,7 @@
 <div class="page-head">
     <div>
         <h1>#(appName)</h1>
-        <div class="sub">Last 30 days. Rates and the ledger are production builds; diagnostics, groups and breakdowns include TestFlight.</div>
+        <div class="sub">Last 30 days</div>
     </div>
     <a class="aside" href="/dashboard">All apps</a>
 </div>
@@ -18,7 +18,7 @@
             #if(prodRateClass == "warn"):<span class="verdict warn">Watch</span>#endif
             #if(prodRateClass == "danger"):<span class="verdict danger">Below target</span>#endif
         </div>
-        <div class="caption">Target is 99.5% or better; below 98% needs attention.</div>
+        <div class="caption">Target 99.5%</div>
         <div class="figures">
             <div class="figure">
                 <div class="label">Crash-free users</div>
@@ -33,9 +33,6 @@
                 <div class="n">#(totalReports)</div>
             </div>
         </div>
-        <p class="footnote">Users are distinct devices, counted with a 30-day
-        rotating install token; a dash means no token-carrying clients have
-        reported yet.</p>
     </section>
 
     <section class="card release">
@@ -61,12 +58,7 @@
         </div>
         <div class="links"><a href="/dashboard/apps/#(appID)/versions">Compare releases</a></div>
         #if(latestIsBeta):
-        <p class="footnote">Only TestFlight builds have reported this version, so
-        it has no production sessions or devices to measure yet.</p>
-        #else:
-        <p class="footnote">This version&rsquo;s own production sessions, and its
-        share of production devices. The release date comes from the first
-        <span class="mono">debris-symbols</span> upload or the Releases page.</p>
+        <p class="footnote">Only TestFlight builds have reported this version.</p>
         #endif
         #else:
         <p class="empty">No versions seen yet. The first crash or metric report will fill this in.</p>
@@ -88,17 +80,15 @@
     <div>
         <div class="label">Open groups</div>
         <div class="value">#(openGroups)</div>
-        <div class="caption">Open or regressed</div>
     </div>
     <div>
         <div class="label">Sessions</div>
         <div class="value">#(prodSessions)</div>
-        <div class="caption">Production, foreground</div>
     </div>
 </div>
 
 <div class="card">
-    <div class="card-head"><h2>Diagnostics per day</h2><span class="card-note">Last 30 days</span></div>
+    <div class="card-head"><h2>Diagnostics per day</h2></div>
     <div class="trend-headline">
         <span class="big-trend #(perDayTrend)">#(perDayTrend)</span>
         <span class="trend-caption">#(perDayCaption)</span>
@@ -142,11 +132,11 @@
     </div>
     <div class="card">
         <div class="card-head"><h2>OS version</h2><span class="card-note">By major</span></div>
-        #unsafeHTML(osDonut)
+        #unsafeHTML(osWaffle)
     </div>
     <div class="card">
         <h2>App version</h2>
-        #unsafeHTML(versionDonut)
+        #unsafeHTML(versionWaffle)
     </div>
 </div>
 
@@ -154,5 +144,17 @@
     <div class="card-head"><h2>Every OS version</h2><span class="card-note">Diagnostics by full version</span></div>
     #unsafeHTML(osFullBreakdown)
 </div>
+
+<details class="notes">
+<summary>Notes</summary>
+<p>Rates and the ledger are production builds; diagnostics, groups and breakdowns include TestFlight.</p>
+<p>The crash-free target is 99.5% of sessions or better; below 98% needs
+attention. Sessions are production and foreground.</p>
+<p>Users are distinct devices, counted with a 30-day rotating install token; a
+dash means no token-carrying clients have reported yet.</p>
+<p>Latest release shows that version&rsquo;s own production sessions and its
+share of production devices. Its release date comes from the first
+<span class="mono">debris-symbols</span> upload or the Releases page.</p>
+</details>
 #endexport
 #endextend

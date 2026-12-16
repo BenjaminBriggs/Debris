@@ -4,30 +4,26 @@
 <div class="page-head">
     <div>
         <h1>Overview</h1>
-        <div class="sub">#(appCount) apps, last 30 days. Rates and crash counts are production builds; diagnostics and groups include TestFlight.</div>
+        <div class="sub">#(appCount) apps, last 30 days</div>
     </div>
 </div>
 
-<div class="ledger">
+<div class="ledger headline">
     <div>
         <div class="label">Fleet crash-free sessions</div>
         <div class="value #(fleetRateClass)">#if(fleetRate != ""):#(fleetRate)#else:&mdash;#endif</div>
-        <div class="caption">Weighted across every app</div>
     </div>
     <div>
         <div class="label">Diagnostics</div>
         <div class="value">#(totalReports)</div>
-        <div class="caption">From #(appCount) apps</div>
     </div>
     <div>
         <div class="label">Open groups</div>
         <div class="value">#(totalOpenGroups)</div>
-        <div class="caption">Open or regressed</div>
     </div>
     <div>
         <div class="label">Regressed</div>
         <div class="value #if(totalRegressed > 0):danger#endif">#(totalRegressed)</div>
-        <div class="caption">Came back after a fix</div>
     </div>
 </div>
 
@@ -36,7 +32,6 @@
 #else:
 <div class="section-head">
     <h2>Apps</h2>
-    <span class="card-note">Select an app to open its overview</span>
 </div>
 <div class="card flush app-list">
     #for(card in cards):
@@ -51,10 +46,8 @@
             <div class="meta">#(card.meta)</div>
         </div>
         #if(card.degraded):
-        <div class="span-rest">No session metrics in the window yet, so the
-        crash-free rate shows a dash until there&rsquo;s a denominator. First
-        reports appear after a device crashes once with
-        <span class="mono">DebrisConfig.plist</span> bundled.</div>
+        <div class="span-rest">No reports yet. They arrive from builds that bundle
+        <span class="mono">DebrisConfig.plist</span>.</div>
         #else:
         <div>
             <div class="label">Crash-free sessions</div>
@@ -68,7 +61,7 @@
             <div class="label">Reports, 30 days</div>
             #if(card.spark != ""):
             <div class="health-spark">#unsafeHTML(card.spark)</div>
-            <div class="spark-caption"><span class="trend-word #(card.trend)">#(card.trend)</span>, #(card.reports30) total</div>
+            <div class="spark-caption"><span class="trend-word #(card.trend)">#(card.trend)</span></div>
             #else:
             <div class="spark-caption">&mdash;</div>
             #endif
@@ -96,7 +89,6 @@
 
 <div class="section-head">
     <h2>Diagnostics per day</h2>
-    <span class="card-note">All apps, last 30 days</span>
 </div>
 <div class="card fleet-chart">
     <div class="trend-headline">
@@ -106,10 +98,16 @@
     #unsafeHTML(fleetChart)
 </div>
 
-<p class="footnote">Crash-free sessions come from Apple&rsquo;s daily metric
-aggregates, production builds only; TestFlight never blends in. A missing rate
-is a dash, never 0% or 100%. Under sampling, counts are estimates scaled by
-1/rate. Dates are day-coarse by design.</p>
+<details class="notes">
+<summary>Notes</summary>
+<p>Rates and crash counts are production builds; diagnostics and groups include TestFlight.</p>
+<p>Crash-free sessions come from Apple&rsquo;s daily metric aggregates, weighted
+across every app; TestFlight never blends in. A missing rate is a dash, never
+0% or 100%.</p>
+<p>Open groups are open or regressed; a regressed group came back after a fix.
+Under sampling, counts are estimates scaled by 1/rate. Dates are day-coarse by
+design.</p>
+</details>
 #endif
 #endexport
 #endextend

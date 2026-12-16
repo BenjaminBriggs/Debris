@@ -26,7 +26,7 @@
         </div>
         <button type="submit" class="btn-primary">Add</button>
     </form>
-    <p class="footnote">Add a full address or a whole domain (<span class="mono">@domain.com</span>); an address entry wins over its domain. Members can view and triage crashes; admins can also manage apps, keys, release dates and this list. Changes apply at once: removing an entry ends that person&rsquo;s session on their next request.</p>
+    <p class="footnote">A full address, or a whole domain as <span class="mono">@domain.com</span>.</p>
 </div>
 
 <div class="card flush">
@@ -55,5 +55,13 @@
         </tbody>
     </table>
 </div>
+
+<details class="notes">
+<summary>Notes</summary>
+<p>An address entry wins over its domain. Members can view and triage crashes;
+admins can also manage apps, keys, release dates and this list.</p>
+<p>Changes apply at once: removing an entry ends that person&rsquo;s session on
+their next request.</p>
+</details>
 #endexport
 #endextend

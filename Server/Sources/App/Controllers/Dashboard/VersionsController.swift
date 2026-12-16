@@ -38,9 +38,9 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         /// Channel badges from the SDK flag on each report.
         let hasProduction: Bool
         let hasTestFlight: Bool
-        /// True on the app's latest release — the teal "latest" pill.
+        /// True on the app's latest release — the solid "latest" pill.
         let isLatest: Bool
-        /// TestFlight-only version — the purple "beta" pill.
+        /// TestFlight-only version — the dashed "beta" pill.
         let isBeta: Bool
         // Crash-free rate lives on the metrics page (termination aggregates).
     }
@@ -115,8 +115,8 @@ struct VersionsController: RouteCollection, DashboardHelpers {
             appID: id.uuidString,
             versions: rows,
             versionChart: SVGChart.rows(pageSummaries.prefix(12).map {
-                // Beta-only versions take the purple series tint, matching
-                // their pill; the rest keep the accent bar.
+                // Beta-only versions take the ash series tint, like their
+                // provisional pill; the rest keep the ink bar.
                 .init(
                     label: "\($0.appVersion) (\($0.buildNumber))",
                     count: $0.crashes + $0.ooms + $0.hangs,

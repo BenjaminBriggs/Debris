@@ -19,7 +19,7 @@
     </form>
 </div>
 
-<div class="ledger ledger-2">
+<div class="ledger ledger-2 headline">
     <div>
         <div class="label">Crash-free sessions</div>
         <div class="value #(crashFreeRateClass)">#if(crashFreeRate != ""):#(crashFreeRate)#else:&mdash;#endif</div>

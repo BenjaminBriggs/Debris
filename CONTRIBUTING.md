@@ -15,9 +15,21 @@ For a security or privacy vulnerability, don't open an issue: follow
 
 | Path | What | Toolchain |
 |---|---|---|
-| `Sources/`, `Tests/` | The SDK package: the reporter, `DebrisModels`, `DebrisDebugUI`, `debris-symbols` | Xcode 27.1 or later |
-| `Server/` | DebrisServer | Swift 6.4 (as CI and the Docker image), Docker (for Postgres) |
-| `Spec/` | The wire contract and its fixtures | Python 3.12 or later |
+| `Package.swift`, `Sources/`, `Tests/` | The SDK package: the reporter, `DebrisModels`, `DebrisDebugUI`, `debris-symbols` | Xcode 27.1 or later |
+| [`Server/`](Server/README.md) | DebrisServer: the Vapor ingest API, symbolication and the dashboard | Swift 6.4 (as CI and the Docker image), Docker (for Postgres) |
+| [`Spec/`](Spec/README.md) | The wire contract: `openapi.yaml`, request fixtures, and the checker CI runs | Python 3.12 or later |
+| `docs/` | Guides beyond the DocC catalog: [symbolication](docs/symbolication.md), [running your own backend](docs/backend.md) | |
+| `upload-symbols/` | The GitHub Action that uploads an archive's symbols | |
+| `scripts/` | CI scripts: the end-to-end run and the fixture archive the symbols checks use | |
+| `Example/` | A sample app that reports to a local server | Xcode 27.1 or later |
+| [`ROADMAP.md`](ROADMAP.md), [`CHANGELOG.md`](CHANGELOG.md) | The road to 1.0 and the release history | |
+
+`Server/Package.swift` depends on this package by path (`..`) for
+`DebrisModels`, so the server always builds the wire models from its own
+commit. On Linux the manifest exposes only `DebrisModels` (and its tests),
+which also builds on macOS 15 and later: the reporter needs MetricKit and
+the symbols CLI needs Apple's developer tools. CI builds and tests that
+Linux slice in the same `swift` image the server uses.
 
 ## Building and testing
 
@@ -29,8 +41,10 @@ xcodebuild test -scheme Debris-Package \
   -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-The MetricKit mapper tests need a macOS 27 host, or an iOS 27 simulator;
-on older hosts they report skipped. CI also builds for tvOS and visionOS.
+MetricKit produces no diagnostics in the Simulator, so the mapper tests
+decode JSON fixtures shaped like real payloads and run the mappers over
+them. They need a macOS 27 host, or an iOS 27 simulator; on older hosts
+they report skipped. CI also builds for tvOS and visionOS.
 
 The server, from `Server/`:
 

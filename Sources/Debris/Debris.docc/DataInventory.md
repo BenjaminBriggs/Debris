@@ -86,6 +86,9 @@ from Apple's daily aggregates:
   `peakMemoryBytes`, `suspendedMemoryBytes`, `gpuTimeSeconds`,
   `metalFrameRate` (per developer-named Metal layer).
 
+Only each report's full-day aggregate is read: MetricKit's hour-granularity
+breakdown entries are dropped, keeping reporting day-coarse.
+
 ## Request metadata
 
 Every upload is an HTTPS `POST` to the configured endpoint carrying
@@ -103,7 +106,8 @@ Enforced structurally — the wire types have no fields for these and the
 mappers never read the source properties:
 
 - Location activity, cellular condition, pixel luminance, battery,
-  device-storage/disk capacity, network transfer volumes.
+  device storage (disk capacity, file counts and sizes), network transfer
+  volumes (cellular and WiFi).
 - NSException `composedMessage` / `formatString` / `arguments`.
 - `regionFormat` (locale), `pid`, signpost data, StateReporting.
 - OS build numbers; any time finer than a UTC day; symbol names; absolute

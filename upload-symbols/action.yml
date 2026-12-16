@@ -9,7 +9,7 @@
 #
 # It builds debris-symbols from the same commit of this repository as the
 # action (a few seconds with the job's Xcode; nothing is downloaded) and
-# runs it. README.md ▸ Symbolication covers the CLI and other CI systems.
+# runs it. docs/symbolication.md covers the CLI and other CI systems.
 
 name: Upload symbols to Debris
 description: Extract symbol maps from an Xcode archive's dSYMs and upload them to a Debris server.

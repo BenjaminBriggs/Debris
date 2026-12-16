@@ -369,6 +369,23 @@ final class SymbolsTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    /// Postgres refuses U+0000 in text; the guard answers 422 before the
+    /// insert can fail with a 500 the CLI would retry.
+    func testNULInAnyStringIs422() async throws {
+        let bodies = [
+            submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "_ma\u{0}in")])]),
+            submissionJSON(maps: [(Self.uuidA, "My\u{0}App", [(0, "_main")])]),
+            submissionJSON(appVersion: "1.2.0\u{0}", maps: [(Self.uuidA, "MyApp", [(0, "_main")])]),
+        ]
+        for json in bodies {
+            try await post(json, apiKey: registeredApp.symbolsKey) { res in
+                XCTAssertEqual(res.status, .unprocessableEntity)
+            }
+        }
+        let count = try await SymbolMapModel.query(on: app.db).count()
+        XCTAssertEqual(count, 0)
+    }
+
     func testEmptySymbolNameIs422() async throws {
         let json = submissionJSON(maps: [(Self.uuidA, "MyApp", [(0, "")])])
         try await post(json, apiKey: registeredApp.symbolsKey) { res in

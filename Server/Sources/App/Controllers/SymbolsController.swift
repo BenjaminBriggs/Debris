@@ -130,6 +130,14 @@ struct SymbolsController: RouteCollection {
                 reason: "Upload exceeds \(Self.maxSymbolMapsPerUpload) symbol maps"
             )
         }
+        // Postgres refuses U+0000 in text, so the insert would fail and
+        // answer 500, which debris-symbols retries as if it were transient.
+        guard IngestGuards.containsNUL(data) == false else {
+            throw Abort(
+                .unprocessableEntity,
+                reason: "Strings must not contain U+0000"
+            )
+        }
         guard
             (1...Self.maxVersionLength).contains(submission.appVersion.count),
             (1...Self.maxVersionLength).contains(submission.buildNumber.count)

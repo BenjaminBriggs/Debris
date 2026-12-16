@@ -44,6 +44,8 @@ Wire contract (no wire change; schema 2):
 - DebrisServer's tests post every fixture and check the manifest's answer,
   first time and on replay, and that a refused body stores no report,
   metrics or symbol row. A contract change now runs the server suite too.
+- An end-to-end CI job runs the SDK's uploader and `debris-symbols` against
+  a running server and Postgres (`scripts/end-to-end.sh`).
 
 Server (no wire change; schema 2):
 

@@ -27,6 +27,9 @@ Repository:
 - `SECURITY.md` (private vulnerability reports; privacy breaks count),
   `CONTRIBUTING.md`, issue forms, a pull request template and
   `CODEOWNERS`.
+- The README is now a short overview and quick start. Its symbolication
+  guide moved to `docs/symbolication.md`; its other sections were merged
+  into the DocC articles and `CONTRIBUTING.md`.
 
 Wire contract (no wire change; schema 2):
 

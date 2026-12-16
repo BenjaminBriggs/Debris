@@ -43,9 +43,9 @@ Add the plist to your app target. Its keys:
 | --- | --- | --- |
 | `endpoint_url` | yes | Full reports URL, e.g. `https://host/api/v1/reports`. Must be https (http only for localhost). The metrics URL is derived as its sibling. |
 | `api_key` | yes | The app's ingest token (`dbr_…`). Low-privilege: it can only submit reports for its own bundle ID. |
-| `collects` | no | Exactly what to collect. Absent = defaults (`crashes`, `hangs`, `memory_exceptions`, `non_fatals`, plus performance `metrics`). Other values: `cpu_exceptions`, `disk_write_exceptions`, `app_launches`, `resource_metrics` (opt-in CPU/GPU/memory tier). |
-| `upload_interval` | no | Minimum seconds between successful upload drains. Default 86400 — one drain per day; `0` uploads at every opportunity. |
-| `sample_rate` | no | Install-cohort sampling fraction `0.001...1`, default 1. Set from the dashboard for large fleets only — see <doc:DataInventory>. |
+| `collects` | no | Exactly what to collect. Absent = defaults (`crashes`, `hangs`, `memory_exceptions` (iOS-only OOM terminations), `non_fatals`, plus performance `metrics`). Other values: `cpu_exceptions`, `disk_write_exceptions`, `app_launches`, `resource_metrics` (opt-in CPU/GPU/memory tier). |
+| `upload_interval` | no | Minimum seconds between successful upload drains. Default 86400 — one drain per day; `0` uploads at every opportunity. MetricKit delivers a day or a launch late, and the dashboard resolves nothing finer than a day, so a daily drain adds no visible delay. |
+| `sample_rate` | no | Install-cohort sampling fraction `0.001...1`, default 1. Set from the dashboard's app page, for large fleets only: sampled counts are estimates, and a crash on a handful of devices may never be reported at all. See <doc:HowDebrisWorks>. |
 
 ## 3. Start the reporter
 
@@ -99,8 +99,12 @@ DebrisReporter.shared.addBreadcrumb("opened checkout")
 ```
 
 Kept on disk per session (last 100, messages capped at 200 characters),
-timestamped as offsets from session start, and attached to crashes and
-memory exceptions from that session. Never put user content in messages.
+timestamped as offsets from session start (wall-clock time never leaves the
+device), and attached to crashes and memory exceptions from that session;
+the dashboard shows them on the crash page. Attribution is best-effort:
+MetricKit delivers a crash on a later launch, and the previous session's
+trail is the one attached. Never put user content in messages: they upload
+verbatim with crash reports.
 
 ## Non-fatal events
 
@@ -115,20 +119,35 @@ DebrisReporter.shared.capture(
 )
 ```
 
-The event carries the calling thread's unsymbolicated stack and the current
-session's breadcrumbs, and uploads with the next due drain. Capped at 100
-per session. See ``DebrisReporter/capture(_:key:context:)``.
+The event carries the calling thread's unsymbolicated stack (the same
+binary + offset shape as a crash's, so symbol maps resolve it) and the
+current session's breadcrumbs, and uploads with the next due drain. `key`,
+when given, defines the crash group and should stay stable across releases;
+without it, events group by message. `context` is up to 20 pairs, keys up to
+64 characters and values up to 200. Capped at 100 events per session;
+messages at 500 characters, keys at 200. Gated by the `non_fatals` collect
+flag (on by default). As with breadcrumbs, no user content: every field
+uploads verbatim. See ``DebrisReporter/capture(_:key:context:)``.
 
 ## Debug UI
 
-The `DebrisDebugUI` library product ships `DebrisStatusView`, a SwiftUI view
-for your app's debug menu: the latest metric report's histograms, pending
-queue depths, the last successful upload, the last upload outcome, and the
-last local save failure. The outcome row is the fastest way to catch a
-broken setup — a wrong `endpoint_url` or `api_key` shows up as a red
-"Rejected (HTTP 401/404)" while the reports wait in the queue for a fixed
-configuration. The underlying data is available as
-``DebrisReporter/statusSnapshot()``.
+The `DebrisDebugUI` library product (separate, so the reporter stays
+UI-free) ships `DebrisStatusView`, a SwiftUI view for your app's debug
+menu: the latest metric report's hang/resume histograms and termination
+counts, pending queue depths, the last successful upload, the last upload
+outcome, and the last local save failure (a full disk losing reports). The
+outcome row is the fastest way to catch a broken setup — a wrong
+`endpoint_url` or `api_key` shows up as a red "Rejected (HTTP 401/404)"
+while the reports wait in the queue for a fixed configuration.
+
+```swift
+import DebrisDebugUI
+
+NavigationLink("Debris status") { DebrisStatusView() }
+```
+
+The underlying data is available as ``DebrisReporter/statusSnapshot()``
+(nil before `start()`).
 
 ## Symbolication
 
@@ -161,9 +180,9 @@ frames on your machine, with file and line and nothing uploaded:
 debris-symbols symbolicate crash-<id>.json MyApp.xcarchive
 ```
 
-The README's Symbolication section details what is sent and how to leave
-binaries out, with recipes for GitHub Actions, Xcode Cloud, fastlane and an
-Xcode build phase.
+[Symbolication](https://github.com/BenjaminBriggs/Debris/blob/main/docs/symbolication.md)
+details what is sent and how to leave binaries out, with recipes for GitHub
+Actions, Xcode Cloud, fastlane and an Xcode build phase.
 
 ## Testing the integration
 
@@ -175,7 +194,8 @@ drain. This is the fastest way to see a first crash on the dashboard.
 
 For real events: run the app on a device, crash it, relaunch — MetricKit
 delivers the diagnostic on a later launch, and validation on real devices
-is still the ground truth. `capture(_:)` works anywhere immediately,
+is still the ground truth. MetricKit produces no real diagnostics in the
+Simulator. `capture(_:)` works anywhere immediately,
 including the Simulator. Server-side, `swift run App seed-demo` fills the
 dashboard with realistic demo data without any device.
 

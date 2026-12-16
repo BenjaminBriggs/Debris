@@ -1,0 +1,1040 @@
+{
+  "reports": [
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {
+              "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A": {
+                "name": "DemoApp"
+              }
+            },
+            "callStackPerThread": true,
+            "threads": [
+              {
+                "frames": [
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 0,
+                    "offsetIntoBinaryTextSegment": 1000
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 1,
+                    "offsetIntoBinaryTextSegment": 1004
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 2,
+                    "offsetIntoBinaryTextSegment": 1008
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 3,
+                    "offsetIntoBinaryTextSegment": 1012
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 4,
+                    "offsetIntoBinaryTextSegment": 1016
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 5,
+                    "offsetIntoBinaryTextSegment": 1020
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 6,
+                    "offsetIntoBinaryTextSegment": 1024
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 7,
+                    "offsetIntoBinaryTextSegment": 1028
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 8,
+                    "offsetIntoBinaryTextSegment": 1032
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 9,
+                    "offsetIntoBinaryTextSegment": 1036
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 10,
+                    "offsetIntoBinaryTextSegment": 1040
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 11,
+                    "offsetIntoBinaryTextSegment": 1044
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 12,
+                    "offsetIntoBinaryTextSegment": 1048
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 13,
+                    "offsetIntoBinaryTextSegment": 1052
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 14,
+                    "offsetIntoBinaryTextSegment": 1056
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 15,
+                    "offsetIntoBinaryTextSegment": 1060
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 16,
+                    "offsetIntoBinaryTextSegment": 1064
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 17,
+                    "offsetIntoBinaryTextSegment": 1068
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 18,
+                    "offsetIntoBinaryTextSegment": 1072
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 19,
+                    "offsetIntoBinaryTextSegment": 1076
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 20,
+                    "offsetIntoBinaryTextSegment": 1080
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 21,
+                    "offsetIntoBinaryTextSegment": 1084
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 22,
+                    "offsetIntoBinaryTextSegment": 1088
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 23,
+                    "offsetIntoBinaryTextSegment": 1092
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 24,
+                    "offsetIntoBinaryTextSegment": 1096
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 25,
+                    "offsetIntoBinaryTextSegment": 1100
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 26,
+                    "offsetIntoBinaryTextSegment": 1104
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 27,
+                    "offsetIntoBinaryTextSegment": 1108
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 28,
+                    "offsetIntoBinaryTextSegment": 1112
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 29,
+                    "offsetIntoBinaryTextSegment": 1116
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 30,
+                    "offsetIntoBinaryTextSegment": 1120
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 31,
+                    "offsetIntoBinaryTextSegment": 1124
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 32,
+                    "offsetIntoBinaryTextSegment": 1128
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 33,
+                    "offsetIntoBinaryTextSegment": 1132
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 34,
+                    "offsetIntoBinaryTextSegment": 1136
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 35,
+                    "offsetIntoBinaryTextSegment": 1140
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 36,
+                    "offsetIntoBinaryTextSegment": 1144
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 37,
+                    "offsetIntoBinaryTextSegment": 1148
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 38,
+                    "offsetIntoBinaryTextSegment": 1152
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 39,
+                    "offsetIntoBinaryTextSegment": 1156
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 40,
+                    "offsetIntoBinaryTextSegment": 1160
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 41,
+                    "offsetIntoBinaryTextSegment": 1164
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 42,
+                    "offsetIntoBinaryTextSegment": 1168
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 43,
+                    "offsetIntoBinaryTextSegment": 1172
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 44,
+                    "offsetIntoBinaryTextSegment": 1176
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 45,
+                    "offsetIntoBinaryTextSegment": 1180
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 46,
+                    "offsetIntoBinaryTextSegment": 1184
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 47,
+                    "offsetIntoBinaryTextSegment": 1188
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 48,
+                    "offsetIntoBinaryTextSegment": 1192
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 49,
+                    "offsetIntoBinaryTextSegment": 1196
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 50,
+                    "offsetIntoBinaryTextSegment": 1200
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 51,
+                    "offsetIntoBinaryTextSegment": 1204
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 52,
+                    "offsetIntoBinaryTextSegment": 1208
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 53,
+                    "offsetIntoBinaryTextSegment": 1212
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 54,
+                    "offsetIntoBinaryTextSegment": 1216
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 55,
+                    "offsetIntoBinaryTextSegment": 1220
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 56,
+                    "offsetIntoBinaryTextSegment": 1224
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 57,
+                    "offsetIntoBinaryTextSegment": 1228
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 58,
+                    "offsetIntoBinaryTextSegment": 1232
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 59,
+                    "offsetIntoBinaryTextSegment": 1236
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 60,
+                    "offsetIntoBinaryTextSegment": 1240
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 61,
+                    "offsetIntoBinaryTextSegment": 1244
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 62,
+                    "offsetIntoBinaryTextSegment": 1248
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 63,
+                    "offsetIntoBinaryTextSegment": 1252
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 64,
+                    "offsetIntoBinaryTextSegment": 1256
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 65,
+                    "offsetIntoBinaryTextSegment": 1260
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 66,
+                    "offsetIntoBinaryTextSegment": 1264
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 67,
+                    "offsetIntoBinaryTextSegment": 1268
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 68,
+                    "offsetIntoBinaryTextSegment": 1272
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 69,
+                    "offsetIntoBinaryTextSegment": 1276
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 70,
+                    "offsetIntoBinaryTextSegment": 1280
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 71,
+                    "offsetIntoBinaryTextSegment": 1284
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 72,
+                    "offsetIntoBinaryTextSegment": 1288
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 73,
+                    "offsetIntoBinaryTextSegment": 1292
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 74,
+                    "offsetIntoBinaryTextSegment": 1296
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 75,
+                    "offsetIntoBinaryTextSegment": 1300
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 76,
+                    "offsetIntoBinaryTextSegment": 1304
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 77,
+                    "offsetIntoBinaryTextSegment": 1308
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 78,
+                    "offsetIntoBinaryTextSegment": 1312
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 79,
+                    "offsetIntoBinaryTextSegment": 1316
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 80,
+                    "offsetIntoBinaryTextSegment": 1320
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 81,
+                    "offsetIntoBinaryTextSegment": 1324
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 82,
+                    "offsetIntoBinaryTextSegment": 1328
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 83,
+                    "offsetIntoBinaryTextSegment": 1332
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 84,
+                    "offsetIntoBinaryTextSegment": 1336
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 85,
+                    "offsetIntoBinaryTextSegment": 1340
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 86,
+                    "offsetIntoBinaryTextSegment": 1344
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 87,
+                    "offsetIntoBinaryTextSegment": 1348
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 88,
+                    "offsetIntoBinaryTextSegment": 1352
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 89,
+                    "offsetIntoBinaryTextSegment": 1356
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 90,
+                    "offsetIntoBinaryTextSegment": 1360
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 91,
+                    "offsetIntoBinaryTextSegment": 1364
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 92,
+                    "offsetIntoBinaryTextSegment": 1368
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 93,
+                    "offsetIntoBinaryTextSegment": 1372
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 94,
+                    "offsetIntoBinaryTextSegment": 1376
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 95,
+                    "offsetIntoBinaryTextSegment": 1380
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 96,
+                    "offsetIntoBinaryTextSegment": 1384
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 97,
+                    "offsetIntoBinaryTextSegment": 1388
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 98,
+                    "offsetIntoBinaryTextSegment": 1392
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 99,
+                    "offsetIntoBinaryTextSegment": 1396
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 100,
+                    "offsetIntoBinaryTextSegment": 1400
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 101,
+                    "offsetIntoBinaryTextSegment": 1404
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 102,
+                    "offsetIntoBinaryTextSegment": 1408
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 103,
+                    "offsetIntoBinaryTextSegment": 1412
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 104,
+                    "offsetIntoBinaryTextSegment": 1416
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 105,
+                    "offsetIntoBinaryTextSegment": 1420
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 106,
+                    "offsetIntoBinaryTextSegment": 1424
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 107,
+                    "offsetIntoBinaryTextSegment": 1428
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 108,
+                    "offsetIntoBinaryTextSegment": 1432
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 109,
+                    "offsetIntoBinaryTextSegment": 1436
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 110,
+                    "offsetIntoBinaryTextSegment": 1440
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 111,
+                    "offsetIntoBinaryTextSegment": 1444
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 112,
+                    "offsetIntoBinaryTextSegment": 1448
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 113,
+                    "offsetIntoBinaryTextSegment": 1452
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 114,
+                    "offsetIntoBinaryTextSegment": 1456
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 115,
+                    "offsetIntoBinaryTextSegment": 1460
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 116,
+                    "offsetIntoBinaryTextSegment": 1464
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 117,
+                    "offsetIntoBinaryTextSegment": 1468
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 118,
+                    "offsetIntoBinaryTextSegment": 1472
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 119,
+                    "offsetIntoBinaryTextSegment": 1476
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 120,
+                    "offsetIntoBinaryTextSegment": 1480
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 121,
+                    "offsetIntoBinaryTextSegment": 1484
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 122,
+                    "offsetIntoBinaryTextSegment": 1488
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 123,
+                    "offsetIntoBinaryTextSegment": 1492
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 124,
+                    "offsetIntoBinaryTextSegment": 1496
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 125,
+                    "offsetIntoBinaryTextSegment": 1500
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 126,
+                    "offsetIntoBinaryTextSegment": 1504
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 127,
+                    "offsetIntoBinaryTextSegment": 1508
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 128,
+                    "offsetIntoBinaryTextSegment": 1512
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 129,
+                    "offsetIntoBinaryTextSegment": 1516
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 130,
+                    "offsetIntoBinaryTextSegment": 1520
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 131,
+                    "offsetIntoBinaryTextSegment": 1524
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 132,
+                    "offsetIntoBinaryTextSegment": 1528
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 133,
+                    "offsetIntoBinaryTextSegment": 1532
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 134,
+                    "offsetIntoBinaryTextSegment": 1536
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 135,
+                    "offsetIntoBinaryTextSegment": 1540
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 136,
+                    "offsetIntoBinaryTextSegment": 1544
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 137,
+                    "offsetIntoBinaryTextSegment": 1548
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 138,
+                    "offsetIntoBinaryTextSegment": 1552
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 139,
+                    "offsetIntoBinaryTextSegment": 1556
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 140,
+                    "offsetIntoBinaryTextSegment": 1560
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 141,
+                    "offsetIntoBinaryTextSegment": 1564
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 142,
+                    "offsetIntoBinaryTextSegment": 1568
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 143,
+                    "offsetIntoBinaryTextSegment": 1572
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 144,
+                    "offsetIntoBinaryTextSegment": 1576
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 145,
+                    "offsetIntoBinaryTextSegment": 1580
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 146,
+                    "offsetIntoBinaryTextSegment": 1584
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 147,
+                    "offsetIntoBinaryTextSegment": 1588
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 148,
+                    "offsetIntoBinaryTextSegment": 1592
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 149,
+                    "offsetIntoBinaryTextSegment": 1596
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 150,
+                    "offsetIntoBinaryTextSegment": 1600
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 151,
+                    "offsetIntoBinaryTextSegment": 1604
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 152,
+                    "offsetIntoBinaryTextSegment": 1608
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 153,
+                    "offsetIntoBinaryTextSegment": 1612
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 154,
+                    "offsetIntoBinaryTextSegment": 1616
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 155,
+                    "offsetIntoBinaryTextSegment": 1620
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 156,
+                    "offsetIntoBinaryTextSegment": 1624
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 157,
+                    "offsetIntoBinaryTextSegment": 1628
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 158,
+                    "offsetIntoBinaryTextSegment": 1632
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 159,
+                    "offsetIntoBinaryTextSegment": 1636
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 160,
+                    "offsetIntoBinaryTextSegment": 1640
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 161,
+                    "offsetIntoBinaryTextSegment": 1644
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 162,
+                    "offsetIntoBinaryTextSegment": 1648
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 163,
+                    "offsetIntoBinaryTextSegment": 1652
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 164,
+                    "offsetIntoBinaryTextSegment": 1656
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 165,
+                    "offsetIntoBinaryTextSegment": 1660
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 166,
+                    "offsetIntoBinaryTextSegment": 1664
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 167,
+                    "offsetIntoBinaryTextSegment": 1668
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 168,
+                    "offsetIntoBinaryTextSegment": 1672
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 169,
+                    "offsetIntoBinaryTextSegment": 1676
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 170,
+                    "offsetIntoBinaryTextSegment": 1680
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 171,
+                    "offsetIntoBinaryTextSegment": 1684
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 172,
+                    "offsetIntoBinaryTextSegment": 1688
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 173,
+                    "offsetIntoBinaryTextSegment": 1692
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 174,
+                    "offsetIntoBinaryTextSegment": 1696
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 175,
+                    "offsetIntoBinaryTextSegment": 1700
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 176,
+                    "offsetIntoBinaryTextSegment": 1704
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 177,
+                    "offsetIntoBinaryTextSegment": 1708
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 178,
+                    "offsetIntoBinaryTextSegment": 1712
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 179,
+                    "offsetIntoBinaryTextSegment": 1716
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 180,
+                    "offsetIntoBinaryTextSegment": 1720
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 181,
+                    "offsetIntoBinaryTextSegment": 1724
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 182,
+                    "offsetIntoBinaryTextSegment": 1728
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 183,
+                    "offsetIntoBinaryTextSegment": 1732
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 184,
+                    "offsetIntoBinaryTextSegment": 1736
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 185,
+                    "offsetIntoBinaryTextSegment": 1740
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 186,
+                    "offsetIntoBinaryTextSegment": 1744
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 187,
+                    "offsetIntoBinaryTextSegment": 1748
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 188,
+                    "offsetIntoBinaryTextSegment": 1752
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 189,
+                    "offsetIntoBinaryTextSegment": 1756
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 190,
+                    "offsetIntoBinaryTextSegment": 1760
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 191,
+                    "offsetIntoBinaryTextSegment": 1764
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 192,
+                    "offsetIntoBinaryTextSegment": 1768
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 193,
+                    "offsetIntoBinaryTextSegment": 1772
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 194,
+                    "offsetIntoBinaryTextSegment": 1776
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 195,
+                    "offsetIntoBinaryTextSegment": 1780
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 196,
+                    "offsetIntoBinaryTextSegment": 1784
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 197,
+                    "offsetIntoBinaryTextSegment": 1788
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 198,
+                    "offsetIntoBinaryTextSegment": 1792
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 199,
+                    "offsetIntoBinaryTextSegment": 1796
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 200,
+                    "offsetIntoBinaryTextSegment": 1800
+                  }
+                ],
+                "threadAttributed": true
+              }
+            ]
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-9D0E1F2A3B0A",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    }
+  ],
+  "schemaVersion": 2
+}

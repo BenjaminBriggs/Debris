@@ -61,7 +61,7 @@ enum AppRegistration {
 }
 
 extension AppRegistration {
-    /// DebrisConfig.plist contents (Bunting bootstrap pattern): everything the
+    /// DebrisConfig.plist contents: everything the
     /// client package needs. The sampling fraction is emitted only when the
     /// app sets one below 1 — client-enforced, so it only affects builds that
     /// bundle this plist.

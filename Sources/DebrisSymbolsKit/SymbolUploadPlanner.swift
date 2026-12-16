@@ -10,7 +10,7 @@ public enum SymbolUploadPlanner {
         maxBytes: Int = SymbolUploadLimits.maxRequestBytes,
         maxMaps: Int = SymbolUploadLimits.maxSymbolMaps
     ) throws -> [SymbolUploadPayload] {
-        let encoder = JSONEncoder()
+        let encoder = SymbolUploadPayload.encoder()
         // The envelope with no maps, plus a comma per map, bounds the overhead.
         let envelopeBytes = try encoder.encode(
             SymbolUploadPayload(appVersion: payload.appVersion, buildNumber: payload.buildNumber, symbolMaps: [])

@@ -74,6 +74,17 @@ public struct Symbol: Codable, Equatable, Sendable {
     }
 }
 
+extension SymbolUploadPayload {
+    /// The request body's encoding: sorted keys, slashes unescaped, no
+    /// whitespace — the canonical form the report endpoints use too, so the
+    /// published `Spec/fixtures/symbols/` bodies match it byte for byte.
+    public static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }
+}
+
 /// Caps mirroring the server's, enforced client-side so a bad upload fails
 /// (or is fixed) before it leaves the machine.
 public enum SymbolUploadLimits {

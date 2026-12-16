@@ -75,7 +75,7 @@ services:
       # Published so the fast inner loop works too: native `swift run` /
       # `swift test` against localhost:5433 (Swift has no hot reload in a
       # container; the app service is for full-environment parity).
-      # Host port 5433 because Bunting's postgres already claims 5432.
+      # Host port 5433, clear of a local Postgres on 5432.
       - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -113,7 +113,7 @@ services:
       PGADMIN_DEFAULT_EMAIL: admin@example.com
       PGADMIN_DEFAULT_PASSWORD: admin123
     ports:
-      # 5051 because Bunting's pgadmin claims 5050.
+      # 5051, clear of a local pgAdmin on 5050.
       - "127.0.0.1:5051:80" # open http://localhost:5051
     volumes:
       - pgadmin_data:/var/lib/pgadmin

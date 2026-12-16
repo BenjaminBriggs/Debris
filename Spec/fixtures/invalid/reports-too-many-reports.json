@@ -1,0 +1,1025 @@
+{
+  "reports": [
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000100",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000101",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000102",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000103",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000104",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000105",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000106",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000107",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000108",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000109",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000010A",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000010B",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000010C",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000010D",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000010E",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000010F",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000110",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000111",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000112",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000113",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000114",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000115",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000116",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000117",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000118",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000119",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000011A",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000011B",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000011C",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000011D",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000011E",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000011F",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000120",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000121",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000122",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000123",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000124",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000125",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000126",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000127",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000128",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000129",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000012A",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000012B",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000012C",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000012D",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000012E",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-00000000012F",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000130",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000131",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],
+      "osVersion": "27.1",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-000000000132",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    }
+  ],
+  "schemaVersion": 2
+}

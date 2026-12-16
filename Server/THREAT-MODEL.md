@@ -126,6 +126,11 @@ touch admin surfaces (`AccessListTests.testMemberCannotManageAccessOrApps`).
   display floor is honest about what it hides.
 - CSV exports carry day-coarse aggregates only — no tokens, no row-level
   payloads (`DashboardTests.testCSVExportsCarryAggregatesOnly`).
+- A crash's **Download JSON** (`/dashboard/crashes/<id>/diagnostic.json`,
+  for `debris-symbols symbolicate` on a developer's machine) is the one
+  diagnostic the crash page already shows as raw JSON, behind the same
+  sign-in: not the report around it, so no install token
+  (`DashboardTests.testCrashDiagnosticDownloadsAsJSONForLocalSymbolication`).
 - Admin actions are audited (who rotated which key, who resolved which
   group): `DashboardTests.testAdminActionsAppearOnTheOpsPage`.
 

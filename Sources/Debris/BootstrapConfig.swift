@@ -154,7 +154,7 @@ public enum DebrisError: Error {
     case insecureEndpoint
 }
 
-/// Bootstrap configuration loaded from DebrisConfig.plist (Bunting pattern):
+/// Bootstrap configuration loaded from DebrisConfig.plist:
 /// the dashboard generates the plist; the app bundles it; no code-side config.
 struct BootstrapConfig: Codable {
     let endpointURL: String

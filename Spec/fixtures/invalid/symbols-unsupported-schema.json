@@ -1,0 +1,26 @@
+{
+  "appVersion": "1.4.0",
+  "buildNumber": "112",
+  "schemaVersion": 2,
+  "symbolMaps": [
+    {
+      "binaryName": "DemoApp",
+      "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+      "symbols": [
+        [
+          4096,
+          "main"
+        ],
+        [
+          64512,
+          "DemoApp.CheckoutView.body.getter : some SwiftUI.View"
+        ],
+        [
+          81920,
+          "DemoApp.Basket.load() async throws -> DemoApp.Basket"
+        ]
+      ],
+      "textSectionEnd": 131072
+    }
+  ]
+}

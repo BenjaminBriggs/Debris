@@ -1,0 +1,964 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: Debris wire contract
+  version: "2"
+  summary: What the Debris SDK and debris-symbols send, and what they expect back.
+  description: |
+    The Debris SDK maps the diagnostics and daily metrics MetricKit delivers
+    on device to JSON, queues them, and posts them in batches to a backend.
+    This document is that contract. Any backend that meets it can receive
+    Debris reports; DebrisServer (`Server/` in this repository) is one.
+    `docs/backend.md` covers what a backend owes the people whose devices
+    report, which a schema can't say.
+
+    The version above is the wire schema, sent as `schemaVersion` in every
+    report and metrics body. SDK releases that speak each schema are listed
+    in CHANGELOG.md.
+
+    ## Requests
+
+    - `POST` with a UTF-8 JSON body and `Content-Type: application/json`.
+    - `X-API-Key` carries the app's ingest key. The SDK also sends
+      `User-Agent: Debris/<sdk version>` and `Accept-Language: en`, and
+      nothing else that identifies the device or the host app: no cookies,
+      no stored credentials, and it never follows a redirect.
+    - The SDK encodes bodies canonically: keys sorted, no whitespace,
+      slashes unescaped, dates as ISO 8601 UTC with milliseconds. The
+      fixtures in `fixtures/` are exactly those bytes, indented. Readers
+      must not depend on key order or whitespace.
+    - A batch carries at most 50 reports and about 4 MB, and never mixes
+      install tokens.
+    - The reports URL is `endpoint_url` from the app's DebrisConfig.plist.
+      The metrics URL is its sibling: the last path component replaced by
+      `metrics`.
+
+    ## Responses, and what the SDK does with them
+
+    | Status | The SDK |
+    |---|---|
+    | 2xx with an `Acknowledgement` body | Deletes the batch from its queue. A 2xx without that body (a captive portal, a misrouted proxy) counts as a transient failure. |
+    | 400, 422 | Splits the batch in half and resends each half, until the reports the backend can never accept are found. It deletes those, and only those. |
+    | 413 | Splits the batch the same way. A single report that is still too large is deleted. |
+    | 408, 429, 5xx, network error | Keeps the batch. Tries the request up to 3 times, waiting out a `Retry-After` of up to 30 seconds between tries. Then it stops the drain and waits before the next one: a minute, doubling with each failed drain in a row, up to a day. A longer `Retry-After` ends the drain at once and sets that wait, up to a day. |
+    | 3xx, 401, 403, any other 4xx | Treats it as a configuration problem: keeps the reports queued and stops the drain until the next interval. |
+
+    `Retry-After` must be a number of seconds; the SDK ignores HTTP dates.
+    Error bodies are optional. DebrisServer sends `Error`.
+
+    ## Limits
+
+    `maxLength` counts code points, as JSON Schema does. DebrisServer counts
+    characters (Unicode extended grapheme clusters), with at most 4 UTF-8
+    bytes per character on average, and a string within `maxLength` is
+    within both. The SDK trims free text to `maxLength` code points. No
+    string may contain U+0000. Identity fields are one-line tokens with no
+    control characters.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://debris.example.com
+    description: Your backend.
+tags:
+  - name: ingest
+    description: Every backend implements these.
+  - name: symbols
+    description: Optional. Only a backend that symbolicates stack frames needs it.
+paths:
+  /api/v1/reports:
+    post:
+      operationId: postReports
+      tags: [ingest]
+      summary: Upload diagnostic reports
+      description: |
+        One body carries up to 50 reports, each holding the diagnostics of
+        one MetricKit payload. Every diagnostic is one row: `accepted` and
+        `duplicates` count diagnostics, not reports.
+
+        The idempotency key is `(app, reportID, diagnostic index)`. The SDK
+        resends a batch it isn't sure was delivered, so a replay must
+        answer 2xx with the replayed rows counted as `duplicates`, never
+        store them twice, and never charge them against a quota.
+
+        The key only admits reports for its own app: a report whose
+        `appBundleID` differs is refused with 403.
+      security:
+        - ingestKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrashReportSubmission"
+            examples:
+              crash:
+                summary: A crash
+                externalValue: fixtures/reports/crash.json
+              hang:
+                summary: A hang
+                externalValue: fixtures/reports/hang.json
+              cpuException:
+                summary: A CPU exception
+                externalValue: fixtures/reports/cpu-exception.json
+              diskWriteException:
+                summary: A disk-write exception
+                externalValue: fixtures/reports/disk-write-exception.json
+              appLaunch:
+                summary: A slow launch
+                externalValue: fixtures/reports/app-launch.json
+              memoryException:
+                summary: An out-of-memory termination
+                externalValue: fixtures/reports/memory-exception.json
+              nonFatal:
+                summary: A developer-recorded non-fatal
+                externalValue: fixtures/reports/non-fatal.json
+              batch:
+                summary: Two reports, three diagnostics
+                externalValue: fixtures/reports/batch.json
+              minimal:
+                summary: Only the required fields
+                externalValue: fixtures/reports/minimal.json
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        "400":
+          $ref: "#/components/responses/NotDecodable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongApp"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/Throttled"
+        5XX:
+          $ref: "#/components/responses/ServerError"
+  /api/v1/metrics:
+    post:
+      operationId: postMetrics
+      tags: [ingest]
+      summary: Upload daily metric reports
+      description: |
+        One body carries up to 50 daily metric reports. Each report is one
+        row, idempotent on `(app, reportID)`, with the same replay rules as
+        `/api/v1/reports`.
+
+        `appBundleID` may be absent (MetricKit's environment is optional);
+        the key identifies the app. When present it must be the key's app,
+        or the batch is refused with 403.
+      security:
+        - ingestKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MetricsSubmission"
+            examples:
+              full:
+                summary: Every metric family
+                externalValue: fixtures/metrics/full.json
+              minimal:
+                summary: No environment, one family
+                externalValue: fixtures/metrics/minimal.json
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        "400":
+          $ref: "#/components/responses/NotDecodable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongApp"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/Throttled"
+        5XX:
+          $ref: "#/components/responses/ServerError"
+  /api/v1/symbols:
+    post:
+      operationId: postSymbols
+      tags: [symbols]
+      summary: Upload symbol maps for one build
+      description: |
+        Sent by `debris-symbols` from a developer's Mac or CI, never by the
+        SDK. Each map names the symbols of one binary slice, keyed by its
+        Mach-O UUID, by offset into the binary's `__TEXT` segment: the same
+        basis as a stack frame's `offsetIntoBinaryTextSegment`.
+
+        A large build's maps are split across requests of at most 64 maps
+        and about 8 MB of JSON; each request is answered on its own. The
+        CLI retries 429, 5xx and network errors up to 3 times and fails at
+        once on any other status.
+
+        Symbols are authorized by the separate symbols key: the ingest key
+        ships inside the app, and must not be able to rewrite the names a
+        team reads during triage.
+      security:
+        - symbolsKey: []
+      parameters:
+        - name: Content-Encoding
+          in: header
+          required: false
+          description: debris-symbols sends `gzip`. A backend must accept gzip and identity.
+          schema:
+            type: string
+            enum: [gzip, identity]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SymbolUploadSubmission"
+            examples:
+              upload:
+                summary: One binary's symbols
+                externalValue: fixtures/symbols/upload.json
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SymbolsAcknowledgement"
+        "400":
+          $ref: "#/components/responses/NotDecodable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: The body (after decompression) is over 50 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          description: Busy decoding other uploads. Retry after `Retry-After` seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        5XX:
+          $ref: "#/components/responses/ServerError"
+components:
+  securitySchemes:
+    ingestKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        The app's ingest key (DebrisServer issues `dbr_…`). It ships inside
+        every copy of the app, so it is public: it names the app, and proves
+        nothing about the sender. A backend bounds what it can do with
+        per-app quotas and the limits in this document.
+    symbolsKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        The app's symbols key (DebrisServer issues `dbrs_…`), a CI secret.
+        The ingest key must not authorize symbol uploads.
+  responses:
+    Accepted:
+      description: |
+        Stored. `accepted` counts rows newly stored, `duplicates` rows
+        already stored by an earlier delivery. Any 2xx works; DebrisServer
+        answers 202.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Acknowledgement"
+    NotDecodable:
+      description: The body is not JSON, or doesn't decode as the request schema (a missing field, a wrong type, frame depths that don't form a tree).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: The `X-API-Key` header is missing or names no app.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WrongApp:
+      description: A report's `appBundleID` is not the key's app. The SDK keeps the batch queued.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooLarge:
+      description: The body is over 5 MB. The SDK splits the batch.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: |
+        The body decodes but breaks a rule: an unsupported `schemaVersion`,
+        an empty or oversized batch, a limit in this document, U+0000 in a
+        string, a control character in an identity field, or a value the
+        backend can't store. The SDK deletes the reports this applies to.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Throttled:
+      description: The app's daily ingest quota is spent. Nothing in the batch was stored.
+      headers:
+        Retry-After:
+          description: Seconds until the quota resets (DebrisServer resets at midnight UTC).
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServerError:
+      description: A transient failure. The SDK keeps the batch and retries later.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying. Optional; the SDK honors it.
+          schema:
+            type: integer
+            minimum: 1
+  schemas:
+    # ---------------------------------------------------------------- Common
+    Error:
+      type: object
+      description: DebrisServer's error body. Clients don't depend on it.
+      required: [error, reason]
+      properties:
+        error:
+          const: true
+        reason:
+          type: string
+    Acknowledgement:
+      type: object
+      required: [accepted, duplicates]
+      properties:
+        accepted:
+          type: integer
+          minimum: 0
+        duplicates:
+          type: integer
+          minimum: 0
+    UUID:
+      type: string
+      format: uuid
+      description: The SDK sends uppercase.
+    BinaryUUID:
+      type: string
+      description: |
+        A Mach-O UUID as MetricKit reports it (uppercase). Not validated on
+        receipt: compare after parsing it as a UUID.
+    Day:
+      type: string
+      format: date-time
+      description: |
+        ISO 8601 in UTC. The SDK sends a UTC midnight with milliseconds
+        (`2026-11-30T00:00:00.000Z`) and never a finer time; a backend must
+        also accept one without milliseconds.
+    Token:
+      type: string
+      description: A one-line identity value, with no control characters (Unicode category Cc).
+      not:
+        pattern: '[\u0000-\u001F\u007F-\u009F]'
+    SampleRate:
+      type: number
+      minimum: 0.001
+      maximum: 1
+      description: |
+        The fraction of installs reporting. Absent means 1. A backend
+        estimates fleet totals by weighting each row by `1 / sampleRate`.
+    InstallToken:
+      allOf:
+        - $ref: "#/components/schemas/UUID"
+      description: |
+        The only identifier Debris sends: random, app-scoped, and replaced
+        by the SDK every 30 days, the old value destroyed. A backend counts
+        distinct devices with it and must never link one token to another
+        (see docs/backend.md). Optional: a report without one counts toward
+        totals but not toward distinct devices.
+    Count:
+      type: integer
+      minimum: 0
+      maximum: 100000000
+      description: A MetricKit daily tally.
+    UInt64:
+      type: integer
+      minimum: 0
+      maximum: 18446744073709551615
+      description: Unsigned 64-bit. Parse as an exact integer, not a double.
+    # --------------------------------------------------------------- Reports
+    CrashReportSubmission:
+      type: object
+      required: [schemaVersion, reports]
+      properties:
+        schemaVersion:
+          const: 2
+          description: The wire schema. Probe it before decoding the rest; an unsupported version is a 422.
+        reports:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CrashReport"
+    CrashReport:
+      type: object
+      description: One MetricKit diagnostic payload from one device and day.
+      required:
+        [reportID, appBundleID, appVersion, buildNumber, osVersion, deviceModel, windowStart, windowEnd, diagnostics]
+      properties:
+        reportID:
+          allOf:
+            - $ref: "#/components/schemas/UUID"
+          description: Random per report, made on device. The idempotency key, with each diagnostic's index.
+        installToken:
+          $ref: "#/components/schemas/InstallToken"
+        sampleRate:
+          $ref: "#/components/schemas/SampleRate"
+        appBundleID:
+          type: string
+          description: Must be the key's app.
+        appVersion:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+          examples: ["1.4.0"]
+        buildNumber:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+          examples: ["112"]
+        osVersion:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 128
+          description: The OS version number only, never its build.
+          examples: ["27.1"]
+        platform:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+          examples: ["iOS", "macOS", "visionOS"]
+        deviceModel:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+          description: The hardware family, never a device name.
+          examples: ["iPhone17,2"]
+        platformArchitecture:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+          examples: ["arm64e"]
+        isTestFlightApp:
+          type: boolean
+        lowPowerModeEnabled:
+          type: boolean
+        windowStart:
+          $ref: "#/components/schemas/Day"
+        windowEnd:
+          $ref: "#/components/schemas/Day"
+        diagnostics:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Diagnostic"
+    DiagnosticKind:
+      type: string
+      enum: [crash, hang, cpuException, diskWriteException, appLaunch, memoryException, nonFatal]
+      description: |
+        `memoryException` is an out-of-memory termination. `nonFatal` is
+        recorded by the app's own code (`DebrisReporter.capture`); every
+        other kind comes from MetricKit.
+    Diagnostic:
+      type: object
+      required: [kind, callStackTree]
+      description: |
+        One diagnostic. Each field is sent only for the kinds it describes.
+        Never sent: Objective-C exception messages or format arguments
+        (they can hold user text), process IDs, region or locale, absolute
+        addresses, or any time finer than a day.
+      properties:
+        kind:
+          $ref: "#/components/schemas/DiagnosticKind"
+        terminationReason:
+          type: string
+          maxLength: 1024
+          description: crash
+        terminationCategory:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+          description: "crash: MetricKit's category, e.g. `badAccess`, `watchdog`."
+        exceptionType:
+          type: integer
+          description: "crash: the Mach exception type."
+        exceptionCode:
+          allOf:
+            - $ref: "#/components/schemas/UInt64"
+          description: "crash: the Mach exception code, full width."
+        signal:
+          type: integer
+          description: "crash: the POSIX signal."
+        virtualMemoryRegionInfo:
+          type: string
+          maxLength: 2048
+          description: "crash: the first line of the region description only, large addresses redacted."
+        objcExceptionName:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 256
+          description: "crash: e.g. `NSInvalidArgumentException`."
+        objcExceptionClassName:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 256
+        hangDurationSeconds:
+          type: number
+          description: hang
+        totalCPUTimeSeconds:
+          type: number
+          description: cpuException
+        totalSampledTimeSeconds:
+          type: number
+          description: cpuException
+        writesCausedBytes:
+          type: number
+          description: diskWriteException
+        launchDurationSeconds:
+          type: number
+          description: appLaunch
+        nonFatalMessage:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: "nonFatal, required: written by the app's developer. The event's identity unless `nonFatalKey` is set."
+        nonFatalKey:
+          type: string
+          maxLength: 200
+          description: "nonFatal: a stable grouping key, kept across releases as the call site moves."
+        nonFatalContext:
+          type: object
+          maxProperties: 20
+          propertyNames:
+            maxLength: 64
+          additionalProperties:
+            type: string
+            maxLength: 200
+          description: "nonFatal: developer-set detail for the event's page."
+        callStackTree:
+          $ref: "#/components/schemas/CallStackTree"
+        breadcrumbs:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Breadcrumb"
+          description: Events the app recorded in the session that ended, oldest first.
+      if:
+        properties:
+          kind:
+            const: nonFatal
+        required: [kind]
+      then:
+        required: [nonFatalMessage]
+    CallStackTree:
+      type: object
+      required: [callStackPerThread, threads, binaryInfo]
+      description: |
+        MetricKit's call stacks, unsymbolicated. Across all threads a tree
+        holds at most 10,000 frames, nested at most 200 deep. The SDK trims
+        every tree to these limits, keeping the attributed thread first and
+        the innermost frames of each chain.
+      properties:
+        callStackPerThread:
+          type: boolean
+          description: True for one stack per thread (crashes, hangs). False for sampled stacks (CPU, disk writes, launches), where `sampleCount` matters.
+        threads:
+          type: array
+          maxItems: 256
+          items:
+            $ref: "#/components/schemas/Thread"
+        binaryInfo:
+          type: object
+          maxProperties: 2000
+          description: Every binary the frames reference, keyed by its UUID.
+          propertyNames:
+            $ref: "#/components/schemas/BinaryUUID"
+          additionalProperties:
+            $ref: "#/components/schemas/BinaryInfo"
+    Thread:
+      type: object
+      required: [frames]
+      properties:
+        threadAttributed:
+          type: boolean
+          description: The thread MetricKit blames, when it says so. Otherwise the first thread is.
+        frames:
+          type: array
+          maxItems: 10000
+          description: |
+            The thread's frame forest, flattened in pre-order. Each frame
+            carries its depth: the first is 0, and each next one is at most
+            one deeper than the one before (a shallower one closes the
+            frames above it). A list that breaks this is a 400.
+          items:
+            $ref: "#/components/schemas/Frame"
+    Frame:
+      type: object
+      required: [depth]
+      description: |
+        No absolute address: for shared-cache frames the address minus the
+        offset is the boot's shared-cache slide, the same in every app on
+        the device, so it would link installs. Symbolication needs only the
+        binary and the offset.
+      properties:
+        depth:
+          type: integer
+          minimum: 0
+          maximum: 199
+        binaryUUID:
+          $ref: "#/components/schemas/BinaryUUID"
+        offsetIntoBinaryTextSegment:
+          $ref: "#/components/schemas/UInt64"
+        sampleCount:
+          type: integer
+    BinaryInfo:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 256
+          description: The binary's file name, e.g. `UIKitCore`.
+    Breadcrumb:
+      type: object
+      required: [sessionOffsetSeconds, message]
+      properties:
+        sessionOffsetSeconds:
+          type: number
+          description: Seconds since the session started, never a wall-clock time.
+        message:
+          type: string
+          maxLength: 500
+          description: Written by the app's developer, who must keep user content out of it.
+    # --------------------------------------------------------------- Metrics
+    MetricsSubmission:
+      type: object
+      required: [schemaVersion, reports]
+      properties:
+        schemaVersion:
+          const: 2
+        reports:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/MetricsReport"
+    MetricsReport:
+      type: object
+      description: |
+        One MetricKit daily metric report. The environment fields are all
+        optional, because MetricKit's environment is. Families Debris never
+        collects (location, cellular, display, storage, network transfer,
+        signposts) have no field here.
+      required: [reportID, windowStart, windowEnd, metrics]
+      properties:
+        reportID:
+          allOf:
+            - $ref: "#/components/schemas/UUID"
+          description: Made on device and kept across retries. The idempotency key.
+        installToken:
+          $ref: "#/components/schemas/InstallToken"
+        sampleRate:
+          $ref: "#/components/schemas/SampleRate"
+        windowStart:
+          $ref: "#/components/schemas/Day"
+        windowEnd:
+          $ref: "#/components/schemas/Day"
+        appBundleID:
+          type: string
+          description: When present, must be the key's app.
+        appVersion:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+          description: The latest app version in the window.
+        includesMultipleAppVersions:
+          type: boolean
+          description: True when the window spans an app update, so per-version figures are approximate.
+        buildNumber:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+        osVersion:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 128
+        platform:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+        deviceModel:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+        platformArchitecture:
+          allOf:
+            - $ref: "#/components/schemas/Token"
+          maxLength: 64
+        isTestFlightApp:
+          type: boolean
+        lowPowerModeEnabled:
+          type: boolean
+        metrics:
+          $ref: "#/components/schemas/MetricsPayload"
+    MetricsPayload:
+      type: object
+      description: Only the families MetricKit reported are present. The resource tier (CPU, GPU, memory) is opt-in.
+      properties:
+        hangTime:
+          $ref: "#/components/schemas/Histogram"
+        hitchTime:
+          $ref: "#/components/schemas/Hitch"
+        scrollHitchTime:
+          $ref: "#/components/schemas/ScrollHitch"
+        applicationResumeTime:
+          $ref: "#/components/schemas/Histogram"
+        timeToFirstDraw:
+          $ref: "#/components/schemas/Histogram"
+        optimizedTimeToFirstDraw:
+          $ref: "#/components/schemas/Histogram"
+        extendedLaunch:
+          $ref: "#/components/schemas/Histogram"
+        foregroundTermination:
+          $ref: "#/components/schemas/ForegroundTerminationCounts"
+        backgroundTermination:
+          $ref: "#/components/schemas/BackgroundTerminationCounts"
+        cpuTimeSeconds:
+          type: number
+        cpuInstructionsCount:
+          type: integer
+          minimum: 0
+        peakMemoryBytes:
+          type: integer
+          minimum: 0
+        suspendedMemoryBytes:
+          $ref: "#/components/schemas/Average"
+        gpuTimeSeconds:
+          type: number
+        metalFrameRate:
+          type: array
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/MetalFrameRate"
+    Histogram:
+      type: object
+      required: [buckets]
+      description: Durations in seconds.
+      properties:
+        buckets:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [lower, upper, count]
+            properties:
+              lower:
+                type: number
+              upper:
+                type: number
+              count:
+                $ref: "#/components/schemas/Count"
+    Hitch:
+      type: object
+      required: [hitchRatio, totalHitchTimeSeconds, totalAnimationTimeSeconds]
+      properties:
+        hitchRatio:
+          type: number
+        totalHitchTimeSeconds:
+          type: number
+        totalAnimationTimeSeconds:
+          type: number
+    ScrollHitch:
+      type: object
+      required: [hitchRatio, totalHitchTimeSeconds, totalScrollTimeSeconds]
+      properties:
+        hitchRatio:
+          type: number
+        totalHitchTimeSeconds:
+          type: number
+        totalScrollTimeSeconds:
+          type: number
+    ForegroundTerminationCounts:
+      type: object
+      required:
+        - normalTerminationCount
+        - memoryLimitTerminationCount
+        - badAccessTerminationCount
+        - abnormalTerminationCount
+        - illegalInstructionTerminationCount
+        - watchdogTerminationCount
+      properties:
+        normalTerminationCount:
+          $ref: "#/components/schemas/Count"
+        memoryLimitTerminationCount:
+          $ref: "#/components/schemas/Count"
+        badAccessTerminationCount:
+          $ref: "#/components/schemas/Count"
+        abnormalTerminationCount:
+          $ref: "#/components/schemas/Count"
+        illegalInstructionTerminationCount:
+          $ref: "#/components/schemas/Count"
+        watchdogTerminationCount:
+          $ref: "#/components/schemas/Count"
+    BackgroundTerminationCounts:
+      type: object
+      required:
+        - normalTerminationCount
+        - memoryLimitTerminationCount
+        - highCPUTerminationCount
+        - systemPressureTerminationCount
+        - badAccessTerminationCount
+        - abnormalTerminationCount
+        - illegalInstructionTerminationCount
+        - watchdogTerminationCount
+        - fileLockTerminationCount
+        - taskTimeoutTerminationCount
+      properties:
+        normalTerminationCount:
+          $ref: "#/components/schemas/Count"
+        memoryLimitTerminationCount:
+          $ref: "#/components/schemas/Count"
+        highCPUTerminationCount:
+          $ref: "#/components/schemas/Count"
+        systemPressureTerminationCount:
+          $ref: "#/components/schemas/Count"
+        badAccessTerminationCount:
+          $ref: "#/components/schemas/Count"
+        abnormalTerminationCount:
+          $ref: "#/components/schemas/Count"
+        illegalInstructionTerminationCount:
+          $ref: "#/components/schemas/Count"
+        watchdogTerminationCount:
+          $ref: "#/components/schemas/Count"
+        fileLockTerminationCount:
+          $ref: "#/components/schemas/Count"
+        taskTimeoutTerminationCount:
+          $ref: "#/components/schemas/Count"
+    Average:
+      type: object
+      required: [average, count]
+      description: "`count` 0 means MetricKit had no samples."
+      properties:
+        average:
+          type: number
+        count:
+          $ref: "#/components/schemas/Count"
+        standardDeviation:
+          type: number
+    MetalFrameRate:
+      type: object
+      required: [framesPerSecond, frameCount, activeDrawingSeconds, layerName]
+      properties:
+        framesPerSecond:
+          type: number
+        frameCount:
+          $ref: "#/components/schemas/Count"
+        activeDrawingSeconds:
+          type: number
+        layerName:
+          type: string
+          maxLength: 128
+          description: Set by the app's developer.
+    # --------------------------------------------------------------- Symbols
+    SymbolUploadSubmission:
+      type: object
+      required: [schemaVersion, appVersion, buildNumber, symbolMaps]
+      properties:
+        schemaVersion:
+          const: 1
+          description: The symbol upload schema, versioned apart from the reports.
+        appVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+        buildNumber:
+          type: string
+          minLength: 1
+          maxLength: 64
+        symbolMaps:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/SymbolMap"
+    SymbolMap:
+      type: object
+      required: [binaryUUID, binaryName, symbols]
+      description: |
+        One binary slice's symbols. A UUID appears once per request. When a
+        backend already has a map for the UUID, DebrisServer replaces it only
+        with a map of at least as many symbols, so a stripped re-upload can't
+        erase names.
+      properties:
+        binaryUUID:
+          type: string
+          format: uuid
+          description: Any case; DebrisServer normalizes to uppercase.
+        binaryName:
+          type: string
+          minLength: 1
+          maxLength: 256
+        symbols:
+          type: array
+          maxItems: 500000
+          description: Strictly ascending by offset (a 422 otherwise).
+          items:
+            $ref: "#/components/schemas/SymbolEntry"
+        textSectionEnd:
+          type: integer
+          minimum: 0
+          maximum: 9223372036854775807
+          description: The end of `__TEXT,__text` on the offsets' basis. Nothing at or past it is resolved.
+    SymbolEntry:
+      type: array
+      description: |
+        `[offset, name]`. The offset is an exact unsigned 64-bit integer.
+        Names longer than 4,096 characters are truncated, not rejected.
+      prefixItems:
+        - $ref: "#/components/schemas/UInt64"
+        - type: string
+          minLength: 1
+      minItems: 2
+      items: false
+    SymbolsAcknowledgement:
+      type: object
+      required: [accepted, updated, kept]
+      properties:
+        accepted:
+          type: integer
+          minimum: 0
+          description: Maps for UUIDs the backend had no map for.
+        updated:
+          type: integer
+          minimum: 0
+          description: Maps that replaced the stored map for their UUID, having at least as many symbols. A replayed upload counts here.
+        kept:
+          type: integer
+          minimum: 0
+          description: Maps not stored because the stored map has more symbols.

@@ -224,7 +224,11 @@ and the last crumb before termination badged. **Call stacks** — frames
 numbered from 0 as in a crash log, lazily
 symbolicated (cached per crash; any symbol upload invalidates), resolved
 symbols beside raw `binary + offset`, plus a callout naming exactly which of
-this build's binaries lack symbol maps. Collapsed **raw diagnostic JSON**.
+this build's binaries lack symbol maps, and a **Download JSON** link
+(`/dashboard/crashes/<id>/diagnostic.json`, an attachment named
+`crash-<id>.json`) with the `debris-symbols symbolicate` command that names
+the frames from the build's archive on the developer's machine. Collapsed
+**raw diagnostic JSON**.
 
 ## Group detail — `/dashboard/groups/<signature>?app=<id>`
 

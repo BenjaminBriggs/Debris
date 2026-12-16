@@ -1,0 +1,260 @@
+{
+  "about": "Request bodies for the Debris wire contract (Spec/openapi.yaml). Valid fixtures are exactly what the SDK and debris-symbols send, minus whitespace. Every fixture is for the app com.example.demo: register it on the backend under test and send its ingest key (or, for symbols, its symbols key) in X-API-Key. 'status' and 'response' are what DebrisServer answers on first delivery, and 'replay' what it answers when the same body comes again. A backend may answer any body here that DebrisServer rejects with 400 or 422 with either code: the SDK treats them alike. 'matchesSchema' says whether the body validates against the request schema in openapi.yaml; false for the invalid bodies the schema can describe, true for those only the server's rules catch.",
+  "fixtures": [
+    {
+      "file": "reports/crash.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "A crash with two threads, three binaries and two breadcrumbs."
+    },
+    {
+      "file": "reports/hang.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "A hang: the main thread's stack and its duration."
+    },
+    {
+      "file": "reports/cpu-exception.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "A CPU exception: sampled stacks (callStackPerThread false) with sample counts."
+    },
+    {
+      "file": "reports/disk-write-exception.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "A disk-write exception with the bytes written."
+    },
+    {
+      "file": "reports/app-launch.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "A slow launch with its duration."
+    },
+    {
+      "file": "reports/memory-exception.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "An out-of-memory termination with a breadcrumb."
+    },
+    {
+      "file": "reports/non-fatal.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "A developer-recorded non-fatal with a grouping key and context."
+    },
+    {
+      "file": "reports/batch.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 3, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 3 },
+      "matchesSchema": true,
+      "why": "Two reports from one install-token epoch: one carries two diagnostics (an Objective-C exception crash and a hang), the other comes from a sampled install (sampleRate 0.25). Each diagnostic is one row."
+    },
+    {
+      "file": "reports/minimal.json",
+      "request": "POST /api/v1/reports",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "Only the required fields, and a diagnostic with no stack."
+    },
+    {
+      "file": "metrics/full.json",
+      "request": "POST /api/v1/metrics",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "A daily metric report with every family, the opt-in resource tier included."
+    },
+    {
+      "file": "metrics/minimal.json",
+      "request": "POST /api/v1/metrics",
+      "status": 202,
+      "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
+      "matchesSchema": true,
+      "why": "No environment (MetricKit's is optional; the key identifies the app) and one metric family."
+    },
+    {
+      "file": "symbols/upload.json",
+      "request": "POST /api/v1/symbols",
+      "status": 200,
+      "response": { "accepted": 1, "updated": 0, "kept": 0 },
+      "replay": { "accepted": 0, "updated": 1, "kept": 0 },
+      "matchesSchema": true,
+      "why": "One binary's symbol map. debris-symbols sends it gzip-compressed (Content-Encoding: gzip)."
+    },
+    {
+      "file": "invalid/reports-truncated.json",
+      "request": "POST /api/v1/reports",
+      "status": 400,
+      "matchesSchema": false,
+      "why": "The body stops mid-report, so it is not JSON."
+    },
+    {
+      "file": "invalid/reports-missing-app-version.json",
+      "request": "POST /api/v1/reports",
+      "status": 400,
+      "matchesSchema": false,
+      "why": "A required field (appVersion) is missing."
+    },
+    {
+      "file": "invalid/reports-frame-depth-gap.json",
+      "request": "POST /api/v1/reports",
+      "status": 400,
+      "matchesSchema": true,
+      "why": "A frame's depth jumps from 0 to 2. Depths must start at 0 and grow by at most 1 from one frame to the next."
+    },
+    {
+      "file": "invalid/reports-call-stack-too-deep.json",
+      "request": "POST /api/v1/reports",
+      "status": 400,
+      "matchesSchema": false,
+      "why": "A frame at depth 200. Depths stop at 199, and the SDK trims deeper stacks before sending."
+    },
+    {
+      "file": "invalid/reports-unsupported-schema.json",
+      "request": "POST /api/v1/reports",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "schemaVersion 1 is no longer accepted."
+    },
+    {
+      "file": "invalid/reports-empty-batch.json",
+      "request": "POST /api/v1/reports",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "A batch needs at least one report."
+    },
+    {
+      "file": "invalid/reports-too-many-reports.json",
+      "request": "POST /api/v1/reports",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "51 reports; a batch holds at most 50."
+    },
+    {
+      "file": "invalid/reports-sample-rate-zero.json",
+      "request": "POST /api/v1/reports",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "sampleRate must be in 0.001...1: counts are weighted by its inverse."
+    },
+    {
+      "file": "invalid/reports-version-too-long.json",
+      "request": "POST /api/v1/reports",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "appVersion is 65 characters; the limit is 64."
+    },
+    {
+      "file": "invalid/reports-control-character-in-version.json",
+      "request": "POST /api/v1/reports",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "appVersion ends in a newline. Identity fields are one-line tokens with no control characters."
+    },
+    {
+      "file": "invalid/reports-nul-in-string.json",
+      "request": "POST /api/v1/reports",
+      "status": 422,
+      "matchesSchema": true,
+      "why": "A string holds U+0000, which Postgres can't store. No string may contain it; the schema can't say so for every field."
+    },
+    {
+      "file": "invalid/reports-non-fatal-without-message.json",
+      "request": "POST /api/v1/reports",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "A non-fatal needs a message: it is the event's identity."
+    },
+    {
+      "file": "invalid/reports-bundle-mismatch.json",
+      "request": "POST /api/v1/reports",
+      "status": 403,
+      "matchesSchema": true,
+      "why": "The report is for com.example.other, but the key belongs to com.example.demo."
+    },
+    {
+      "file": "invalid/metrics-unsupported-schema.json",
+      "request": "POST /api/v1/metrics",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "schemaVersion 1 is no longer accepted."
+    },
+    {
+      "file": "invalid/metrics-negative-count.json",
+      "request": "POST /api/v1/metrics",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "A termination count of -1. Counts must be in 0...100000000."
+    },
+    {
+      "file": "invalid/metrics-too-many-buckets.json",
+      "request": "POST /api/v1/metrics",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "A histogram with 101 buckets; the limit is 100."
+    },
+    {
+      "file": "invalid/metrics-bundle-mismatch.json",
+      "request": "POST /api/v1/metrics",
+      "status": 403,
+      "matchesSchema": true,
+      "why": "The report is for com.example.other, but the key belongs to com.example.demo."
+    },
+    {
+      "file": "invalid/symbols-unsupported-schema.json",
+      "request": "POST /api/v1/symbols",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "Symbol uploads are schemaVersion 1."
+    },
+    {
+      "file": "invalid/symbols-empty.json",
+      "request": "POST /api/v1/symbols",
+      "status": 422,
+      "matchesSchema": false,
+      "why": "An upload needs at least one symbol map."
+    },
+    {
+      "file": "invalid/symbols-unsorted.json",
+      "request": "POST /api/v1/symbols",
+      "status": 422,
+      "matchesSchema": true,
+      "why": "Symbol offsets must be strictly ascending within a map."
+    },
+    {
+      "file": "invalid/symbols-nul-in-string.json",
+      "request": "POST /api/v1/symbols",
+      "status": 422,
+      "matchesSchema": true,
+      "why": "A symbol name holds U+0000, which Postgres can't store. No string may contain it; the schema can't say so for every field."
+    }
+  ]
+}

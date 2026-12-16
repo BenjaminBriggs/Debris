@@ -107,8 +107,8 @@ enum AccessList {
     }
 
     /// Fresh-install bootstrap: an empty access list means nobody could ever
-    /// sign in, so the first authenticated identity claims admin (Bunting's
-    /// rule) — in production only when `bootstrapPermitted`. The advisory lock keeps two concurrent first sign-ins from both
+    /// sign in, so the first authenticated identity claims admin — in
+    /// production only when `bootstrapPermitted`. The advisory lock keeps two concurrent first sign-ins from both
     /// observing "empty"; the unlocked pre-check keeps the steady state free.
     static func bootstrapFirstAdmin(email: String, on db: Database) async throws -> DashboardRole? {
         guard try await DashboardAccessModel.query(on: db).count() == 0 else { return nil }

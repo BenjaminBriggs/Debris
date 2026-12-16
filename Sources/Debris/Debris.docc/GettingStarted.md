@@ -134,22 +134,36 @@ configuration. The underlying data is available as
 
 Call stacks arrive server-side as `binary + UUID + offset`. Upload symbol
 maps from your dSYMs — typically from CI at release time, which also stamps
-the version's release date on the dashboard:
+the version's release date on the dashboard. Given the app's archive,
+`debris-symbols` uploads every dSYM in it (covering frameworks and
+extensions) under the version and build number in its `Info.plist`:
 
 ```sh
-DEBRIS_SYMBOLS_KEY=dbrs_... debris-symbols MyApp.xcarchive/dSYMs/*.dSYM \
-    --app-version 1.2.0 --build-number 42 --upload https://debris.example.com
+DEBRIS_SYMBOLS_KEY=dbrs_... debris-symbols MyApp.xcarchive \
+    --upload https://debris.example.com
 ```
 
-Uploads authenticate with the app's *symbols key* (`dbrs_…`, shown once at
-registration or rotation on the dashboard's Apps page), read from the
-`DEBRIS_SYMBOLS_KEY` environment variable — a CI-side secret, deliberately
-distinct from the bundled `dbr_…` ingest key, which cannot upload symbols.
-Pass the dSYMs (every one in the archive, to cover frameworks and
-extensions), not stripped binaries; `--soft-fail` keeps an Xcode build phase
-from ever failing the build. The README's Symbolication section covers the
-build-phase setup. The dashboard then resolves frames lazily on first view.
-Symbol-level only; file/line resolution stays offline with your dSYMs.
+On GitHub Actions, the `upload-symbols` action in the Debris repository does
+the same in one step. Uploads authenticate with the app's *symbols key*
+(`dbrs_…`, shown once at registration or rotation on the dashboard's Apps
+page), read from the `DEBRIS_SYMBOLS_KEY` environment variable — a CI-side
+secret, deliberately distinct from the bundled `dbr_…` ingest key, which
+cannot upload symbols. The dashboard then resolves frames lazily on first
+view. Symbol-level only; file/line resolution stays offline with your
+dSYMs.
+
+Only function names and offsets leave the machine, never the dSYMs, and
+uploading is optional: without symbols, frames read `binary + offset`. To
+read a crash either way, download its JSON from the crash page and name its
+frames on your machine, with file and line and nothing uploaded:
+
+```sh
+debris-symbols symbolicate crash-<id>.json MyApp.xcarchive
+```
+
+The README's Symbolication section details what is sent and how to leave
+binaries out, with recipes for GitHub Actions, Xcode Cloud, fastlane and an
+Xcode build phase.
 
 ## Testing the integration
 

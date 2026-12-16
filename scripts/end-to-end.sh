@@ -17,20 +17,37 @@ set -euo pipefail
 : "${DATABASE_URL:?set DATABASE_URL to a Postgres database for the test server}"
 export DATABASE_URL
 # Rotating com.example.demo's keys would break a real app using them, so
-# only a database named as a throwaway one will do.
-database=${DATABASE_URL##*/}
-database=${database%%\?*}
-case "$database" in
-  *_e2e | *_test) ;;
-  *)
-    echo "DATABASE_URL names the database '$database'; use a throwaway one named *_e2e or *_test." >&2
-    exit 1
-    ;;
+# only a database named as a throwaway one will do. The name is the URL's
+# path, read after the query and fragment are dropped (they can hold
+# slashes); a URL with no path, or a slash in it, is refused.
+url=${DATABASE_URL%%\#*}
+url=${url%%\?*}
+database=
+case "$url" in
+  *://*/*) database=${url#*://*/} ;;
 esac
+case "$database" in
+  */* | '') throwaway=false ;;
+  *_e2e | *_test) throwaway=true ;;
+  *) throwaway=false ;;
+esac
+if [ "$throwaway" != true ]; then
+  echo "DATABASE_URL must name a throwaway database, *_e2e or *_test; it names '$database'." >&2
+  exit 1
+fi
 repo=$(cd "$(dirname "$0")/.." && pwd)
 port=${DEBRIS_E2E_PORT:-8791}
 base_url="http://127.0.0.1:$port"
 work=$(mktemp -d)
+server=
+trap 'if [ -n "$server" ]; then kill "$server" 2>/dev/null || true; fi; rm -rf "$work"' EXIT
+
+# Another server on the port would answer the readiness check, and the
+# suites would run against it instead of the one built here.
+if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+  echo "Something is already listening on port $port; stop it or set DEBRIS_E2E_PORT." >&2
+  exit 1
+fi
 
 echo "== Building the server"
 cd "$repo/Server"
@@ -54,8 +71,10 @@ if grep -q 'already registered' <<<"$keys"; then
     exit 1
   fi
 fi
-ingest_key=$(grep -oE 'dbr_[A-Za-z0-9_-]+' <<<"$keys" | head -n 1)
-symbols_key=$(grep -oE 'dbrs_[A-Za-z0-9_-]+' <<<"$keys" | head -n 1)
+# `|| true`: with pipefail a grep that finds nothing would end the script
+# here, before the message below shows what the commands printed.
+ingest_key=$(grep -oE 'dbr_[A-Za-z0-9_-]+' <<<"$keys" | head -n 1 || true)
+symbols_key=$(grep -oE 'dbrs_[A-Za-z0-9_-]+' <<<"$keys" | head -n 1 || true)
 if [ -z "$ingest_key" ] || [ -z "$symbols_key" ]; then
   echo "Could not read the app's keys from:" >&2
   echo "$keys" >&2
@@ -65,7 +84,6 @@ fi
 echo "== Starting the server on $base_url"
 "$app" serve --hostname 127.0.0.1 --port "$port" >"$work/server.log" 2>&1 &
 server=$!
-trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
 ready=false
 for _ in $(seq 1 60); do
   if curl -fsS "$base_url/api/v1/ready" >/dev/null 2>&1; then
@@ -75,7 +93,7 @@ for _ in $(seq 1 60); do
   if ! kill -0 "$server" 2>/dev/null; then break; fi
   sleep 1
 done
-if [ "$ready" != true ]; then
+if [ "$ready" != true ] || ! kill -0 "$server" 2>/dev/null; then
   echo "The server never became ready:" >&2
   cat "$work/server.log" >&2
   exit 1

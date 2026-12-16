@@ -252,10 +252,13 @@ jobs:
           bin=$(swift build -c release --product debris-symbols --scratch-path "$scratch" --show-bin-path)
           stack=$("$bin/debris-symbols" symbolicate "$RUNNER_TEMP/crash.json" "$RUNNER_TEMP/Fixture.xcarchive")
           echo "$stack"
-          # Every frame in the app named with its line (the callers' looked
-          # up one byte early, so the line of the call), and the system
-          # frame, with no dSYM given, left as binary + offset.
-          for line in 'fixtureHelper (fixture.c:4)' 'fixtureEntry (fixture.c:6)' 'main (fixture.c:8)'; do
+          # The app's frames named with the line of each call: return
+          # addresses looked up one byte back (the one after abort() is the
+          # first byte of line 14; the fixture script checks that), and the
+          # function inlined at it. The system frame, with no dSYM given,
+          # stays binary + offset.
+          for line in 'fixtureCheck (fixture.c:9)' 'inlined into fixtureEntry (fixture.c:13)' \
+            'main (fixture.c:18)'; do
             if ! grep -qF -- "$line" <<<"$stack"; then
               echo "::error::symbolicate printed no '$line'"
               exit 1

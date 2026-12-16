@@ -108,19 +108,23 @@ private let demoAppSlice = DWARFSlice(path: "/build/DemoApp.app.dSYM/Contents/Re
     @Test func namesFramesWithOneAtosRunPerBinary() throws {
         let calls = Recorder()
         let addresses = Recorder()
+        let warnings = Recorder()
         let stacks = try CrashStacks.decode(Data(crashJSON.utf8))
         let index = DSYMIndex(slices: [demoApp: demoAppSlice])
         let symbolicator = LocalSymbolicator(
             runner: runner(
                 atos: { _, lines in
                     lines.forEach(addresses.append)
+                    // atos -i: a group per address, each ended by a blank
+                    // line; the last address it can't name.
                     return [
-                        "_mh_execute_header (in DemoApp)",
-                        "crashy() (in DemoApp) (ContentView.swift:12)",
-                        "0x00000001000001c7 (in DemoApp)",
+                        "_mh_execute_header (in DemoApp)", "",
+                        "check(_:) (in DemoApp) (Checks.swift:4)",
+                        "crashy() (in DemoApp) (ContentView.swift:12)", "",
+                        "", "",
                     ].joined(separator: "\n") + "\n"
                 }, calls: calls),
-            warn: { _ in })
+            warn: { warnings.append($0) })
 
         let names = try symbolicator.names(for: stacks, index: index)
 
@@ -128,17 +132,21 @@ private let demoAppSlice = DWARFSlice(path: "/build/DemoApp.app.dSYM/Contents/Re
         // __TEXT + offset, sorted, against the __TEXT address.
         #expect(calls.values == [
             "otool -l -arch arm64 \(demoAppSlice.path)",
-            "atos -o \(demoAppSlice.path) -arch arm64 -l 0x100000000",
+            "atos -o \(demoAppSlice.path) -arch arm64 -l 0x100000000 -i",
         ])
         #expect(addresses.values == ["0x100000000", "0x10000007b", "0x1000001c7"])
         #expect(names == [
-            LocalSymbolicator.Key(binaryUUID: demoApp, lookupOffset: 0): "_mh_execute_header",
-            LocalSymbolicator.Key(binaryUUID: demoApp, lookupOffset: 123): "crashy() (ContentView.swift:12)",
+            LocalSymbolicator.Key(binaryUUID: demoApp, lookupOffset: 0): ["_mh_execute_header"],
+            LocalSymbolicator.Key(binaryUUID: demoApp, lookupOffset: 123): [
+                "check(_:) (Checks.swift:4)", "crashy() (ContentView.swift:12)",
+            ],
         ])
+        #expect(warnings.values.isEmpty)
 
         #expect(LocalSymbolicator.format(stacks, names: names) == """
             Thread 0 (attributed)
-              DemoApp + 0x7b  crashy() (ContentView.swift:12)
+              DemoApp + 0x7b  check(_:) (Checks.swift:4)
+                              inlined into crashy() (ContentView.swift:12)
                 DemoApp + 0x1c8
                   libsystem_kernel.dylib + 0x1210
 
@@ -146,6 +154,32 @@ private let demoAppSlice = DWARFSlice(path: "/build/DemoApp.app.dSYM/Contents/Re
               DemoApp + 0x0  _mh_execute_header
 
             """)
+    }
+
+    /// atos -i output in a layout this doesn't read isn't guessed at: it
+    /// asks again without -i, one line per address.
+    @Test func unreadableInlineOutputFallsBackToPlainAtos() throws {
+        let calls = Recorder()
+        let warnings = Recorder()
+        let stacks = try CrashStacks.decode(Data(crashJSON.utf8))
+        let symbolicator = LocalSymbolicator(
+            runner: runner(
+                atos: { arguments, _ in
+                    arguments.contains("-i")
+                        ? "crashy() (in DemoApp) (ContentView.swift:12)\n"
+                        : "_mh_execute_header (in DemoApp)\ncrashy() (in DemoApp) (ContentView.swift:12)\n"
+                            + "0x00000001000001c7 (in DemoApp)\n"
+                }, calls: calls),
+            warn: { warnings.append($0) })
+
+        let names = try symbolicator.names(for: stacks, index: DSYMIndex(slices: [demoApp: demoAppSlice]))
+        #expect(names[LocalSymbolicator.Key(binaryUUID: demoApp, lookupOffset: 123)] == [
+            "crashy() (ContentView.swift:12)"
+        ])
+        #expect(names.count == 2)
+        #expect(calls.values.filter { $0.hasPrefix("atos") }.count == 2)
+        #expect(warnings.values.count == 1)
+        #expect(warnings.values.first?.contains("without the functions inlined") == true)
     }
 
     @Test func atosOutputThatDoesntLineUpNamesNothing() throws {
@@ -157,7 +191,44 @@ private let demoAppSlice = DWARFSlice(path: "/build/DemoApp.app.dSYM/Contents/Re
 
         let names = try symbolicator.names(for: stacks, index: DSYMIndex(slices: [demoApp: demoAppSlice]))
         #expect(names.isEmpty)
-        #expect(warnings.values.first?.contains("1 lines for 3 addresses") == true)
+        #expect(warnings.values.count == 2)
+        #expect(warnings.values.last?.contains("doesn't line up with its 3 addresses") == true)
+    }
+
+    /// What Xcode 27's atos -i printed for, in order: an address in a
+    /// function inlined twice, the next line's first byte, a plain
+    /// function, a stub and an address past the binary (neither named),
+    /// and the first again.
+    @Test func readsAtosInlineOutput() {
+        let output = """
+            inner (in Kit) (kit.c:4)
+            middle (in Kit) (kit.c:8)
+            kitEntry (in Kit) (kit.c:12)
+
+            kitEntry (in Kit) (kit.c:13)
+
+            plain (in Kit) (kit.c:16)
+
+
+
+
+
+            inner (in Kit) (kit.c:4)
+            middle (in Kit) (kit.c:8)
+            kitEntry (in Kit) (kit.c:12)
+
+
+            """
+        let inlined = ["inner (kit.c:4)", "middle (kit.c:8)", "kitEntry (kit.c:12)"]
+        #expect(LocalSymbolicator.inlineChains(fromAtos: output, count: 6, binaryName: "Kit") == [
+            inlined, ["kitEntry (kit.c:13)"], ["plain (kit.c:16)"], [], [], inlined,
+        ])
+        // Too few or too many groups for the addresses: not read at all.
+        #expect(LocalSymbolicator.inlineChains(fromAtos: output, count: 5, binaryName: "Kit") == nil)
+        #expect(LocalSymbolicator.inlineChains(fromAtos: output, count: 7, binaryName: "Kit") == nil)
+        // Plain atos's one line per address isn't -i output.
+        #expect(LocalSymbolicator.inlineChains(
+            fromAtos: "a (in Kit) (kit.c:1)\nb (in Kit) (kit.c:2)\n", count: 2, binaryName: "Kit") == nil)
     }
 
     @Test func noMatchingDSYMRunsNoTools() throws {

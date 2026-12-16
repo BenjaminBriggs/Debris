@@ -23,11 +23,29 @@ public struct ToolError: Error, CustomStringConvertible {
 }
 
 #if os(macOS)
-/// Box for the stderr bytes collected on a background queue. Safe because the
+/// Box for the stderr bytes collected on a reader thread. Safe because the
 /// reader thread finishes (via DispatchGroup.wait) before anyone else touches
 /// `data`.
 private final class StderrBuffer: @unchecked Sendable {
     var data = Data()
+}
+
+/// Runs `body` on a thread of its own, and returns a group that is done when
+/// `body` returns.
+///
+/// The pipe I/O in `run` blocks, and `run` blocks its caller until that I/O
+/// finishes, so it can't borrow a thread from a pool (GCD's global queues, or
+/// Swift concurrency's): when every thread of that pool is a caller blocked in
+/// `run` — many tests at once — the I/O never starts, and each child stalls on
+/// a full pipe for good. A fresh thread always starts.
+private func onItsOwnThread(_ body: @escaping @Sendable () -> Void) -> DispatchGroup {
+    let done = DispatchGroup()
+    done.enter()
+    Thread.detachNewThread {
+        body()
+        done.leave()
+    }
+    return done
 }
 
 /// Runs tools through `/usr/bin/xcrun` so the active toolchain's copies are
@@ -49,9 +67,9 @@ public struct ProcessToolRunner: ToolRunning {
             let stdinPipe = Pipe()
             process.standardInput = stdinPipe
             try launch(process, tool: tool)
-            // Write stdin off-thread: for large inputs the child may fill its
-            // stdout pipe before consuming all of stdin, deadlocking a
-            // single-threaded write-then-read.
+            // Write stdin on another thread: for large inputs the child may
+            // fill its stdout pipe before consuming all of stdin, deadlocking
+            // a single-threaded write-then-read.
             let writeHandle = stdinPipe.fileHandleForWriting
             // Opt out of SIGPIPE on the write end: a child that exits without
             // draining stdin (e.g. xcrun failing to find `swift demangle`)
@@ -60,7 +78,7 @@ public struct ProcessToolRunner: ToolRunning {
             // whole process.
             _ = fcntl(writeHandle.fileDescriptor, F_SETNOSIGPIPE, 1)
             let input = Data(stdin.utf8)
-            DispatchQueue.global().async {
+            _ = onItsOwnThread {
                 try? writeHandle.write(contentsOf: input)
                 try? writeHandle.close()
             }
@@ -73,8 +91,7 @@ public struct ProcessToolRunner: ToolRunning {
         // it) before closing stdout.
         let stderrBuffer = StderrBuffer()
         let stderrHandle = stderrPipe.fileHandleForReading
-        let stderrDrained = DispatchGroup()
-        DispatchQueue.global().async(group: stderrDrained) {
+        let stderrDrained = onItsOwnThread {
             stderrBuffer.data = stderrHandle.readDataToEndOfFile()
         }
         let stdout = stdoutPipe.fileHandleForReading.readDataToEndOfFile()

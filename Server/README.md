@@ -275,6 +275,10 @@ wall-clock time.
 
 ## API
 
+The full contract, with every schema and limit and what the SDK does with
+each status, is [Spec/openapi.yaml](../Spec/openapi.yaml); request bodies
+for each case are in [Spec/fixtures](../Spec/fixtures). In short:
+
 | | | |
 |---|---|---|
 | `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup, per app). `400` undecodable (including a call stack deeper than `CallStackTree.Limits.maxDepth`), `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid — including a tree over the shared `CallStackTree.Limits` (threads/frames/binaries), an over-long version/OS/device/exception string (`WireLimits`), or a `sampleRate` outside `SampleRateLimits.range` (0.001…1) — `429` daily quota (below). |
@@ -358,7 +362,12 @@ this app has uploaded maps for (another build's UUID), not every system
 framework in the stack.
 
 Frames without a matching map render exactly as before (binary + offset, UUID
-on hover for offline `atos`). Symbol maps contain only build artifacts —
+on hover for offline `atos`). A team that uploads no symbols can still read
+a stack: the crash page's **Download JSON** link serves its diagnostic, and
+`debris-symbols symbolicate crash-<id>.json MyApp.xcarchive` names the
+frames in the archive's binaries, with file and line, on the developer's
+machine, leaving system frames as binary + offset (see
+[Symbolication](../README.md#symbolication)). Symbol maps contain only build artifacts —
 binary UUIDs, offsets, symbol names — nothing user-identifying, and the
 stored `created_on` is day-coarse.
 

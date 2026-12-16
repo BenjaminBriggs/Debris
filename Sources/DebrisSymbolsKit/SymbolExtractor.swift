@@ -15,8 +15,10 @@ public struct ExtractionError: Error, CustomStringConvertible {
 /// Each arch slice has its own UUID and becomes its own symbol map. dSYM
 /// inputs are processed first, so when a dSYM and a binary share a UUID the
 /// dSYM's full symbol table wins and the binary is skipped with a warning.
-/// A binary with no local text symbols is stripped and rejected: its map
-/// would name every frame after the nearest export (`main`). Names over the
+/// A binary outside a dSYM with no local text symbols is stripped and
+/// rejected: its map would name every frame after the nearest export
+/// (`main`). A dSYM is never stripped, so one with only exported functions
+/// is complete and kept. Names over the
 /// server's length cap are truncated rather than failing the upload.
 public struct SymbolExtractor: Sendable {
     private let runner: any ToolRunning
@@ -46,7 +48,7 @@ public struct SymbolExtractor: Sendable {
         }
 
         // dSYM-derived binaries first (stable within each group).
-        let binaryPaths = try inputPaths.flatMap(resolveBinaries(at:))
+        let binaryPaths = try inputPaths.flatMap(Self.dwarfBinaries(at:))
         let ordered = binaryPaths.filter(Self.isInDSYM) + binaryPaths.filter { Self.isInDSYM($0) == false }
 
         var seenUUIDs: [UUID: String] = [:]
@@ -117,11 +119,15 @@ public struct SymbolExtractor: Sendable {
         let nmOutput = try runner.run(
             "nm", ["--defined-only", "-n", "-arch", slice.arch, binaryPath], stdin: nil
         )
-        guard NMParser.hasLocalTextSymbols(nmOutput) else {
+        // dsymutil keeps the linked binary's whole symbol table, so a dSYM
+        // with no local symbols isn't stripped: its binary has only public
+        // functions (a small C framework, say). Refusing it would fail an
+        // archive's whole upload over one vendor dSYM.
+        guard Self.isInDSYM(binaryPath) || NMParser.hasLocalTextSymbols(nmOutput) else {
             throw ExtractionError(
                 "\(binaryPath) (\(slice.arch)) has no local symbols — it is stripped, and its "
                     + "map would name every frame after an exported symbol like main. "
-                    + "Pass its .dSYM instead (e.g. MyApp.xcarchive/dSYMs/*.dSYM)."
+                    + "Pass its .dSYM, or the whole .xcarchive, instead."
             )
         }
         let symbols = NMParser.parse(nmOutput, textSegmentVMAddr: vmaddr)
@@ -141,7 +147,7 @@ public struct SymbolExtractor: Sendable {
 
     /// Resolves a `.dSYM` bundle to its `Contents/Resources/DWARF/*` binaries;
     /// any other existing file is treated as a raw binary.
-    private func resolveBinaries(at path: String) throws -> [String] {
+    static func dwarfBinaries(at path: String) throws -> [String] {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: path) else {
             throw ExtractionError("no such file: \(path)")

@@ -24,6 +24,28 @@ Repository:
   now `ghcr.io/benjaminbriggs/debris-server` (it was
   `ghcr.io/benjaminbriggs/debrisserver`); update `docker-compose.prod.yml`
   deployments to the new name.
+- `SECURITY.md` (private vulnerability reports; privacy breaks count),
+  `CONTRIBUTING.md`, issue forms, a pull request template and
+  `CODEOWNERS`.
+
+Wire contract (no wire change; schema 2):
+
+- The contract is published: `Spec/openapi.yaml` (OpenAPI 3.1) and request
+  fixtures in `Spec/fixtures/`, each valid one exactly what the SDK sends.
+  [docs/backend.md](docs/backend.md) covers running your own backend.
+- The SDK and `debris-symbols` encode JSON canonically: keys sorted,
+  slashes unescaped. The bytes change, not the meaning; a backend must not
+  depend on key order.
+- The SDK trims free text (non-fatal messages, keys and context,
+  breadcrumbs, Metal layer names, binary names) to Unicode scalars, not
+  characters, so it stays within the schema's `maxLength` and the server's
+  byte cap. Trimming characters left 500 flag emoji at 4,000 bytes, which
+  the server refused.
+- DebrisServer's tests post every fixture and check the manifest's answer,
+  first time and on replay, and that a refused body stores no report,
+  metrics or symbol row. A contract change now runs the server suite too.
+- An end-to-end CI job runs the SDK's uploader and `debris-symbols` against
+  a running server and Postgres (`scripts/end-to-end.sh`).
 
 Server (no wire change; schema 2):
 
@@ -32,6 +54,8 @@ Server (no wire change; schema 2):
 - Ingest answers 422, not 500, for U+0000, control characters in identity
   fields and Postgres data errors, so one bad report can't stall a device's
   queue. Wire string caps count UTF-8 bytes as well as characters.
+- A symbols upload with U+0000 in a string answers 422, not a 500 that
+  `debris-symbols` retried.
 - CSV exports quote CRLF and double a quote that carries a combining mark.
 - Every sign-in starts a fresh session; logout ends the identity
   provider's session where it supports that.
@@ -57,6 +81,44 @@ Dashboard:
   Without a choice the dashboard follows the system.
 - The More menu opens on-screen on phones and tablets, and the nav wraps
   instead of overlapping when it doesn't fit.
+
+Symbols from CI (no wire change):
+
+- `debris-symbols` takes an `.xcarchive`: it uploads every dSYM in the
+  archive under the app version and build number in its `Info.plist`.
+  `--app-version` and `--build-number` now override those, and are
+  required only when no input is an archive.
+- `--exclude <name>` leaves a dSYM out (`Kit`, `Kit.framework` or
+  `Kit.framework.dSYM`); a name that matches nothing is a warning.
+- A dSYM whose binary has only exported functions, such as a vendor's
+  small C framework, is uploaded rather than refused as stripped, so one
+  can't fail an archive's whole upload. Stripped binaries outside a dSYM
+  are still refused.
+- A GitHub Action, `BenjaminBriggs/Debris/upload-symbols`, builds the CLI
+  from its own tag and uploads an archive's symbols in one step. README ▸
+  Symbolication adds recipes for Xcode Cloud and fastlane, and says
+  exactly what leaves the machine: function names and offsets, the
+  version and build, never the dSYMs.
+- CI runs the action on a fixture archive, and the end-to-end job uploads
+  that archive to a running server.
+
+Symbolicate on your machine (no wire change):
+
+- `debris-symbols symbolicate <crash.json> <MyApp.xcarchive>` names a
+  crash's frames from the build's dSYMs with `atos -i`, with file and line
+  and each function inlined into them, and uploads nothing, so a team can
+  read stacks without sending symbols.
+  It looks up return addresses one byte early, as the dashboard does,
+  warns when the crash's binary is from another build, and fails when no
+  frame matched. It also takes `.dSYM`s, and `-` reads stdin.
+- The crash page links **Download JSON**
+  (`/dashboard/crashes/<id>/diagnostic.json`), the diagnostic the page
+  already shows as raw JSON, with the command to run. It is behind the
+  dashboard sign-in and carries no install token.
+- CI symbolicates a crash in the fixture archive with the CLI. The crash
+  is an `abort()` in an inlined function, whose return address names
+  another line unless it is looked up one byte back, so CI fails if either
+  the inlined function or the one-byte lookup goes missing.
 
 Upload queue (no wire change; schema 2):
 

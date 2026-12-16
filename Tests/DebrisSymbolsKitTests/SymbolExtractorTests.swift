@@ -48,6 +48,7 @@ struct FakeToolRunner: ToolRunning {
     private func makeRunner(
         invoked: Recorder? = nil,
         strippedOutsideDSYMs: Bool = false,
+        exportsOnly: Bool = false,
         demangler: (@Sendable ([String]) -> [String])? = nil
     ) throws -> FakeToolRunner {
         let dwarfdump = try Fixture.text("dwarfdump-two-slices")
@@ -61,6 +62,7 @@ struct FakeToolRunner: ToolRunning {
             case "dwarfdump": return dwarfdump
             case "otool": return isARM ? armOtool : Self.x86Otool
             case "nm" where strippedOutsideDSYMs && isDSYM == false: return Self.strippedNM
+            case "nm" where exportsOnly: return Self.strippedNM
             case "nm": return isARM ? armNM : Self.x86NM
             case "swift":
                 guard let demangler, let stdin else {
@@ -213,6 +215,21 @@ struct FakeToolRunner: ToolRunning {
         }
         #expect(error?.description.contains(binary.path) == true)
         #expect(error?.description.contains("dSYM") == true)
+    }
+
+    /// A dSYM is never stripped: one whose binary has only exported
+    /// functions (a small C framework) is kept, not refused, so it can't
+    /// fail the upload of the archive it's in.
+    @Test func dsymWithOnlyExportedFunctionsIsKept() throws {
+        let dsym = try makeDSYM(named: "Vendor")
+        defer { try? FileManager.default.removeItem(at: dsym) }
+
+        let extractor = SymbolExtractor(runner: try makeRunner(exportsOnly: true), warn: { _ in })
+        let payload = try extractor.extract(
+            inputPaths: [dsym.path], appVersion: "1.0", buildNumber: "1")
+
+        #expect(payload.symbolMaps.count == 2)
+        #expect(payload.symbolMaps.allSatisfy { map in map.symbols.contains { $0.name == "_main" } })
     }
 
     /// Passed the archive's binary and its dSYM (same UUIDs), the dSYM wins

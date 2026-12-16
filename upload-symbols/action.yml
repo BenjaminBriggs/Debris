@@ -1,0 +1,146 @@
+# Uploads an Xcode archive's symbols to a Debris server, from the macOS job
+# that archived the app:
+#
+#   - uses: BenjaminBriggs/Debris/upload-symbols@v0.3.0
+#     with:
+#       path: ${{ runner.temp }}/MyApp.xcarchive
+#       server-url: https://debris.example.com
+#       symbols-key: ${{ secrets.DEBRIS_SYMBOLS_KEY }}
+#
+# It builds debris-symbols from the same commit of this repository as the
+# action (a few seconds with the job's Xcode; nothing is downloaded) and
+# runs it. README.md ▸ Symbolication covers the CLI and other CI systems.
+
+name: Upload symbols to Debris
+description: Extract symbol maps from an Xcode archive's dSYMs and upload them to a Debris server.
+branding:
+  icon: upload-cloud
+  color: gray-dark
+
+inputs:
+  path:
+    description: >-
+      An .xcarchive (every dSYM in it, under the app version and build
+      number in its Info.plist), or .dSYM bundles. One per line; globs are
+      expanded.
+    required: true
+  server-url:
+    description: >-
+      The Debris server, such as https://debris.example.com. Leave it empty
+      to extract without uploading, with `output`.
+    required: false
+    default: ""
+  symbols-key:
+    description: >-
+      The app's symbols key (dbrs_…), from a secret. Defaults to the
+      DEBRIS_SYMBOLS_KEY environment variable.
+    required: false
+    default: ""
+  app-version:
+    description: >-
+      Overrides the archive's CFBundleShortVersionString. Required when no
+      path is an archive.
+    required: false
+    default: ""
+  build-number:
+    description: >-
+      Overrides the archive's CFBundleVersion. Required when no path is an
+      archive.
+    required: false
+    default: ""
+  exclude:
+    description: >-
+      dSYMs to leave out, one name per line: Kit, Kit.framework or
+      Kit.framework.dSYM.
+    required: false
+    default: ""
+  output:
+    description: >-
+      Also write the symbol maps (JSON) to this file: exactly what is sent.
+      Without server-url, nothing is sent. Don't upload this file as an
+      artifact of a public repository: anyone who can see its runs could
+      download it.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Build debris-symbols
+      id: build
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" != macOS ]; then
+          echo "::error title=Debris upload-symbols::Run this on a macOS runner: debris-symbols uses Xcode's dwarfdump, otool, nm and swift demangle."
+          exit 1
+        fi
+        # The repository root, at the action's own commit, is the package.
+        package="$GITHUB_ACTION_PATH/.."
+        scratch="$RUNNER_TEMP/debris-symbols-build"
+        swift build -c release --product debris-symbols --package-path "$package" --scratch-path "$scratch"
+        bin=$(swift build -c release --product debris-symbols --package-path "$package" --scratch-path "$scratch" --show-bin-path)
+        echo "executable=$bin/debris-symbols" >> "$GITHUB_OUTPUT"
+
+    - name: Upload symbols
+      shell: bash
+      env:
+        DEBRIS_SYMBOLS_EXECUTABLE: ${{ steps.build.outputs.executable }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_SERVER_URL: ${{ inputs.server-url }}
+        INPUT_SYMBOLS_KEY: ${{ inputs.symbols-key }}
+        INPUT_APP_VERSION: ${{ inputs.app-version }}
+        INPUT_BUILD_NUMBER: ${{ inputs.build-number }}
+        INPUT_EXCLUDE: ${{ inputs.exclude }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+      run: |
+        # Inputs arrive as environment variables, never spliced into this
+        # script, so no value can run as shell.
+        args=()
+        while IFS= read -r line || [ -n "$line" ]; do
+          # Trim the line; skip blank ones.
+          line="${line#"${line%%[![:space:]]*}"}"
+          line="${line%"${line##*[![:space:]]}"}"
+          [ -n "$line" ] || continue
+          case "$line" in
+            *[*?[]*)
+              # A glob: one match per line, so spaces in paths survive.
+              matches=()
+              while IFS= read -r match; do matches+=("$match"); done < <(compgen -G "$line" || true)
+              if [ ${#matches[@]} -eq 0 ]; then
+                echo "::error title=Debris upload-symbols::Nothing matches $line"
+                exit 1
+              fi
+              args+=("${matches[@]}")
+              ;;
+            *) args+=("$line") ;;
+          esac
+        done <<< "$INPUT_PATH"
+        if [ ${#args[@]} -eq 0 ]; then
+          echo "::error title=Debris upload-symbols::path is empty: give an .xcarchive or .dSYM bundles."
+          exit 1
+        fi
+
+        if [ -n "$INPUT_APP_VERSION" ]; then args+=(--app-version "$INPUT_APP_VERSION"); fi
+        if [ -n "$INPUT_BUILD_NUMBER" ]; then args+=(--build-number "$INPUT_BUILD_NUMBER"); fi
+        while IFS= read -r name || [ -n "$name" ]; do
+          name="${name#"${name%%[![:space:]]*}"}"
+          name="${name%"${name##*[![:space:]]}"}"
+          if [ -n "$name" ]; then args+=(--exclude "$name"); fi
+        done <<< "$INPUT_EXCLUDE"
+        if [ -n "$INPUT_OUTPUT" ]; then args+=(--output "$INPUT_OUTPUT"); fi
+        if [ -n "$INPUT_SERVER_URL" ]; then
+          key="${INPUT_SYMBOLS_KEY:-${DEBRIS_SYMBOLS_KEY:-}}"
+          if [ -z "$key" ]; then
+            echo "::error title=Debris upload-symbols::No symbols key: set symbols-key (from a secret) or DEBRIS_SYMBOLS_KEY."
+            exit 1
+          fi
+          # Masked even when it wasn't passed from a secret.
+          echo "::add-mask::$key"
+          export DEBRIS_SYMBOLS_KEY="$key"
+          args+=(--upload "$INPUT_SERVER_URL")
+        elif [ -z "$INPUT_OUTPUT" ]; then
+          echo "::error title=Debris upload-symbols::Set server-url (and symbols-key) to upload, or output to only extract."
+          exit 1
+        fi
+
+        "$DEBRIS_SYMBOLS_EXECUTABLE" "${args[@]}"

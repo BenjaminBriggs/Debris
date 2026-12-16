@@ -1,5 +1,5 @@
-# CI for the whole repository: the SDK package at the root and the server
-# in Server/.
+# CI for the whole repository: the SDK package at the root, the server in
+# Server/, and the wire contract in Spec/.
 #
 # Pull requests run only the jobs their changes can reach (the `changes`
 # job below). Pushes to main and v* tags run everything, and only they
@@ -42,6 +42,7 @@ jobs:
     outputs:
       sdk: ${{ steps.filter.outputs.sdk }}
       server: ${{ steps.filter.outputs.server }}
+      contract: ${{ steps.filter.outputs.contract }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,14 +55,14 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "sdk=true" >> "$GITHUB_OUTPUT"
-            echo "server=true" >> "$GITHUB_OUTPUT"
+            printf '%s\n' sdk=true server=true contract=true >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only HEAD^1 HEAD)
           printf '%s\n' "$changed"
           sdk=false
           server=false
+          contract=false
           # SDK jobs: anything outside Server/.
           if grep -qv '^Server/' <<<"$changed"; then
             sdk=true
@@ -71,8 +72,32 @@ jobs:
           if grep -qE '^(Server/|Package\.swift$|Sources/DebrisModels/|Tests/DebrisModelsTests/|\.github/workflows/)' <<<"$changed"; then
             server=true
           fi
-          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
-          echo "server=$server" >> "$GITHUB_OUTPUT"
+          # The contract (Spec/): the server's conformance tests post it, but
+          # the image doesn't contain it, so it runs the tests and not the build.
+          if grep -q '^Spec/' <<<"$changed"; then
+            contract=true
+          fi
+          printf '%s\n' "sdk=$sdk" "server=$server" "contract=$contract" >> "$GITHUB_OUTPUT"
+
+  # ------------------------------------------------------------- Spec
+
+  spec:
+    # The published contract (Spec/): openapi.yaml is valid, and every
+    # fixture passes or fails its schema as fixtures/manifest.json says.
+    # The SDK tests check the fixtures are what the SDK sends; the server's
+    # ContractConformanceTests check it answers them as the manifest says.
+    # Seconds, so it runs on every change.
+    name: "Spec: lint & validate fixtures"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the checker's pinned dependencies
+        run: python -m pip install --require-hashes -r Spec/tools/requirements.txt
+      - name: Check the spec and fixtures
+        run: python Spec/tools/check.py
 
   # ---------------------------------------------------------------- SDK
 
@@ -172,12 +197,128 @@ jobs:
           xcodebuild build -scheme Debris \
             -destination 'generic/platform=visionOS Simulator'
 
+  symbols-action:
+    # The upload-symbols action (upload-symbols/action.yml) as an adopter's
+    # workflow runs it, on an archive laid out as `xcodebuild archive`
+    # writes one (scripts/fixture-archive.sh), with Xcode's real dwarfdump,
+    # otool and nm. It only extracts; the end-to-end job uploads an archive
+    # to a running server. Then `debris-symbols symbolicate` names a crash
+    # in that build from the archive with Xcode's real atos, as a team that
+    # uploads no symbols reads a stack.
+    name: "SDK: upload-symbols action (macOS)"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode 27
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app
+      - name: Build a fixture archive, and a crash in it
+        run: scripts/fixture-archive.sh "$RUNNER_TEMP/Fixture.xcarchive" "$RUNNER_TEMP/crash.json"
+      - name: Extract its symbols with the action
+        uses: ./upload-symbols
+        with:
+          path: ${{ runner.temp }}/Fixture.xcarchive
+          output: ${{ runner.temp }}/symbols.json
+      - name: Check what the action extracted
+        run: |
+          json="$RUNNER_TEMP/symbols.json"
+          expect() {
+            actual=$(plutil -extract "$1" raw -o - "$json" 2>&1 || true)
+            if [ "$actual" != "$2" ]; then
+              echo "::error::$1 is '$actual', not '$2'"
+              exit 1
+            fi
+          }
+          # The version and build come from the archive's Info.plist.
+          expect appVersion 1.2.3
+          expect buildNumber 45
+          # One map per slice of the universal binary (plutil gives an
+          # array's count), each named after it and holding the local
+          # function only the dSYM keeps.
+          expect symbolMaps 2
+          expect symbolMaps.0.binaryName Fixture
+          expect symbolMaps.1.binaryName Fixture
+          helpers=$(grep -o '"_fixtureHelper"' "$json" | wc -l | tr -d ' ')
+          if [ "$helpers" != 2 ]; then
+            echo "::error::_fixtureHelper appears in $helpers maps, not 2"
+            exit 1
+          fi
+      - name: Symbolicate the crash on this machine
+        run: |
+          # The action's build directory, so this is already built.
+          scratch="$RUNNER_TEMP/debris-symbols-build"
+          swift build -c release --product debris-symbols --scratch-path "$scratch"
+          bin=$(swift build -c release --product debris-symbols --scratch-path "$scratch" --show-bin-path)
+          stack=$("$bin/debris-symbols" symbolicate "$RUNNER_TEMP/crash.json" "$RUNNER_TEMP/Fixture.xcarchive")
+          echo "$stack"
+          # The app's frames named with the line of each call: return
+          # addresses looked up one byte back (the one after abort() is the
+          # first byte of line 14; the fixture script checks that), and the
+          # function inlined at it. The system frame, with no dSYM given,
+          # stays binary + offset.
+          for line in 'fixtureCheck (fixture.c:9)' 'inlined into fixtureEntry (fixture.c:13)' \
+            'main (fixture.c:18)'; do
+            if ! grep -qF -- "$line" <<<"$stack"; then
+              echo "::error::symbolicate printed no '$line'"
+              exit 1
+            fi
+          done
+          if ! grep -qE '^ +libsystem_kernel\.dylib \+ 0x1210$' <<<"$stack"; then
+            echo "::error::symbolicate named the system frame, or dropped it"
+            exit 1
+          fi
+
+  # ------------------------------------------------------------ End to end
+
+  end-to-end:
+    # The SDK's real uploader and debris-symbols' real uploader against a
+    # running DebrisServer and Postgres (scripts/end-to-end.sh): the
+    # contract's fixtures go through URLSession, the server stores them, and
+    # a replay proves it. macOS, because the SDK builds against MetricKit;
+    # macOS runners have no service containers, so Postgres comes from
+    # Homebrew.
+    name: "End to end: SDK → server → Postgres (macOS)"
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true' || needs.changes.outputs.server == 'true'
+    runs-on: xcode-27
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode 27
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app
+      - name: Name the toolchain
+        id: toolchain
+        # In the cache key: a build from another Swift can't be reused.
+        run: echo "swift=$(swift --version 2>&1 | head -n 1 | shasum | cut -c 1-12)" >> "$GITHUB_OUTPUT"
+      - name: Cache the server's SwiftPM build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: Server/.build
+          key: spm-${{ runner.os }}-e2e-${{ steps.toolchain.outputs.swift }}-${{ hashFiles('Server/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-e2e-${{ steps.toolchain.outputs.swift }}-
+      - name: Start Postgres 17
+        run: |
+          brew install postgresql@17
+          pg="$(brew --prefix postgresql@17)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/pgdata" -U admin --auth=trust
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgres.log" \
+            -o "-p 5432 -k $RUNNER_TEMP" -w start
+          "$pg/createdb" -h localhost -p 5432 -U admin debris_e2e
+      - name: Run the end-to-end suites
+        env:
+          DATABASE_URL: postgres://admin:admin123@localhost:5432/debris_e2e
+        run: scripts/end-to-end.sh
+
   # ------------------------------------------------------------- Server
 
   server-test:
     name: "Server: swift test (Linux)"
     needs: changes
-    if: needs.changes.outputs.server == 'true'
+    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.contract == 'true'
     runs-on: ubuntu-latest
     # Same toolchain as the Server/Dockerfile build stage.
     container: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222

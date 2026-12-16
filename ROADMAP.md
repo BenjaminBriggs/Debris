@@ -146,6 +146,35 @@ Still open:
 - Versions move in lockstep from 0.3.0: one `v*` tag versions the SDK, the
   server and the wire schema together.
 
+## The wire contract — any backend
+
+A company can run Debris with DebrisServer, with only its ingest, or with
+a backend of its own, because the SDK speaks a published contract.
+
+Done (2026-12-14):
+
+- `Spec/openapi.yaml` (OpenAPI 3.1): the three endpoints, every limit the
+  server enforces, and what the SDK does with each status.
+- `Spec/fixtures/`: the SDK's exact bytes for each diagnostic kind, metrics
+  and symbols, and invalid bodies with the status each gets. The SDK's
+  tests compare its encoder's output with the fixtures byte for byte;
+  `Spec/tools/check.py` (CI) holds the fixtures to the schema.
+- [docs/backend.md](docs/backend.md): answering the SDK, what arrives when,
+  and a backend's privacy duties.
+- Server conformance: DebrisServer's `ContractConformanceTests` post every
+  fixture and check the manifest's status and response, first time and on
+  replay, and that a refused body stores no report, metrics or symbol
+  row.
+- End to end: a CI job (`scripts/end-to-end.sh`) runs the SDK's real
+  uploader and `debris-symbols` against a running server and Postgres.
+
+Next:
+
+- A schema-evolution policy: what may change within a `schemaVersion`, and
+  how a backend learns of a new one.
+- The dashboard optional: an ingest-only deployment.
+- An adopter guide, and a `PrivacyInfo.xcprivacy` for the SDK.
+
 ## Decide before 1.0
 
 - Public SDK enums (`DebrisUploadOutcome.Category`, `DebrisError`,

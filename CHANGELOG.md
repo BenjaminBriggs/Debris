@@ -66,6 +66,26 @@ Server (no wire change; schema 2):
 - Triage saves only the fields a form submits, and keeps details through
   Ignore and Reopen.
 
+Symbols from CI (no wire change):
+
+- `debris-symbols` takes an `.xcarchive`: it uploads every dSYM in the
+  archive under the app version and build number in its `Info.plist`.
+  `--app-version` and `--build-number` now override those, and are
+  required only when no input is an archive.
+- `--exclude <name>` leaves a dSYM out (`Kit`, `Kit.framework` or
+  `Kit.framework.dSYM`); a name that matches nothing is a warning.
+- A dSYM whose binary has only exported functions, such as a vendor's
+  small C framework, is uploaded rather than refused as stripped, so one
+  can't fail an archive's whole upload. Stripped binaries outside a dSYM
+  are still refused.
+- A GitHub Action, `BenjaminBriggs/Debris/upload-symbols`, builds the CLI
+  from its own tag and uploads an archive's symbols in one step. README ▸
+  Symbolication adds recipes for Xcode Cloud and fastlane, and says
+  exactly what leaves the machine: function names and offsets, the
+  version and build, never the dSYMs.
+- CI runs the action on a fixture archive, and the end-to-end job uploads
+  that archive to a running server.
+
 Upload queue (no wire change; schema 2):
 
 - A drain sends one install-token epoch. After a rotation the newer epoch

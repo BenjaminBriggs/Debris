@@ -3,8 +3,13 @@ import Foundation
 /// `debris-symbols` arguments, parsed and validated.
 public struct CommandLineOptions: Equatable, Sendable {
     public var inputs: [String] = []
-    public var appVersion = ""
-    public var buildNumber = ""
+    /// Nil when an input is an `.xcarchive`, whose `Info.plist` supplies it
+    /// (see `resolvedInputs()`).
+    public var appVersion: String?
+    public var buildNumber: String?
+    /// Names of dSYMs (or binaries) to leave out, from `--exclude`; see
+    /// `ResolvedInputs.excludableNames(of:)`.
+    public var excludes: [String] = []
     public var outputPath: String?
     public var uploadBase: URL?
     public var apiKey: String?
@@ -19,10 +24,16 @@ public struct CommandLineOptions: Equatable, Sendable {
     public static let apiKeyVariable = "DEBRIS_SYMBOLS_KEY"
 
     public static let usage = """
-        usage: debris-symbols <path.dSYM|binary> [...] --app-version <v> --build-number <b> \\
+        usage: debris-symbols <MyApp.xcarchive|path.dSYM|binary> [...] \\
+                   [--app-version <v>] [--build-number <b>] [--exclude <name>]... \\
                    [--output symbols.json] [--upload <base-url>] [--api-key <key>] \\
                    [--no-demangle] [--soft-fail] [--allow-insecure]
 
+          An .xcarchive stands for every dSYM in it, and its Info.plist gives the app version
+          and build number; --app-version and --build-number override those, and are required
+          when no input is an archive.
+          --exclude leaves out a dSYM by name (Kit, Kit.framework or Kit.framework.dSYM).
+          --output without --upload shows exactly what would be sent, and sends nothing.
           The symbols key is read from $\(apiKeyVariable); --api-key is the fallback.
           --upload requires https unless the host is localhost or --allow-insecure is given.
           --soft-fail turns every failure into a warning and exit status 0.
@@ -34,8 +45,6 @@ public struct CommandLineOptions: Equatable, Sendable {
 
     public static func parse(_ arguments: [String], environment: [String: String]) throws -> CommandLineOptions {
         var options = CommandLineOptions()
-        var appVersion: String?
-        var buildNumber: String?
         var upload: String?
         var flagKey: String?
         var allowInsecure = false
@@ -49,8 +58,9 @@ public struct CommandLineOptions: Equatable, Sendable {
         }
         while let argument = iterator.next() {
             switch argument {
-            case "--app-version": appVersion = try value(for: argument)
-            case "--build-number": buildNumber = try value(for: argument)
+            case "--app-version": options.appVersion = try value(for: argument)
+            case "--build-number": options.buildNumber = try value(for: argument)
+            case "--exclude": options.excludes.append(try value(for: argument))
             case "--output": options.outputPath = try value(for: argument)
             case "--upload": upload = try value(for: argument)
             case "--api-key": flagKey = try value(for: argument)
@@ -66,10 +76,15 @@ public struct CommandLineOptions: Equatable, Sendable {
         }
 
         guard options.inputs.isEmpty == false else { throw UsageError(description: "no inputs") }
-        guard let appVersion else { throw UsageError(description: "--app-version is required") }
-        guard let buildNumber else { throw UsageError(description: "--build-number is required") }
-        options.appVersion = appVersion
-        options.buildNumber = buildNumber
+        // An archive's Info.plist can stand in for either flag;
+        // resolvedInputs() reads it.
+        if options.inputs.contains(where: XcodeArchive.isArchive) == false {
+            for (flag, value) in [("--app-version", options.appVersion), ("--build-number", options.buildNumber)] {
+                guard value != nil else {
+                    throw UsageError(description: "\(flag) is required unless an input is an .xcarchive")
+                }
+            }
+        }
         guard options.outputPath != nil || upload != nil else {
             throw UsageError(description: "at least one of --output or --upload is required")
         }

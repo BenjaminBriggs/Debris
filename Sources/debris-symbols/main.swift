@@ -9,6 +9,9 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 let softFail = arguments.contains("--soft-fail")
 
 func warn(_ message: String) {
+    // stdout is buffered when piped, as in CI logs; flush it so a warning
+    // lands after the lines printed before it.
+    fflush(stdout)
     FileHandle.standardError.write(Data("warning: \(message)\n".utf8))
 }
 
@@ -17,6 +20,7 @@ func fail(_ message: String) -> Never {
         warn("debris-symbols: \(message) (--soft-fail: not failing the build)")
         exit(0)
     }
+    fflush(stdout)
     FileHandle.standardError.write(Data("error: \(message)\n".utf8))
     exit(1)
 }
@@ -34,11 +38,23 @@ do {
 }
 
 do {
+    let inputs = try options.resolvedInputs()
+    for archive in inputs.archives {
+        print("\(archive.path): \(archive.dSYMPaths.count) dSYM(s)")
+    }
+    for path in inputs.excluded {
+        print("excluded \(path)")
+    }
+    for name in inputs.unmatchedExcludes {
+        warn("--exclude \(name) matched no input")
+    }
+    print("app version \(inputs.appVersion), build \(inputs.buildNumber)")
+
     let extractor = SymbolExtractor(runner: ProcessToolRunner())
     let payload = try extractor.extract(
-        inputPaths: options.inputs,
-        appVersion: options.appVersion,
-        buildNumber: options.buildNumber,
+        inputPaths: inputs.paths,
+        appVersion: inputs.appVersion,
+        buildNumber: inputs.buildNumber,
         demangle: options.demangle
     )
 

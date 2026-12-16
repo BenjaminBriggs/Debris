@@ -48,7 +48,7 @@ public struct SymbolExtractor: Sendable {
         }
 
         // dSYM-derived binaries first (stable within each group).
-        let binaryPaths = try inputPaths.flatMap(resolveBinaries(at:))
+        let binaryPaths = try inputPaths.flatMap(Self.dwarfBinaries(at:))
         let ordered = binaryPaths.filter(Self.isInDSYM) + binaryPaths.filter { Self.isInDSYM($0) == false }
 
         var seenUUIDs: [UUID: String] = [:]
@@ -147,7 +147,7 @@ public struct SymbolExtractor: Sendable {
 
     /// Resolves a `.dSYM` bundle to its `Contents/Resources/DWARF/*` binaries;
     /// any other existing file is treated as a raw binary.
-    private func resolveBinaries(at path: String) throws -> [String] {
+    static func dwarfBinaries(at path: String) throws -> [String] {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: path) else {
             throw ExtractionError("no such file: \(path)")

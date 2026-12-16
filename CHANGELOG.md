@@ -86,6 +86,24 @@ Symbols from CI (no wire change):
 - CI runs the action on a fixture archive, and the end-to-end job uploads
   that archive to a running server.
 
+Symbolicate on your machine (no wire change):
+
+- `debris-symbols symbolicate <crash.json> <MyApp.xcarchive>` names a
+  crash's frames from the build's dSYMs with `atos -i`, with file and line
+  and each function inlined into them, and uploads nothing, so a team can
+  read stacks without sending symbols.
+  It looks up return addresses one byte early, as the dashboard does,
+  warns when the crash's binary is from another build, and fails when no
+  frame matched. It also takes `.dSYM`s, and `-` reads stdin.
+- The crash page links **Download JSON**
+  (`/dashboard/crashes/<id>/diagnostic.json`), the diagnostic the page
+  already shows as raw JSON, with the command to run. It is behind the
+  dashboard sign-in and carries no install token.
+- CI symbolicates a crash in the fixture archive with the CLI. The crash
+  is an `abort()` in an inlined function, whose return address names
+  another line unless it is looked up one byte back, so CI fails if either
+  the inlined function or the one-byte lookup goes missing.
+
 Upload queue (no wire change; schema 2):
 
 - A drain sends one install-token epoch. After a rotation the newer epoch

@@ -4,9 +4,11 @@ import Foundation
 import DebrisSymbolsKit
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+let isSymbolicate = arguments.first == "symbolicate"
 // Known before parsing, so --soft-fail covers usage errors too (a build
-// machine without the key in its environment).
-let softFail = arguments.contains("--soft-fail")
+// machine without the key in its environment). Uploads only: symbolicate
+// runs by hand.
+let softFail = isSymbolicate == false && arguments.contains("--soft-fail")
 
 func warn(_ message: String) {
     // stdout is buffered when piped, as in CI logs; flush it so a warning
@@ -23,6 +25,44 @@ func fail(_ message: String) -> Never {
     fflush(stdout)
     FileHandle.standardError.write(Data("error: \(message)\n".utf8))
     exit(1)
+}
+
+/// `debris-symbols symbolicate`: names a crash's frames on this machine
+/// from the build's dSYMs, and uploads nothing.
+func symbolicate(_ arguments: [String]) -> Never {
+    if arguments.contains("--help") || arguments.contains("-h") {
+        print(SymbolicateOptions.usage)
+        exit(0)
+    }
+    let options: SymbolicateOptions
+    do {
+        options = try SymbolicateOptions.parse(arguments)
+    } catch {
+        fail("\(error)\n\(SymbolicateOptions.usage)")
+    }
+    do {
+        let data = options.crashPath == "-"
+            ? FileHandle.standardInput.readDataToEndOfFile()
+            : try Data(contentsOf: URL(fileURLWithPath: options.crashPath))
+        let stacks = try CrashStacks.decode(data)
+        let runner = ProcessToolRunner()
+        let index = try DSYMIndex(inputs: options.dSYMInputs, runner: runner)
+        let names = try LocalSymbolicator(runner: runner, warn: { warn($0) }).names(for: stacks, index: index)
+        print(LocalSymbolicator.format(stacks, names: names), terminator: "")
+        for binary in LocalSymbolicator.otherBuilds(in: stacks, index: index) {
+            warn("\(binary): the dSYMs given are from another build of it")
+        }
+        guard names.isEmpty == false else {
+            fail("no frame matched the dSYMs given: pass the .xcarchive (or .dSYMs) of the build that crashed")
+        }
+    } catch {
+        fail("\(error)")
+    }
+    exit(0)
+}
+
+if isSymbolicate {
+    symbolicate(Array(arguments.dropFirst()))
 }
 
 if arguments.contains("--help") || arguments.contains("-h") {

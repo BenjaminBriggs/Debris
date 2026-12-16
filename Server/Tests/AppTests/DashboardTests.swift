@@ -849,6 +849,54 @@ final class DashboardTests: XCTestCase {
         )
     }
 
+    func testCrashDiagnosticDownloadsAsJSONForLocalSymbolication() async throws {
+        let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
+        try await registered.create(on: app.db)
+        let stored = try await seedFixtureCrash(apiKey: registered.apiKey)
+        let id = stored.id!.uuidString
+        let path = "/dashboard/crashes/\(id)/diagnostic.json"
+        let expected = try await CrashReportModel.find(stored.id, on: app.db)?.diagnosticRaw
+
+        // Behind the dashboard's sign-in, like the page it comes from.
+        try await app.test(.GET, path) { res async in
+            XCTAssertEqual(res.status, .seeOther)
+            XCTAssertEqual(res.headers.first(name: .location), "/dashboard/login")
+        }
+
+        let sessionCookie = try await login()
+        let withSession: (inout XCTHTTPRequest) throws -> Void = { req in
+            req.headers.replaceOrAdd(name: .cookie, value: sessionCookie)
+        }
+        try await app.test(.GET, path, beforeRequest: withSession, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertEqual(res.headers.first(name: .contentType), "application/json; charset=utf-8")
+            XCTAssertEqual(
+                res.headers.first(name: .contentDisposition), "attachment; filename=\"crash-\(id).json\"")
+            // The stored wire diagnostic, which `debris-symbols symbolicate`
+            // decodes: what the page's raw JSON shows, and not the report
+            // around it, so no install token.
+            let downloaded = try? CrashReportCoding.decoder().decode(Diagnostic.self, from: Data(res.body.string.utf8))
+            XCTAssertNotNil(expected)
+            XCTAssertEqual(downloaded, expected)
+            XCTAssertNotNil(stored.installToken)
+            XCTAssertFalse(res.body.string.contains(stored.installToken?.uuidString ?? "-"))
+            XCTAssertFalse(res.body.string.contains("installToken"))
+        })
+
+        // The crash page links it, with the command to run.
+        try await app.test(.GET, "/dashboard/crashes/\(id)", beforeRequest: withSession, afterResponse: { res async in
+            XCTAssertEqual(res.status, .ok)
+            XCTAssertTrue(res.body.string.contains("href=\"\(path)\""))
+            XCTAssertTrue(res.body.string.contains("debris-symbols symbolicate crash-\(id).json"))
+        })
+
+        try await app.test(
+            .GET, "/dashboard/crashes/\(UUID().uuidString)/diagnostic.json", beforeRequest: withSession,
+            afterResponse: { res async in
+                XCTAssertEqual(res.status, .notFound)
+            })
+    }
+
     func testCrashDetailRendersLowPowerModeRowWhenEnabled() async throws {
         let registered = AppModel(name: "Demo", bundleID: "com.example.demo")
         try await registered.create(on: app.db)

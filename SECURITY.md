@@ -40,7 +40,10 @@ dashboard, injection, and denial of service beyond what the documented
 quotas and limits allow.
 
 Out of scope: the risks the threat model already accepts (its "Known
-residual risks"), and findings that need a compromised device or host.
+residual risks"), and findings that need an attacker already in control
+of the end user's device or the developer's machine. A malicious or
+compromised server operator is in scope: it is the threat model's first
+adversary.
 
 ## Supported versions
 

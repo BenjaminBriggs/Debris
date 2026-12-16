@@ -1,0 +1,145 @@
+{
+  "reports": [
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {
+              "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A": {
+                "name": "DemoApp"
+              },
+              "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44": {
+                "name": "UIKitCore"
+              }
+            },
+            "callStackPerThread": true,
+            "threads": [
+              {
+                "frames": [
+                  {
+                    "binaryUUID": "1C2D3E4F-5A6B-3C7D-8E9F-0A1B2C3D4E5F",
+                    "depth": 0,
+                    "offsetIntoBinaryTextSegment": 2048
+                  },
+                  {
+                    "binaryUUID": "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44",
+                    "depth": 1,
+                    "offsetIntoBinaryTextSegment": 3145728
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 2,
+                    "offsetIntoBinaryTextSegment": 65536
+                  }
+                ],
+                "threadAttributed": true
+              }
+            ]
+          },
+          "exceptionCode": 0,
+          "exceptionType": 10,
+          "kind": "crash",
+          "objcExceptionClassName": "NSException",
+          "objcExceptionName": "NSInvalidArgumentException",
+          "signal": 6,
+          "terminationCategory": "abnormal",
+          "terminationReason": "Namespace SIGNAL, Code 6 Abort trap: 6"
+        },
+        {
+          "callStackTree": {
+            "binaryInfo": {
+              "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A": {
+                "name": "DemoApp"
+              },
+              "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44": {
+                "name": "UIKitCore"
+              }
+            },
+            "callStackPerThread": true,
+            "threads": [
+              {
+                "frames": [
+                  {
+                    "binaryUUID": "C3A1B0D2-88F1-3C55-9A0E-EE2B7A1C9F44",
+                    "depth": 0,
+                    "offsetIntoBinaryTextSegment": 2048000
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 1,
+                    "offsetIntoBinaryTextSegment": 64512
+                  }
+                ],
+                "threadAttributed": true
+              }
+            ]
+          },
+          "hangDurationSeconds": 3.5,
+          "kind": "hang"
+        }
+      ],
+      "installToken": "5F0C2E1A-7B3D-4C8E-9A61-2D4F6B8E0C13",
+      "isTestFlightApp": false,
+      "lowPowerModeEnabled": false,
+      "osVersion": "27.1",
+      "platform": "iOS",
+      "platformArchitecture": "arm64e",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-9D0E1F2A3B08",
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {
+              "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A": {
+                "name": "DemoApp"
+              }
+            },
+            "callStackPerThread": false,
+            "threads": [
+              {
+                "frames": [
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 0,
+                    "offsetIntoBinaryTextSegment": 12288,
+                    "sampleCount": 15
+                  },
+                  {
+                    "binaryUUID": "8EA6FE07-CD91-3D42-BB7A-4E3832AA9E5A",
+                    "depth": 1,
+                    "offsetIntoBinaryTextSegment": 8192,
+                    "sampleCount": 15
+                  }
+                ]
+              }
+            ]
+          },
+          "kind": "appLaunch",
+          "launchDurationSeconds": 4.25
+        }
+      ],
+      "installToken": "5F0C2E1A-7B3D-4C8E-9A61-2D4F6B8E0C13",
+      "isTestFlightApp": false,
+      "lowPowerModeEnabled": false,
+      "osVersion": "27.1",
+      "platform": "iOS",
+      "platformArchitecture": "arm64e",
+      "reportID": "0D9B8C34-5E21-4F6A-B7C8-9D0E1F2A3B09",
+      "sampleRate": 0.25,
+      "windowEnd": "2026-12-01T00:00:00.000Z",
+      "windowStart": "2026-11-30T00:00:00.000Z"
+    }
+  ],
+  "schemaVersion": 2
+}

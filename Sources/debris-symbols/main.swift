@@ -43,9 +43,7 @@ do {
     )
 
     if let outputPath = options.outputPath {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(payload).write(to: URL(fileURLWithPath: outputPath))
+        try SymbolUploadPayload.encoder().encode(payload).write(to: URL(fileURLWithPath: outputPath))
         print("wrote \(payload.symbolMaps.count) symbol map(s) to \(outputPath)")
     }
     if let uploadBase = options.uploadBase, let apiKey = options.apiKey {

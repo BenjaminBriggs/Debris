@@ -70,14 +70,14 @@ enum NonFatalReport {
             let kept = pairs.sorted { $0.key < $1.key }.prefix(maxContextPairs)
             return Dictionary(kept.map { pair in
                 (
-                    String(pair.key.prefix(maxContextKeyLength)),
-                    String(pair.value.prefix(maxContextValueLength))
+                    pair.key.truncated(toScalars: maxContextKeyLength),
+                    pair.value.truncated(toScalars: maxContextValueLength)
                 )
             }, uniquingKeysWith: { first, _ in first })
         }
         return Trimmed(
-            message: String(message.prefix(maxMessageLength)),
-            key: key.map { String($0.prefix(maxKeyLength)) },
+            message: message.truncated(toScalars: maxMessageLength),
+            key: key.map { $0.truncated(toScalars: maxKeyLength) },
             context: trimmedContext
         )
     }

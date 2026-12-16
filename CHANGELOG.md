@@ -25,6 +25,20 @@ Repository:
   `ghcr.io/benjaminbriggs/debrisserver`); update `docker-compose.prod.yml`
   deployments to the new name.
 
+Wire contract (no wire change; schema 2):
+
+- The contract is published: `Spec/openapi.yaml` (OpenAPI 3.1) and request
+  fixtures in `Spec/fixtures/`, each valid one exactly what the SDK sends.
+  [docs/backend.md](docs/backend.md) covers running your own backend.
+- The SDK and `debris-symbols` encode JSON canonically: keys sorted,
+  slashes unescaped. The bytes change, not the meaning; a backend must not
+  depend on key order.
+- The SDK trims free text (non-fatal messages, keys and context,
+  breadcrumbs, Metal layer names, binary names) to Unicode scalars, not
+  characters, so it stays within the schema's `maxLength` and the server's
+  byte cap. Trimming characters left 500 flag emoji at 4,000 bytes, which
+  the server refused.
+
 Server (no wire change; schema 2):
 
 - Crash-free percentages no longer trap at the count cap and the 0.001
@@ -32,6 +46,8 @@ Server (no wire change; schema 2):
 - Ingest answers 422, not 500, for U+0000, control characters in identity
   fields and Postgres data errors, so one bad report can't stall a device's
   queue. Wire string caps count UTF-8 bytes as well as characters.
+- A symbols upload with U+0000 in a string answers 422, not a 500 that
+  `debris-symbols` retried.
 - CSV exports quote CRLF and double a quote that carries a combining mark.
 - Every sign-in starts a fresh session; logout ends the identity
   provider's session where it supports that.

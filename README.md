@@ -7,7 +7,8 @@ hangs, memory exceptions, and optionally CPU/disk-write exceptions and slow
 launches) plus daily performance metrics (hangs, hitches, launch/resume times,
 termination counts), converts them to a compact typed JSON wire format
 (schema v2), and uploads them to your own [DebrisServer](Server/README.md),
-which lives in this repository's `Server/` folder.
+which lives in this repository's `Server/` folder, or to any backend that
+speaks the published [wire contract](Spec/README.md).
 
 - **iOS 27+ / macOS 27+ / visionOS 27+** (MetricKit's Swift Codable
   diagnostics API), Swift 6, zero dependencies. On visionOS, diagnostics work;
@@ -43,6 +44,11 @@ Xcode, and readable as plain markdown) covers three things, kept distinct:
   field that leaves the device**, its MetricKit source, why it's collected,
   the never-collected list, and the install-token/sampling contracts.
   Written to be verified against the mappers, not merely believed.
+
+For backends: the [wire contract](Spec/README.md) (OpenAPI 3.1, with request
+fixtures the SDK's tests hold to its exact output), and
+[Your own backend](docs/backend.md) — how to answer the SDK, and the
+privacy duties any backend takes on.
 
 ## Integration
 
@@ -323,6 +329,8 @@ This repository holds the whole system:
 |---|---|
 | `Package.swift`, `Sources/`, `Tests/` | The SDK package: the reporter, `DebrisModels`, `DebrisDebugUI` and `debris-symbols`. |
 | [`Server/`](Server/README.md) | DebrisServer: the Vapor ingest API, symbolication and the dashboard. |
+| [`Spec/`](Spec/README.md) | The wire contract: `openapi.yaml`, request fixtures, and the checker CI runs. |
+| `docs/` | Guides beyond the DocC catalog, such as [running your own backend](docs/backend.md). |
 | `Example/` | A sample app that reports to a local server. |
 | [`ROADMAP.md`](ROADMAP.md), [`CHANGELOG.md`](CHANGELOG.md) | The road to 1.0 and the release history. |
 

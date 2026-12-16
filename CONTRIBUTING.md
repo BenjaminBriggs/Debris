@@ -42,6 +42,16 @@ swift test
 See [Server/README.md](Server/README.md#development) for running the
 dashboard locally.
 
+End to end, from the repository root: the SDK's uploader and
+`debris-symbols` against a server the script builds and starts, on a
+throwaway Postgres database (named `*_e2e` or `*_test`). With the compose
+Postgres running, create one once, then run the script:
+
+```sh
+docker exec debris-postgres createdb -U admin debris_e2e
+DATABASE_URL=postgres://admin:admin123@localhost:5433/debris_e2e scripts/end-to-end.sh
+```
+
 The contract, from the repository root. The `python3` that comes with
 Xcode's command-line tools is too old; use 3.12 or later:
 

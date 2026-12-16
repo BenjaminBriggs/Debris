@@ -152,7 +152,7 @@ enum MetricsMapper {
                         activeDrawingSeconds: seconds(metric.activeDrawingDuration),
                         // layerName is developer-set; the server 422s names
                         // over the limit.
-                        layerName: String(metric.layerName.prefix(Self.maxLayerNameLength))
+                        layerName: metric.layerName.truncated(toScalars: Self.maxLayerNameLength)
                     ))
                 }
             #if os(iOS) && !targetEnvironment(macCatalyst)

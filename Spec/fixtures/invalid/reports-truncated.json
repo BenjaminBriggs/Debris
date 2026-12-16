@@ -1,0 +1,17 @@
+{
+  "reports": [
+    {
+      "appBundleID": "com.example.demo",
+      "appVersion": "1.4.0",
+      "buildNumber": "112",
+      "deviceModel": "iPhone17,2",
+      "diagnostics": [
+        {
+          "callStackTree": {
+            "binaryInfo": {},
+            "callStackPerThread": true,
+            "threads": []
+          },
+          "kind": "crash"
+        }
+      ],

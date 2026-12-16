@@ -122,6 +122,26 @@ struct NonFatalSignatureTests {
         #expect(context.values.allSatisfy { $0.count == NonFatalReport.maxContextValueLength })
     }
 
+    /// One character can hold many scalars. Trimming counts scalars, so
+    /// what's left is within the schema's `maxLength` (code points) and the
+    /// server's cap of 4 UTF-8 bytes per character; trimming characters
+    /// left 500 flags at 4,000 bytes, which the server refused.
+    @Test func trimmingCountsScalarsNotCharacters() throws {
+        for text in [String(repeating: "🇬🇧", count: 600), String(repeating: "e\u{301}", count: 600)] {
+            let trimmed = NonFatalReport.trimmed(message: text, key: text, context: ["screen": text])
+            let value = try #require(trimmed.context?["screen"])
+            for (field, limit) in [
+                (trimmed.message, NonFatalReport.maxMessageLength),
+                (try #require(trimmed.key), NonFatalReport.maxKeyLength),
+                (value, NonFatalReport.maxContextValueLength),
+            ] {
+                #expect(field.unicodeScalars.count == limit)
+                #expect(field.count <= limit)
+                #expect(field.utf8.count <= limit * 4)
+            }
+        }
+    }
+
     @Test func trimmingEdgeCases() {
         // Empty context becomes nil; nil key stays nil; short values pass
         // through untouched.

@@ -40,24 +40,46 @@ import Testing
         #expect(text.contains("\"nonFatalContext\":{\"attempt\":\"2\",\"screen\":\"checkout\",\"source\":\"cache/v2\"}"))
     }
 
-    /// Every generated fixture is in the manifest, and the manifest names no
-    /// file that doesn't exist.
+    /// The manifest's report and metrics fixtures are exactly the generated
+    /// ones and the hand-written ones, and it names no file that doesn't
+    /// exist. A fixture dropped from the generator would otherwise stay
+    /// published, and unchecked, as the wire format moved on. (The symbols
+    /// suite holds the symbols entries the same way, and `check.py` holds
+    /// the manifest to the files on disk.)
     @Test(.disabled(if: SpecFiles.writing, "rewriting the fixtures")) func manifestListsEveryFixture() throws {
         struct Manifest: Decodable {
             struct Fixture: Decodable {
                 let file: String
+                let request: String
             }
             let fixtures: [Fixture]
         }
         let manifest = try JSONDecoder().decode(Manifest.self, from: SpecFiles.fixture("manifest.json"))
         let listed = Set(manifest.fixtures.map(\.file))
         #expect(listed.count == manifest.fixtures.count, "a file is listed twice")
-        for entry in ContractFixtures.valid + ContractFixtures.invalid {
-            #expect(listed.contains(entry.file), "\(entry.file) is not in the manifest")
-        }
+        let expected = Set((ContractFixtures.valid + ContractFixtures.invalid).map(\.file))
+            .union(ContractFixtures.handWritten)
+        let reportsAndMetrics = Set(manifest.fixtures.filter { $0.request != "POST /api/v1/symbols" }.map(\.file))
+        #expect(expected.subtracting(reportsAndMetrics).isEmpty,
+                "not in the manifest: \(expected.subtracting(reportsAndMetrics).sorted())")
+        #expect(reportsAndMetrics.subtracting(expected).isEmpty,
+                "in the manifest, but neither generated nor hand-written: \(reportsAndMetrics.subtracting(expected).sorted())")
         for file in listed {
             #expect(throws: Never.self, "\(file) is listed but missing") { try SpecFiles.fixture(file) }
         }
+    }
+
+    /// Every stored property of every wire type is set in some valid
+    /// fixture. An optional that no fixture sets is left out of the
+    /// encoding, so a new field would otherwise ship with no fixture, and
+    /// so no schema check, ever seeing it.
+    @Test func validFixturesSetEveryField() {
+        var coverage = FieldCoverage(module: "DebrisModels")
+        for entry in ContractFixtures.valid {
+            coverage.walk(entry.body)
+        }
+        #expect(coverage.seen.count > 50)
+        #expect(coverage.neverSet.isEmpty, "no valid fixture sets \(coverage.neverSet.sorted())")
     }
 
     /// `DEBRIS_WRITE_FIXTURES=1 swift test --filter ContractFixtureTests`
@@ -69,6 +91,36 @@ import Testing
         for entry in ContractFixtures.valid + ContractFixtures.invalid {
             try SpecFiles.write(SpecFiles.prettyPrinted(try entry.body.wireBytes()), to: entry.file)
         }
+    }
+}
+
+/// Walks a value with `Mirror` and records each stored property of each
+/// type in `module`, and whether any instance had it set (not nil).
+struct FieldCoverage {
+    let module: String
+    private(set) var seen: Set<String> = []
+    private(set) var set: Set<String> = []
+    var neverSet: Set<String> { seen.subtracting(set) }
+
+    mutating func walk(_ value: Any) {
+        let mirror = Mirror(reflecting: value)
+        let type = String(reflecting: Swift.type(of: value))
+        let ours = (mirror.displayStyle == .struct || mirror.displayStyle == .class)
+            && type.hasPrefix(module + ".")
+        for child in mirror.children {
+            if ours, let label = child.label {
+                seen.insert("\(type).\(label)")
+                if Self.isNil(child.value) == false {
+                    set.insert("\(type).\(label)")
+                }
+            }
+            walk(child.value)
+        }
+    }
+
+    static func isNil(_ value: Any) -> Bool {
+        let mirror = Mirror(reflecting: value)
+        return mirror.displayStyle == .optional && mirror.children.isEmpty
     }
 }
 

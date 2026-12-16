@@ -38,6 +38,11 @@ import Testing
             payload.symbolMaps[0].symbols.reverse()
             return payload
         }()),
+        ("invalid/symbols-nul-in-string.json", {
+            var payload = upload
+            payload.symbolMaps[0].symbols[0] = Symbol(offset: 4_096, name: "ma\u{0}in")
+            return payload
+        }()),
     ]
 
     @Test(.disabled(if: SymbolSpecFiles.writing, "rewriting the fixtures"), arguments: fixtures.map(\.file))
@@ -50,6 +55,32 @@ import Testing
         #expect(try JSONDecoder().decode(SymbolUploadPayload.self, from: published) == payload)
     }
 
+    /// The manifest's symbols fixtures are exactly the ones above, so none
+    /// stays published, unchecked, after it stops being generated.
+    @Test(.disabled(if: SymbolSpecFiles.writing, "rewriting the fixtures"))
+    func manifestListsExactlyTheseFixtures() throws {
+        struct Manifest: Decodable {
+            struct Fixture: Decodable {
+                let file: String
+                let request: String
+            }
+            let fixtures: [Fixture]
+        }
+        let manifest = try JSONDecoder().decode(Manifest.self, from: SymbolSpecFiles.fixture("manifest.json"))
+        let listed = manifest.fixtures.filter { $0.request == "POST /api/v1/symbols" }.map(\.file)
+        #expect(listed.sorted() == Self.fixtures.map(\.file).sorted())
+    }
+
+    /// Every stored property of the upload's types is set in the valid
+    /// fixture, so a new optional field can't ship unseen by the schema
+    /// check (an unset optional is left out of the encoding).
+    @Test func validFixtureSetsEveryField() {
+        var coverage = SymbolFieldCoverage(module: "DebrisSymbolsKit")
+        coverage.walk(Self.upload)
+        #expect(coverage.seen.count >= 8)
+        #expect(coverage.neverSet.isEmpty, "the valid fixture doesn't set \(coverage.neverSet.sorted())")
+    }
+
     /// `DEBRIS_WRITE_FIXTURES=1 swift test --filter SymbolContractFixtureTests`
     /// rewrites these fixtures from the values above (and skips the check,
     /// which would race the writer).
@@ -59,6 +90,37 @@ import Testing
             let wire = try SymbolUploadPayload.encoder().encode(payload)
             try SymbolSpecFiles.write(SymbolSpecFiles.prettyPrinted(wire), to: file)
         }
+    }
+}
+
+/// Walks a value with `Mirror` and records each stored property of each
+/// type in `module`, and whether any instance had it set (not nil).
+/// (DebrisModelsTests has the same helper.)
+struct SymbolFieldCoverage {
+    let module: String
+    private(set) var seen: Set<String> = []
+    private(set) var set: Set<String> = []
+    var neverSet: Set<String> { seen.subtracting(set) }
+
+    mutating func walk(_ value: Any) {
+        let mirror = Mirror(reflecting: value)
+        let type = String(reflecting: Swift.type(of: value))
+        let ours = (mirror.displayStyle == .struct || mirror.displayStyle == .class)
+            && type.hasPrefix(module + ".")
+        for child in mirror.children {
+            if ours, let label = child.label {
+                seen.insert("\(type).\(label)")
+                if Self.isNil(child.value) == false {
+                    set.insert("\(type).\(label)")
+                }
+            }
+            walk(child.value)
+        }
+    }
+
+    static func isNil(_ value: Any) -> Bool {
+        let mirror = Mirror(reflecting: value)
+        return mirror.displayStyle == .optional && mirror.children.isEmpty
     }
 }
 

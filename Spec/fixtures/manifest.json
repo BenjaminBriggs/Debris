@@ -236,6 +236,13 @@
       "status": 422,
       "matchesSchema": true,
       "why": "Symbol offsets must be strictly ascending within a map."
+    },
+    {
+      "file": "invalid/symbols-nul-in-string.json",
+      "request": "POST /api/v1/symbols",
+      "status": 422,
+      "matchesSchema": true,
+      "why": "A symbol name holds U+0000, which Postgres can't store. No string may contain it; the schema can't say so for every field."
     }
   ]
 }

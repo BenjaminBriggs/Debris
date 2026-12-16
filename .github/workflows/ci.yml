@@ -42,6 +42,7 @@ jobs:
     outputs:
       sdk: ${{ steps.filter.outputs.sdk }}
       server: ${{ steps.filter.outputs.server }}
+      contract: ${{ steps.filter.outputs.contract }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,14 +55,14 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "sdk=true" >> "$GITHUB_OUTPUT"
-            echo "server=true" >> "$GITHUB_OUTPUT"
+            printf '%s\n' sdk=true server=true contract=true >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only HEAD^1 HEAD)
           printf '%s\n' "$changed"
           sdk=false
           server=false
+          contract=false
           # SDK jobs: anything outside Server/.
           if grep -qv '^Server/' <<<"$changed"; then
             sdk=true
@@ -71,16 +72,21 @@ jobs:
           if grep -qE '^(Server/|Package\.swift$|Sources/DebrisModels/|Tests/DebrisModelsTests/|\.github/workflows/)' <<<"$changed"; then
             server=true
           fi
-          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
-          echo "server=$server" >> "$GITHUB_OUTPUT"
+          # The contract (Spec/): the server's conformance tests post it, but
+          # the image doesn't contain it, so it runs the tests and not the build.
+          if grep -q '^Spec/' <<<"$changed"; then
+            contract=true
+          fi
+          printf '%s\n' "sdk=$sdk" "server=$server" "contract=$contract" >> "$GITHUB_OUTPUT"
 
   # ------------------------------------------------------------- Spec
 
   spec:
     # The published contract (Spec/): openapi.yaml is valid, and every
     # fixture passes or fails its schema as fixtures/manifest.json says.
-    # The SDK tests check the fixtures are what the SDK sends. Seconds, so
-    # it runs on every change.
+    # The SDK tests check the fixtures are what the SDK sends; the server's
+    # ContractConformanceTests check it answers them as the manifest says.
+    # Seconds, so it runs on every change.
     name: "Spec: lint & validate fixtures"
     runs-on: ubuntu-latest
     steps:
@@ -196,7 +202,7 @@ jobs:
   server-test:
     name: "Server: swift test (Linux)"
     needs: changes
-    if: needs.changes.outputs.server == 'true'
+    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.contract == 'true'
     runs-on: ubuntu-latest
     # Same toolchain as the Server/Dockerfile build stage.
     container: swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222

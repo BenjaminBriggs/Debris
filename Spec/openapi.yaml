@@ -912,8 +912,9 @@ components:
       required: [binaryUUID, binaryName, symbols]
       description: |
         One binary slice's symbols. A UUID appears once per request. When a
-        backend already has a map for the UUID, DebrisServer keeps the one
-        with more symbols, so a stripped re-upload can't erase names.
+        backend already has a map for the UUID, DebrisServer replaces it only
+        with a map of at least as many symbols, so a stripped re-upload can't
+        erase names.
       properties:
         binaryUUID:
           type: string
@@ -956,7 +957,7 @@ components:
         updated:
           type: integer
           minimum: 0
-          description: Maps that replaced a smaller stored map.
+          description: Maps that replaced the stored map for their UUID, having at least as many symbols. A replayed upload counts here.
         kept:
           type: integer
           minimum: 0

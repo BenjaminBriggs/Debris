@@ -8,7 +8,7 @@ What the Debris SDK sends, and what it expects back. DebrisServer
 |---|---|
 | [`openapi.yaml`](openapi.yaml) | The contract, as OpenAPI 3.1: the endpoints, the request schemas with every limit, each status code and what the SDK does with it. |
 | [`fixtures/`](fixtures/) | Request bodies. Each valid fixture is exactly what the SDK (or `debris-symbols`) sends for one case, indented. Each invalid fixture is a body a backend must refuse. |
-| [`fixtures/manifest.json`](fixtures/manifest.json) | For each fixture: the request, the status DebrisServer answers, the response body for a valid one, whether it matches the schema, and why. |
+| [`fixtures/manifest.json`](fixtures/manifest.json) | For each fixture: the request, the status DebrisServer answers, the response body for a valid one and its answer on replay, whether it matches the schema, and why. |
 | [`tools/check.py`](tools/check.py) | Checks that the three agree. |
 
 ## How it stays true
@@ -19,7 +19,11 @@ Three checks hold the contract to the code that speaks it, each in CI.
 |---|---|
 | The valid fixtures are what the SDK sends. | `ContractFixtureTests` in `Tests/DebrisModelsTests` and `Tests/DebrisSymbolsKitTests` build each case from the wire models, encode it with the SDK's encoder, and compare the bytes with the fixture minus its whitespace. |
 | `openapi.yaml` is valid, and each fixture passes or fails its schema as the manifest says. A valid fixture uses no field the schema leaves out. | `tools/check.py`, the "Spec" CI job. |
-| Every limit in the schema is one the server enforces. | Written from the server's validation code; the invalid fixtures each break one limit. |
+| DebrisServer answers each fixture as the manifest says, first time and on replay, and stores no report, metrics or symbol row from a refused one. | `ContractConformanceTests` in `Server/Tests/AppTests`, the "Server" CI job. |
+
+The schema's limits are written from the server's validation code. Each
+invalid fixture breaks one, so the conformance tests hold those to the
+server; a limit with no fixture is held only by review.
 
 The SDK encodes canonically (keys sorted, no whitespace, slashes
 unescaped), so a given report always encodes to the same bytes. A backend
@@ -49,8 +53,12 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 ```
 
 A backend may answer 400 or 422 to any body the manifest gives either: the
-SDK treats them alike. Post a valid fixture twice and the second answer
-counts every row as a duplicate. Symbol fixtures need the symbols key.
+SDK treats them alike. Post a valid fixture again and the answer is its
+`replay`: every report row counted as a duplicate, or the symbol map
+replaced by its copy. Symbol fixtures need the symbols key.
+
+DebrisServer's `ContractConformanceTests` (in `Server/Tests/AppTests`) do
+exactly this on every CI run that touches the server or `Spec/`.
 
 ## Changing the contract
 

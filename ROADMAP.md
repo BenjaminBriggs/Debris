@@ -161,11 +161,15 @@ Done (2026-12-14):
   `Spec/tools/check.py` (CI) holds the fixtures to the schema.
 - [docs/backend.md](docs/backend.md): answering the SDK, what arrives when,
   and a backend's privacy duties.
+- Server conformance: DebrisServer's `ContractConformanceTests` post every
+  fixture and check the manifest's status and response, first time and on
+  replay, and that a refused body stores no report, metrics or symbol
+  row.
 
 Next:
 
-- Server conformance: DebrisServer's tests post every fixture and check
-  the manifest's status and response.
+- End to end: a CI job runs the SDK's real uploader and `debris-symbols`
+  against a running server and Postgres.
 - A schema-evolution policy: what may change within a `schemaVersion`, and
   how a backend learns of a new one.
 - The dashboard optional: an ingest-only deployment.

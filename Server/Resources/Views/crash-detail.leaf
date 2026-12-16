@@ -79,7 +79,7 @@
 
 <div class="card">
     <h2>Call stacks</h2>
-    <p class="hint">Where a symbol map exists, the resolved symbol follows the raw <span class="mono">binary + offset</span>.</p>
+    <p class="hint">Where a symbol map exists, the resolved symbol follows the raw <span class="mono">binary + offset</span>. To name the frames on your machine instead, with file and line and nothing uploaded: <a href="/dashboard/crashes/#(id)/diagnostic.json">Download JSON</a>, then run <span class="mono">debris-symbols symbolicate crash-#(id).json MyApp.xcarchive</span> with this build&rsquo;s archive.</p>
     #if(count(missingSymbols) > 0):
     <div class="callout">#(count(missingSymbols)) of this build&rsquo;s binaries (#(buildLabel)) have no symbol map. Run <span class="mono">debris-symbols</span> with the build&rsquo;s dSYMs to resolve them:
         <ul>

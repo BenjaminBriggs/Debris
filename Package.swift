@@ -48,7 +48,8 @@ let package = Package(
         .target(name: "DebrisDebugUI", dependencies: ["Debris"]),
         // Symbol-map extraction for the `debris-symbols` CLI. Parsers are
         // portable pure functions; process spawning is #if os(macOS) only.
-        .target(name: "DebrisSymbolsKit"),
+        // DebrisModels for `symbolicate`, which reads a crash's wire JSON.
+        .target(name: "DebrisSymbolsKit", dependencies: ["DebrisModels"]),
         .executableTarget(name: "debris-symbols", dependencies: ["DebrisSymbolsKit"]),
         .testTarget(
             name: "DebrisModelsTests",
@@ -62,7 +63,7 @@ let package = Package(
         ),
         .testTarget(
             name: "DebrisSymbolsKitTests",
-            dependencies: ["DebrisSymbolsKit"],
+            dependencies: ["DebrisSymbolsKit", "DebrisModels"],
             resources: [.copy("Fixtures")]
         ),
     ]

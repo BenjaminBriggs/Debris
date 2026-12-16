@@ -9,6 +9,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
     func boot(routes: RoutesBuilder) throws {
         routes.get("crashes", use: crashes)
         routes.get("crashes", ":id", use: crashDetail)
+        routes.get("crashes", ":id", "diagnostic.json", use: crashDiagnosticJSON)
     }
 
     struct KindOption: Codable {
@@ -266,9 +267,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         }
 
         let raw = model.diagnosticRaw
-        let encoder = CrashReportCoding.encoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let rawJSON = String(data: try encoder.encode(raw), encoding: .utf8) ?? "{}"
+        let rawJSON = String(data: try Self.diagnosticJSON(raw), encoding: .utf8) ?? "{}"
 
         let stacks = try await Self.symbolicatedStacks(
             for: model, cache: req.application.symbolicationCache, on: req.db)
@@ -322,6 +321,32 @@ struct CrashesController: RouteCollection, DashboardHelpers {
     /// order of appearance with the attributed thread first, cover the
     /// frames anyone reads.
     static let maxMapsPerPage = 16
+
+    /// The crash's diagnostic as a file: the JSON the page shows, for
+    /// `debris-symbols symbolicate` on a developer's machine, which names
+    /// frames with file and line from the build's dSYMs without uploading
+    /// symbols.
+    @Sendable
+    func crashDiagnosticJSON(_ req: Request) async throws -> Response {
+        guard
+            let id = req.parameters.get("id", as: UUID.self),
+            let model = try await CrashReportModel.find(id, on: req.db)
+        else {
+            throw Abort(.notFound)
+        }
+        let response = Response(status: .ok, body: .init(data: try Self.diagnosticJSON(model.diagnosticRaw)))
+        response.headers.replaceOrAdd(name: .contentType, value: "application/json; charset=utf-8")
+        response.headers.replaceOrAdd(
+            name: .contentDisposition, value: "attachment; filename=\"crash-\(id.uuidString).json\"")
+        return response
+    }
+
+    /// The wire diagnostic, pretty-printed with sorted keys.
+    static func diagnosticJSON(_ diagnostic: Diagnostic) throws -> Data {
+        let encoder = CrashReportCoding.encoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(diagnostic)
+    }
 
     /// One crash's symbolicated stacks plus the binaries worth flagging as
     /// missing a map ("Name (UUID)", sorted). Maps come through the

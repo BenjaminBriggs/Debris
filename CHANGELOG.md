@@ -36,6 +36,11 @@ Wire contract (no wire change; schema 2):
 - The SDK and `debris-symbols` encode JSON canonically: keys sorted,
   slashes unescaped. The bytes change, not the meaning; a backend must not
   depend on key order.
+- The SDK trims free text (non-fatal messages, keys and context,
+  breadcrumbs, Metal layer names, binary names) to Unicode scalars, not
+  characters, so it stays within the schema's `maxLength` and the server's
+  byte cap. Trimming characters left 500 flag emoji at 4,000 bytes, which
+  the server refused.
 - DebrisServer's tests post every fixture and check the manifest's answer,
   first time and on replay, and that a refused body stores no report,
   metrics or symbol row. A contract change now runs the server suite too.
@@ -49,6 +54,8 @@ Server (no wire change; schema 2):
 - Ingest answers 422, not 500, for U+0000, control characters in identity
   fields and Postgres data errors, so one bad report can't stall a device's
   queue. Wire string caps count UTF-8 bytes as well as characters.
+- A symbols upload with U+0000 in a string answers 422, not a 500 that
+  `debris-symbols` retried.
 - CSV exports quote CRLF and double a quote that carries a combining mark.
 - Every sign-in starts a fresh session; logout ends the identity
   provider's session where it supports that.

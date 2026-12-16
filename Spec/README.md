@@ -36,8 +36,10 @@ level, more than 10,000 frames in one call stack tree across all its
 threads, symbol offsets out of order, a binary UUID twice in one symbols
 upload, an integer beyond a signed 64-bit one, and a report for another
 app's bundle ID. Those with fixtures are marked `"matchesSchema": true` and
-carry a 4xx status. The schema's `maxLength` counts code points, never fewer than the
-characters the server counts, so a string within it is within the limit.
+carry a 4xx status. The schema's `maxLength` counts code points, never
+fewer than the characters the server counts, so a string within it is
+within the server's limit; the SDK trims free text to that many code
+points.
 
 ## Testing a backend with the fixtures
 
@@ -75,9 +77,12 @@ exactly this on every CI run that touches the server or `Spec/`.
    That run only writes; run it again without the variable to check the
    new fixtures. Three invalid fixtures are hand-written, because the SDK can't produce
    them (`reports-truncated`, `reports-missing-app-version` and
-   `reports-frame-depth-gap`); the writer leaves them alone.
+   `reports-frame-depth-gap`); the writer leaves them alone, and
+   `ContractFixtures.handWritten` lists them. The tests fail on any
+   fixture in the manifest that is neither generated nor listed there.
 3. Update `openapi.yaml` and `fixtures/manifest.json`, then run the
-   checker:
+   checker. It needs Python 3.12 or later; the `python3` that comes with
+   Xcode's command-line tools is older.
 
    ```sh
    python3 -m venv .venv

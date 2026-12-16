@@ -390,17 +390,18 @@ covers frameworks and extensions too.
 ### Symbolicate on your machine
 
 `debris-symbols symbolicate` names a crash's frames from the build's dSYMs,
-with file and line, on your machine. Nothing is uploaded, so it suits a team
-that keeps function names off the server, and it gives file and line, which
-the dashboard never shows, to a team that uploads. On the crash page, click
-**Download JSON**, then pass the file and the archive of the build that
-crashed:
+with file and line and any functions inlined into them, on your machine.
+Nothing is uploaded, so it suits a team that keeps function names off the
+server, and it gives file and line, which the dashboard never shows, to a
+team that uploads. On the crash page, click **Download JSON**, then pass
+the file and the archive of the build that crashed:
 
 ```console
 $ debris-symbols symbolicate crash-4F1C….json MyApp.xcarchive
 Thread 0 (attributed)
   MyApp + 0x58e0  closure #1 in closure #2 in closure #1 in ContentView.body.getter (ContentView.swift:61)
-    MyApp + 0x56c4  closure #2 in closure #1 in ContentView.body.getter (ContentView.swift:60)
+    MyApp + 0x56c4  specialized static ViewBuilder.buildBlock<each A>(_:) (<stdin>:0)
+                    inlined into closure #2 in closure #1 in ContentView.body.getter (ContentView.swift:60)
       SwiftUICore + 0x126000
 ```
 
@@ -409,12 +410,18 @@ dSYM for, such as a system framework, keeps its `binary + offset`. Keep
 each release's archive, or at least its dSYMs: Xcode's Organizer keeps the
 archives you make yourself, but a CI build's need storing somewhere private.
 A dSYM from another build names nothing, and the command says so when a
-binary in the crash was built differently. It fails if no frame matched. `.dSYM` paths work in place of
-the archive, and `-` reads the JSON from stdin, so the crash page's raw
-diagnostic JSON can be pasted in (`pbpaste | debris-symbols symbolicate -
-MyApp.xcarchive`). It runs Xcode's `atos`, looking up return addresses one
-byte early as the dashboard does, so a frame names the line that made the
-call, not the line after it.
+binary in the crash was built differently. It fails if no frame matched.
+`.dSYM` paths work in place of the archive, and `-` reads the JSON from
+stdin, so the crash page's raw diagnostic JSON can be pasted in:
+`pbpaste | debris-symbols symbolicate - MyApp.xcarchive`.
+
+It runs Xcode's `atos -i`, looking up return addresses one byte early as
+the dashboard does, so a frame names the line that made the call, not the
+line after it. Code the compiler inlined is named as the function it came
+from, followed by each function it was inlined into: in optimized code
+that's often where the crash really is. A function inlined from a
+framework that ships without source, like SwiftUI's `buildBlock` above,
+has no file or line of its own, and shows `<stdin>:0`.
 
 ## Products
 

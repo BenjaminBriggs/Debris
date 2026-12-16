@@ -358,8 +358,9 @@ framework in the stack.
 Frames without a matching map render exactly as before (binary + offset, UUID
 on hover for offline `atos`). A team that uploads no symbols can still read
 a stack: the crash page's **Download JSON** link serves its diagnostic, and
-`debris-symbols symbolicate crash-<id>.json MyApp.xcarchive` names every
-frame, with file and line, on the developer's machine (see
+`debris-symbols symbolicate crash-<id>.json MyApp.xcarchive` names the
+frames in the archive's binaries, with file and line, on the developer's
+machine, leaving system frames as binary + offset (see
 [Symbolication](../README.md#symbolication)). Symbol maps contain only build artifacts —
 binary UUIDs, offsets, symbol names — nothing user-identifying, and the
 stored `created_on` is day-coarse.

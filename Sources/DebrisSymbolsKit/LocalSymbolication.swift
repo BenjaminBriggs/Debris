@@ -128,9 +128,11 @@ public struct DSYMIndex: Sendable {
     }
 }
 
-/// Resolves frames with `atos`: one run per binary slice, its addresses on
-/// stdin, against the `__TEXT` address `otool` reports, so an offset maps
-/// to `vmaddr + offset` with no slide.
+/// Resolves frames with `atos -i`: one run per binary slice, its addresses
+/// on stdin, against the `__TEXT` address `otool` reports, so an offset
+/// maps to `vmaddr + offset` with no slide. `-i` names the inlined function
+/// a frame is really in, not only the function it was inlined into, which
+/// in optimized code is the usual case.
 public struct LocalSymbolicator: Sendable {
     public struct Key: Hashable, Sendable {
         public let binaryUUID: String
@@ -150,8 +152,10 @@ public struct LocalSymbolicator: Sendable {
         self.warn = warn
     }
 
-    /// "function (File.swift:12)" for each frame `atos` could name.
-    public func names(for stacks: CrashStacks, index: DSYMIndex) throws -> [Key: String] {
+    /// For each frame `atos` could name, "function (File.swift:12)" for the
+    /// function the address is in, then each function that was inlined
+    /// into, outermost last.
+    public func names(for stacks: CrashStacks, index: DSYMIndex) throws -> [Key: [String]] {
         var offsetsByBinary: [String: Set<UInt64>] = [:]
         for thread in stacks.threads {
             for frame in thread.frames {
@@ -161,7 +165,7 @@ public struct LocalSymbolicator: Sendable {
             }
         }
 
-        var names: [Key: String] = [:]
+        var names: [Key: [String]] = [:]
         for (uuid, offsets) in offsetsByBinary.sorted(by: { $0.key < $1.key }) {
             guard let slice = index.slices[uuid] else { continue }
             let otool = try runner.run("otool", ["-l", "-arch", slice.arch, slice.path], stdin: nil)
@@ -177,27 +181,72 @@ public struct LocalSymbolicator: Sendable {
             }
             guard lookups.isEmpty == false else { continue }
 
-            let output = try runner.run(
-                "atos",
-                ["-o", slice.path, "-arch", slice.arch, "-l", "0x" + String(vmaddr, radix: 16)],
-                stdin: lookups.map(\.address).joined(separator: "\n") + "\n"
-            )
-            var lines = output.components(separatedBy: "\n")
-            if lines.last == "" {
-                lines.removeLast()
+            let arguments = ["-o", slice.path, "-arch", slice.arch, "-l", "0x" + String(vmaddr, radix: 16)]
+            let stdin = lookups.map(\.address).joined(separator: "\n") + "\n"
+            var chains = Self.inlineChains(
+                fromAtos: try runner.run("atos", arguments + ["-i"], stdin: stdin),
+                count: lookups.count, binaryName: slice.name)
+            if chains == nil {
+                // A layout this doesn't read: rather than risk pairing names
+                // with the wrong frames, ask again without -i, one line each.
+                warn("couldn't read atos -i's output for \(slice.name); naming its frames without "
+                    + "the functions inlined into them")
+                chains = Self.plainNames(
+                    fromAtos: try runner.run("atos", arguments, stdin: stdin),
+                    count: lookups.count, binaryName: slice.name)
             }
-            guard lines.count == lookups.count else {
-                warn("atos returned \(lines.count) lines for \(lookups.count) addresses in \(slice.name); "
+            guard let chains else {
+                warn("atos's output for \(slice.name) doesn't line up with its \(lookups.count) addresses; "
                     + "leaving its frames unnamed")
                 continue
             }
-            for (lookup, line) in zip(lookups, lines) {
-                if let name = Self.name(fromAtos: line, binaryName: slice.name) {
-                    names[Key(binaryUUID: uuid, lookupOffset: lookup.offset)] = name
-                }
+            for (lookup, chain) in zip(lookups, chains) where chain.isEmpty == false {
+                names[Key(binaryUUID: uuid, lookupOffset: lookup.offset)] = chain
             }
         }
         return names
+    }
+
+    /// `atos -i` prints, for each address, the function it is in and then
+    /// each function that was inlined into, outermost last, then a blank
+    /// line. An address it can't name prints an empty line before the
+    /// blank. Nil unless the output divides into exactly `count` groups.
+    static func inlineChains(fromAtos output: String, count: Int, binaryName: String) -> [[String]]? {
+        var lines = output.components(separatedBy: "\n")
+        if lines.last == "" {
+            lines.removeLast()
+        }
+        var chains: [[String]] = []
+        var index = 0
+        while chains.count < count {
+            guard index < lines.count else { return nil }
+            if lines[index].isEmpty {
+                guard index + 1 < lines.count, lines[index + 1].isEmpty else { return nil }
+                chains.append([])
+                index += 2
+                continue
+            }
+            var group: [String] = []
+            while index < lines.count, lines[index].isEmpty == false {
+                group.append(lines[index])
+                index += 1
+            }
+            guard index < lines.count else { return nil }
+            index += 1
+            chains.append(group.compactMap { name(fromAtos: $0, binaryName: binaryName) })
+        }
+        return index == lines.count ? chains : nil
+    }
+
+    /// Plain `atos` prints one line per address. Nil unless there are
+    /// exactly `count`.
+    static func plainNames(fromAtos output: String, count: Int, binaryName: String) -> [[String]]? {
+        var lines = output.components(separatedBy: "\n")
+        if lines.last == "" {
+            lines.removeLast()
+        }
+        guard lines.count == count else { return nil }
+        return lines.map { line in name(fromAtos: line, binaryName: binaryName).map { [$0] } ?? [] }
     }
 
     /// `fixtureHelper (in Fixture) (fixture.c:4)` → `fixtureHelper (fixture.c:4)`.
@@ -212,19 +261,19 @@ public struct LocalSymbolicator: Sendable {
 
     /// The stacks as text: a title per thread, then a frame per line,
     /// indented by depth, its raw `binary + 0xoffset` followed by the name
-    /// when there is one.
-    public static func format(_ stacks: CrashStacks, names: [Key: String]) -> String {
+    /// when there is one. Each function the code was inlined into follows
+    /// on its own line, under the name.
+    public static func format(_ stacks: CrashStacks, names: [Key: [String]]) -> String {
         stacks.threads.map { thread in
             let lines = thread.frames.map { frame -> String in
                 let offset = frame.offset.map { "0x" + String($0, radix: 16) } ?? "?"
-                var line = String(repeating: "  ", count: min(frame.depth, 40) + 1)
+                let raw = String(repeating: "  ", count: min(frame.depth, 40) + 1)
                     + "\(frame.binaryName ?? "<unknown>") + \(offset)"
-                if let uuid = frame.binaryUUID, let lookup = frame.lookupOffset,
-                    let name = names[Key(binaryUUID: uuid, lookupOffset: lookup)]
-                {
-                    line += "  " + name
-                }
-                return line
+                guard let uuid = frame.binaryUUID, let lookup = frame.lookupOffset,
+                    let chain = names[Key(binaryUUID: uuid, lookupOffset: lookup)], let name = chain.first
+                else { return raw }
+                let inlinedInto = "\n" + String(repeating: " ", count: raw.count + 2) + "inlined into "
+                return raw + "  " + name + chain.dropFirst().map { inlinedInto + $0 }.joined()
             }
             return ([thread.title] + lines).joined(separator: "\n")
         }
@@ -257,9 +306,9 @@ public struct SymbolicateOptions: Equatable, Sendable {
     public static let usage = """
         usage: debris-symbols symbolicate <crash.json|-> <MyApp.xcarchive|path.dSYM> [...]
 
-          Names a crash's frames, with file and line, from the build's dSYMs, on this
-          machine: nothing is uploaded. crash.json is the crash page's Download JSON (or its
-          Raw diagnostic JSON); - reads it from stdin.
+          Names a crash's frames, with file and line and the functions inlined into them,
+          from the build's dSYMs, on this machine: nothing is uploaded. crash.json is the
+          crash page's Download JSON (or its Raw diagnostic JSON); - reads it from stdin.
         """
 
     public static func parse(_ arguments: [String]) throws -> SymbolicateOptions {

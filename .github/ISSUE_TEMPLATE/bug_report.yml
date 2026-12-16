@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in the SDK, debris-symbols, the server or the contract doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Don't paste anything that came from your app's users: crash reports, install tokens, breadcrumbs or non-fatal text. Don't paste API keys. A security or privacy vulnerability goes through SECURITY.md, not here.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - SDK (Debris, DebrisDebugUI)
+        - debris-symbols
+        - DebrisServer
+        - Wire contract (Spec/)
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The SDK release or commit, the server image tag, and the OS and Xcode versions involved.
+      placeholder: SDK 0.3.0, ghcr.io/benjaminbriggs/debris-server:v0.3.0, iOS 27.1, Xcode 27.1
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: The smallest set of steps, config or code that shows it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and status
+      description: Relevant log lines, or the DebrisStatusView outcome. Remove anything identifying first.
+      render: text

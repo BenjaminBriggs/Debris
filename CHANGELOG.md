@@ -24,6 +24,9 @@ Repository:
   now `ghcr.io/benjaminbriggs/debris-server` (it was
   `ghcr.io/benjaminbriggs/debrisserver`); update `docker-compose.prod.yml`
   deployments to the new name.
+- `SECURITY.md` (private vulnerability reports; privacy breaks count),
+  `CONTRIBUTING.md`, issue forms, a pull request template and
+  `CODEOWNERS`.
 
 Wire contract (no wire change; schema 2):
 

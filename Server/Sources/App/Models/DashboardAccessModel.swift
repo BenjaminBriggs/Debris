@@ -6,7 +6,7 @@ enum DashboardRole: String, Codable, CaseIterable {
     case member
 }
 
-/// One dashboard access-list entry (Bunting's pattern): a lowercased full
+/// One dashboard access-list entry: a lowercased full
 /// email address, or a whole domain written as `@domain.com`. The role is
 /// what a matching sign-in gets — admins additionally manage the access list
 /// and app registration/key rotation.

@@ -48,11 +48,12 @@ info:
 
     ## Limits
 
-    Lengths are in characters (Unicode extended grapheme clusters), with at
-    most 4 UTF-8 bytes per character on average. JSON Schema's `maxLength`
-    counts code points, never fewer than characters, so a string within it
-    is within the limit. No string may contain U+0000. Identity fields are
-    one-line tokens with no control characters.
+    `maxLength` counts code points, as JSON Schema does. DebrisServer counts
+    characters (Unicode extended grapheme clusters), with at most 4 UTF-8
+    bytes per character on average, and a string within `maxLength` is
+    within both. The SDK trims free text to `maxLength` code points. No
+    string may contain U+0000. Identity fields are one-line tokens with no
+    control characters.
   license:
     name: MIT
     identifier: MIT

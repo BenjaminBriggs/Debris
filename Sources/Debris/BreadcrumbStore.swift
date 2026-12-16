@@ -45,7 +45,7 @@ actor BreadcrumbStore {
         ensureSessionFile()
         crumbs.append(Breadcrumb(
             sessionOffsetSeconds: max(0, date.timeIntervalSince(sessionStart)),
-            message: String(message.prefix(Self.maxMessageLength))
+            message: message.truncated(toScalars: Self.maxMessageLength)
         ))
         crumbs.sort { $0.sessionOffsetSeconds < $1.sessionOffsetSeconds }
         if crumbs.count > Self.maxBreadcrumbsPerSession {

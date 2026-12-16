@@ -41,6 +41,9 @@ Wire contract (no wire change; schema 2):
   characters, so it stays within the schema's `maxLength` and the server's
   byte cap. Trimming characters left 500 flag emoji at 4,000 bytes, which
   the server refused.
+- DebrisServer's tests post every fixture and check the manifest's answer,
+  first time and on replay, and that a refused body stores no report,
+  metrics or symbol row. A contract change now runs the server suite too.
 
 Server (no wire change; schema 2):
 

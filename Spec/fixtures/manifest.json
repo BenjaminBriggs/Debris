@@ -1,11 +1,12 @@
 {
-  "about": "Request bodies for the Debris wire contract (Spec/openapi.yaml). Valid fixtures are exactly what the SDK and debris-symbols send, minus whitespace. Every fixture is for the app com.example.demo: register it on the backend under test and send its ingest key (or, for symbols, its symbols key) in X-API-Key. 'status' is what DebrisServer answers on first delivery; for 'response', a replay answers with every row counted as a duplicate. A backend may answer any body here that DebrisServer rejects with 400 or 422 with either code: the SDK treats them alike. 'matchesSchema' says whether the body validates against the request schema in openapi.yaml; false for the invalid bodies the schema can describe, true for those only the server's rules catch.",
+  "about": "Request bodies for the Debris wire contract (Spec/openapi.yaml). Valid fixtures are exactly what the SDK and debris-symbols send, minus whitespace. Every fixture is for the app com.example.demo: register it on the backend under test and send its ingest key (or, for symbols, its symbols key) in X-API-Key. 'status' and 'response' are what DebrisServer answers on first delivery, and 'replay' what it answers when the same body comes again. A backend may answer any body here that DebrisServer rejects with 400 or 422 with either code: the SDK treats them alike. 'matchesSchema' says whether the body validates against the request schema in openapi.yaml; false for the invalid bodies the schema can describe, true for those only the server's rules catch.",
   "fixtures": [
     {
       "file": "reports/crash.json",
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "A crash with two threads, three binaries and two breadcrumbs."
     },
@@ -14,6 +15,7 @@
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "A hang: the main thread's stack and its duration."
     },
@@ -22,6 +24,7 @@
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "A CPU exception: sampled stacks (callStackPerThread false) with sample counts."
     },
@@ -30,6 +33,7 @@
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "A disk-write exception with the bytes written."
     },
@@ -38,6 +42,7 @@
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "A slow launch with its duration."
     },
@@ -46,6 +51,7 @@
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "An out-of-memory termination with a breadcrumb."
     },
@@ -54,6 +60,7 @@
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "A developer-recorded non-fatal with a grouping key and context."
     },
@@ -62,6 +69,7 @@
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 3, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 3 },
       "matchesSchema": true,
       "why": "Two reports from one install-token epoch: one carries two diagnostics (an Objective-C exception crash and a hang), the other comes from a sampled install (sampleRate 0.25). Each diagnostic is one row."
     },
@@ -70,6 +78,7 @@
       "request": "POST /api/v1/reports",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "Only the required fields, and a diagnostic with no stack."
     },
@@ -78,6 +87,7 @@
       "request": "POST /api/v1/metrics",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "A daily metric report with every family, the opt-in resource tier included."
     },
@@ -86,6 +96,7 @@
       "request": "POST /api/v1/metrics",
       "status": 202,
       "response": { "accepted": 1, "duplicates": 0 },
+      "replay": { "accepted": 0, "duplicates": 1 },
       "matchesSchema": true,
       "why": "No environment (MetricKit's is optional; the key identifies the app) and one metric family."
     },
@@ -94,6 +105,7 @@
       "request": "POST /api/v1/symbols",
       "status": 200,
       "response": { "accepted": 1, "updated": 0, "kept": 0 },
+      "replay": { "accepted": 0, "updated": 1, "kept": 0 },
       "matchesSchema": true,
       "why": "One binary's symbol map. debris-symbols sends it gzip-compressed (Content-Encoding: gzip)."
     },

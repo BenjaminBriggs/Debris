@@ -8,7 +8,7 @@ import Foundation
 /// encoder, so `ContractFixtureTests` can hold the published bytes to what
 /// the SDK actually sends. Three invalid fixtures can't be built from the
 /// wire types (a truncated body, a missing required field, a frame-depth
-/// gap) and are written by hand; they are listed only in the manifest.
+/// gap) and are written by hand; `handWritten` names them.
 ///
 /// Regenerate after a deliberate wire change with
 /// `DEBRIS_WRITE_FIXTURES=1 swift test --filter ContractFixtureTests`.
@@ -44,6 +44,14 @@ enum ContractFixtures {
         /// don't decode at all (that is why they are invalid).
         let decodes: Bool
     }
+
+    /// The fixtures the SDK can't produce, kept by hand. With the generated
+    /// ones, these are every report and metrics fixture in the manifest.
+    static let handWritten: Set<String> = [
+        "invalid/reports-truncated.json",
+        "invalid/reports-missing-app-version.json",
+        "invalid/reports-frame-depth-gap.json",
+    ]
 
     static let valid: [Entry] = [
         Entry(file: "reports/crash.json", body: .reports(submission(crashReport)), decodes: true),

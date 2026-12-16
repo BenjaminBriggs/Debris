@@ -9,7 +9,7 @@
   among its operation's examples.
 - Each status the manifest expects is one its operation documents, and
   each expected response body, first time and on replay, matches that
-  response's schema.
+  response's schema and uses only fields it documents.
 
 It does not check that a server behaves this way; that is the job of the
 conformance tests, which post these fixtures to a running backend.
@@ -219,7 +219,10 @@ def main() -> int:
                 elif response_key is not None:
                     response = resolve(document, operation["responses"][response_key])
                     response_schema = response["content"]["application/json"]["schema"]["$ref"]
-                    error = first_error(schema_for(response_schema), entry[key])
+                    # Strict, like a valid request: an answer field the
+                    # schema doesn't document fails, so the conformance tests
+                    # (server == manifest) also hold the schema to the server.
+                    error = first_error(strict_schema_for(response_schema), entry[key])
                     if error:
                         problems.add(file, f"'{key}' doesn't match {response_schema}: {error}")
         else:

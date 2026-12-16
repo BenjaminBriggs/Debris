@@ -1,7 +1,8 @@
-# Debris
+![Debris](docs/images/banner.svg)
 
-Privacy-preserving crash reporting for iOS, macOS, and visionOS, built on
-MetricKit.
+**Privacy-preserving crash reporting for iOS, macOS, and visionOS, built on
+MetricKit.**
+
 Debris collects the diagnostics Apple already generates on-device (crashes,
 hangs, memory exceptions, and optionally CPU/disk-write exceptions and slow
 launches) plus daily performance metrics (hangs, hitches, launch/resume times,
@@ -28,6 +29,13 @@ speaks the published [wire contract](Spec/README.md).
   wrong API key. A report is deleted only when the server acknowledges it, or
   when the server rejects that one report as malformed or oversized (400,
   422, 413) — never its batch-mates.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img src="docs/images/dashboard-light.png" alt="The DebrisServer dashboard's overview: fleet crash-free sessions, diagnostics, open and regressed groups, then a row per app with its crash-free rate, a 30-day pixel trend, and crash, OOM and group counts.">
+</picture>
+
+*The DebrisServer dashboard, with demo data.*
 
 ## Documentation
 

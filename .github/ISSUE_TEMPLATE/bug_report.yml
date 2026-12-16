@@ -23,7 +23,7 @@ body:
     attributes:
       label: Versions
       description: The SDK release or commit, the server image tag, and the OS and Xcode versions involved.
-      placeholder: SDK 0.2.0, ghcr.io/benjaminbriggs/debris-server:0.2.0, iOS 27.1, Xcode 27.1
+      placeholder: SDK 0.3.0, ghcr.io/benjaminbriggs/debris-server:v0.3.0, iOS 27.1, Xcode 27.1
     validations:
       required: true
   - type: textarea

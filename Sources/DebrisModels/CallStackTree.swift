@@ -272,7 +272,7 @@ extension CallStackTree {
         var info: [String: BinaryInfo] = [:]
         for uuid in referenced.sorted().prefix(Limits.maxBinaries) {
             guard let binary = binaryInfo[uuid] else { continue }
-            info[uuid] = BinaryInfo(name: String(binary.name.prefix(Limits.maxBinaryNameLength)))
+            info[uuid] = BinaryInfo(name: binary.name.truncated(toScalars: Limits.maxBinaryNameLength))
         }
 
         return CallStackTree(

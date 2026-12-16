@@ -74,6 +74,10 @@ Symbols from CI (no wire change):
   required only when no input is an archive.
 - `--exclude <name>` leaves a dSYM out (`Kit`, `Kit.framework` or
   `Kit.framework.dSYM`); a name that matches nothing is a warning.
+- A dSYM whose binary has only exported functions, such as a vendor's
+  small C framework, is uploaded rather than refused as stripped, so one
+  can't fail an archive's whole upload. Stripped binaries outside a dSYM
+  are still refused.
 - A GitHub Action, `BenjaminBriggs/Debris/upload-symbols`, builds the CLI
   from its own tag and uploads an archive's symbols in one step. README ▸
   Symbolication adds recipes for Xcode Cloud and fastlane, and says

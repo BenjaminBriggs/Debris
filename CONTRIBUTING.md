@@ -17,7 +17,7 @@ For a security or privacy vulnerability, don't open an issue: follow
 |---|---|---|
 | `Sources/`, `Tests/` | The SDK package: the reporter, `DebrisModels`, `DebrisDebugUI`, `debris-symbols` | Xcode 27.1 or later |
 | `Server/` | DebrisServer | Swift 6.4 (as CI and the Docker image), Docker (for Postgres) |
-| `Spec/` | The wire contract and its fixtures | Python 3.12 |
+| `Spec/` | The wire contract and its fixtures | Python 3.12 or later |
 
 ## Building and testing
 
@@ -42,7 +42,8 @@ swift test
 See [Server/README.md](Server/README.md#development) for running the
 dashboard locally.
 
-The contract, from the repository root:
+The contract, from the repository root. The `python3` that comes with
+Xcode's command-line tools is too old; use 3.12 or later:
 
 ```sh
 python3 -m venv .venv

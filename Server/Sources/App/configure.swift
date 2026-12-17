@@ -38,6 +38,15 @@ func configure(_ app: Application) async throws {
         ),
         as: .psql
     )
+    if roles.contains(.dashboard) {
+        app.databases.use(
+            .postgres(
+                configuration: DashboardDatabase.configuration(from: postgres),
+                maxConnectionsPerEventLoop: DashboardDatabase.maxConnectionsPerEventLoop
+            ),
+            as: .dashboard, isDefault: false
+        )
+    }
 
     app.migrations.add(CreateApp())
     app.migrations.add(CreateCrashReport())
@@ -71,6 +80,10 @@ func configure(_ app: Application) async throws {
     app.migrations.add(AddInstallTokenIndexes())
     app.migrations.add(AddSymbolTextSectionEnd())
     app.migrations.add(AllowOpenGroupDetails())
+    app.migrations.add(CreateDailySummaries())
+    app.migrations.add(CreateIngestQuotaShards())
+    app.migrations.add(AddMetricsSampling())
+    app.migrations.add(AddStackOmitted())
 
     // Ingest cap; individual count caps are enforced in IngestController.
     app.routes.defaultMaxBodySize = "5mb"
@@ -88,6 +101,7 @@ func configure(_ app: Application) async throws {
     // form's return path (ThemeController.swift).
     app.leaf.tags["theme"] = ThemeTag()
     app.leaf.tags["currentPath"] = CurrentPathTag()
+    app.leaf.tags["freshness"] = FreshnessTag()
     // Replace Vapor's default stack: RouteLoggingMiddleware logs every
     // request (method + full URL) at info, and the default ErrorMiddleware
     // logs URL + User-Agent for every error. Security headers go outermost so
@@ -131,9 +145,11 @@ func configure(_ app: Application) async throws {
     // scheduler stays off in the test environment.
     if LaunchCommand.runsBackgroundWork(in: app.environment) {
         if roles.contains(.jobs) {
+            app.lifecycle.use(SummaryScheduler())
             app.lifecycle.use(RetentionScheduler())
         } else {
-            app.logger.notice("This process runs no retention: DEBRIS_ROLES leaves out jobs, so another must include it")
+            app.logger.notice(
+                "This process runs no retention and no daily summaries: DEBRIS_ROLES leaves out jobs, so another must include it")
         }
         // Opt-in demo data: seeds once on boot when DEMO_SEED is truthy and the
         // database has no apps yet. Explicit — never runs unless asked for.

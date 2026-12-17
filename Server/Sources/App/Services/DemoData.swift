@@ -157,6 +157,7 @@ enum DemoData {
             logger?.info("DemoData: \(spec.name) seeded \(crashCount) crashes, \(activeTokens.count) devices")
         }
 
+        try await Summaries.rebuildEverything(on: db)
         logger?.notice("DemoData: seed complete (\(appSpecs.count) apps)")
         return true
     }

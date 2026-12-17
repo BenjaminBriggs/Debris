@@ -35,7 +35,7 @@ enum ServerRole: String, CaseIterable, Sendable {
     case dashboard
     /// `POST /api/v1/symbols`, called from CI.
     case symbols
-    /// Scheduled work: retention.
+    /// Scheduled work: retention, and the daily summaries pages read.
     case jobs
 
     struct Unknown: Error, CustomStringConvertible {

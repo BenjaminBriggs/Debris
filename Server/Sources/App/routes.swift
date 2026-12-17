@@ -5,8 +5,9 @@ func routes(_ app: Application, roles: Set<ServerRole> = Set(ServerRole.allCases
     // isn't registered, so it is a 404 rather than a guarded page.
     try app.register(collection: HealthController())
     if roles.contains(.ingest) {
-        try app.register(collection: IngestController())
-        try app.register(collection: MetricsController())
+        let gate = IngestGate()
+        try app.register(collection: IngestController(gate: gate))
+        try app.register(collection: MetricsController(gate: gate))
     }
     if roles.contains(.symbols) {
         try app.register(collection: SymbolsController())
@@ -25,5 +26,8 @@ func routes(_ app: Application, roles: Set<ServerRole> = Set(ServerRole.allCases
             at: 0
         )
     }
-    try app.register(collection: DashboardController(sessionMiddleware: sessionMiddleware))
+    try app.register(collection: DashboardController(
+        sessionMiddleware: sessionMiddleware,
+        summaries: app.environment == .testing ? .rebuildOnEveryPage : .adaptive
+    ))
 }

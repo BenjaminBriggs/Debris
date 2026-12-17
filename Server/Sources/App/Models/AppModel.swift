@@ -38,6 +38,11 @@ final class AppModel: Model, @unchecked Sendable {
     @Field(key: "sample_rate")
     var sampleRate: Double
 
+    /// The same for daily metrics alone; nil = `sampleRate`. Crashes can stay
+    /// at 100% while metrics, nine tenths of what a big app sends, are sampled.
+    @OptionalField(key: "metrics_sample_rate")
+    var metricsSampleRate: Double?
+
     /// Plaintext key, populated only when this instance generated it
     /// (registration or rotation). Empty on models loaded from the database —
     /// only the digest is persisted.

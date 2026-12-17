@@ -28,6 +28,8 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         let createdOn: String
         /// Install-cohort sampling as a whole percent (100 = everyone).
         let samplePercent: Int
+        /// Metrics-only sampling, "" when metrics follow `samplePercent`.
+        let metricsPercent: String
         let symbolMaps: [SymbolMapRow]
         /// Submissions rejected for an unsupported wire schema — fielded
         /// builds whose reports are being discarded (one row per version).
@@ -70,13 +72,13 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
     private func appListContext(
         _ req: Request, formError: String = "", formName: String = "", formBundleID: String = ""
     ) async throws -> AppListContext {
-        let models = try await AppModel.query(on: req.db).sort(\.$name).all()
-        let countsByApp = try await StatsQueries.countsByApp(on: req.db)
+        let models = try await AppModel.query(on: req.dashboardDB).sort(\.$name).all()
+        let countsByApp = try await StatsQueries.countsByApp(on: req.dashboardDB)
         let symbolMapsByApp = Dictionary(
-            grouping: try await StatsQueries.symbolMapSummaries(on: req.db), by: \.appID
+            grouping: try await StatsQueries.symbolMapSummaries(on: req.dashboardDB), by: \.appID
         )
         let rejectionsByApp = Dictionary(
-            grouping: try await SchemaRejections.perApp(on: req.db), by: \.appID
+            grouping: try await SchemaRejections.perApp(on: req.dashboardDB), by: \.appID
         )
         let rows = models.map { model in
             AppRow(
@@ -86,6 +88,7 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
                 reportCount: model.id.flatMap { countsByApp[$0] } ?? 0,
                 createdOn: dayString(model.createdOn),
                 samplePercent: Int((model.sampleRate * 100).rounded()),
+                metricsPercent: model.metricsSampleRate.map { "\(Int(($0 * 100).rounded()))" } ?? "",
                 symbolMaps: (model.id.flatMap { symbolMapsByApp[$0] } ?? []).map {
                     SymbolMapRow(
                         version: "\($0.appVersion) (\($0.buildNumber))",
@@ -135,7 +138,7 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         let registered: AppModel
         do {
             registered = try await AppRegistration.register(
-                name: form.name ?? "", bundleID: form.bundleID ?? "", on: req.db
+                name: form.name ?? "", bundleID: form.bundleID ?? "", on: req.dashboardDB
             )
         } catch let error as AppRegistrationError {
             let context = try await appListContext(
@@ -152,7 +155,7 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         }
         try await AdminEvents.record(
             actor: req.dashboardEmail, action: "app.create",
-            target: registered.bundleID, on: req.db
+            target: registered.bundleID, on: req.dashboardDB
         )
         return try await keyShownOnce(req, app: registered, heading: "App registered")
     }
@@ -172,14 +175,14 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         }
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let app = try await AppModel.find(id, on: req.db)
+            let app = try await AppModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }
-        try await AppRegistration.rotateKey(for: app, on: req.db)
+        try await AppRegistration.rotateKey(for: app, on: req.dashboardDB)
         try await AdminEvents.record(
             actor: req.dashboardEmail, action: "app.rotate-key",
-            target: app.bundleID, on: req.db
+            target: app.bundleID, on: req.dashboardDB
         )
         return try await keyShownOnce(req, app: app, heading: "Key rotated")
     }
@@ -199,14 +202,14 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         }
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let app = try await AppModel.find(id, on: req.db)
+            let app = try await AppModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }
-        try await AppRegistration.rotateSymbolsKey(for: app, on: req.db)
+        try await AppRegistration.rotateSymbolsKey(for: app, on: req.dashboardDB)
         try await AdminEvents.record(
             actor: req.dashboardEmail, action: "app.rotate-symbols-key",
-            target: app.bundleID, on: req.db
+            target: app.bundleID, on: req.dashboardDB
         )
         return try await keyShownOnce(req, app: app, heading: "Symbols key rotated")
     }
@@ -228,7 +231,7 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         }
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let app = try await AppModel.find(id, on: req.db)
+            let app = try await AppModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }
@@ -242,7 +245,7 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         }
         let result: SymbolsController.SymbolsResponse
         do {
-            result = try await SymbolsController.ingest(data: data, appID: id, on: req.db)
+            result = try await SymbolsController.ingest(data: data, appID: id, on: req.dashboardDB)
         } catch let error as AbortError {
             return try await appListResponse(
                 req, status: .badRequest,
@@ -252,7 +255,7 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         try await AdminEvents.record(
             actor: req.dashboardEmail, action: "app.symbols-upload",
             target: "\(app.bundleID): \(result.accepted) new, \(result.updated) replaced",
-            on: req.db
+            on: req.dashboardDB
         )
         return req.redirect(to: "/dashboard/apps")
     }
@@ -300,9 +303,9 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
             symbolsKey: app.symbolsKey,
             plistBase64: app.apiKey.isEmpty
                 ? ""
-                : Data(AppRegistration.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate).utf8).base64EncodedString(),
+                : Data(AppRegistration.configPlist(for: app).utf8).base64EncodedString(),
             activeTab: "apps",
-            navApps: try await navAppList(on: req.db),
+            navApps: try await navAppList(on: req.dashboardDB),
             selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
@@ -316,7 +319,8 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         return response
     }
 
-    /// Sets an app's install-cohort sampling percentage (admin-only). Client-
+    /// Sets an app's install-cohort sampling percentages (admin-only): one for
+    /// everything, and optionally another for daily metrics alone. Client-
     /// enforced: it lands in newly issued plists, so it takes effect as builds
     /// bundling one ship. Stored as a fraction; the form speaks percent.
     @Sendable
@@ -325,6 +329,8 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         struct Form: Content {
             let csrfToken: String?
             let samplePercent: Int?
+            /// Text, because an empty number field decodes as no Int at all.
+            let metricsPercent: String?
         }
         let form = try req.content.decode(Form.self)
         guard req.isValidCSRF(form.csrfToken) else {
@@ -332,18 +338,30 @@ struct AppsAdminController: RouteCollection, DashboardHelpers {
         }
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let app = try await AppModel.find(id, on: req.db)
+            let app = try await AppModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }
         guard let percent = form.samplePercent, (1...100).contains(percent) else {
             throw Abort(.badRequest, reason: "samplePercent must be 1...100")
         }
+        // Absent = left alone; empty = back to following samplePercent.
+        if let raw = form.metricsPercent?.trimmingCharacters(in: .whitespaces) {
+            if raw.isEmpty {
+                app.metricsSampleRate = nil
+            } else if let metrics = Int(raw), (1...100).contains(metrics) {
+                app.metricsSampleRate = metrics == percent ? nil : Double(metrics) / 100
+            } else {
+                throw Abort(.badRequest, reason: "metricsPercent must be empty or 1...100")
+            }
+        }
         app.sampleRate = Double(percent) / 100
-        try await app.save(on: req.db)
+        try await app.save(on: req.dashboardDB)
         try await AdminEvents.record(
             actor: req.dashboardEmail, action: "app.sample-rate",
-            target: "\(app.bundleID) → \(percent)%", on: req.db
+            target: "\(app.bundleID) → \(percent)%"
+                + (app.metricsSampleRate.map { ", metrics \(Int(($0 * 100).rounded()))%" } ?? ""),
+            on: req.dashboardDB
         )
         return req.redirect(to: "/dashboard/apps")
     }

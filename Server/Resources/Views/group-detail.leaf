@@ -91,6 +91,9 @@
         #unsafeHTML(deviceChart)
     </div>
 </div>
+#if(breakdownNote != ""):
+<p class="footnote">#(breakdownNote).</p>
+#endif
 
 <div class="card flush">
     <h2>Recent occurrences</h2>

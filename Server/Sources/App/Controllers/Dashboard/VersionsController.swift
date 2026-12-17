@@ -66,27 +66,27 @@ struct VersionsController: RouteCollection, DashboardHelpers {
     func appVersions(_ req: Request) async throws -> View {
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let app = try await AppModel.find(id, on: req.db)
+            let app = try await AppModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }
         let page = pageNumber(req)
         let summaries = try await StatsQueries.versionStats(
-            on: req.db, appID: id, limit: DashboardController.pageSize + 1, offset: (page - 1) * DashboardController.pageSize
+            on: req.dashboardDB, appID: id, limit: DashboardController.pageSize + 1, offset: (page - 1) * DashboardController.pageSize
         )
         let newGroupsByVersion = Dictionary(
-            uniqueKeysWithValues: try await StatsQueries.newGroupCounts(on: req.db, appID: id)
+            uniqueKeysWithValues: try await StatsQueries.newGroupCounts(on: req.dashboardDB, appID: id)
                 .map { ("\($0.appVersion)\u{0}\($0.buildNumber)", $0.newGroups) }
         )
-        let adoption = try await StatsQueries.versionAdoption(on: req.db, appID: id)
-        let releaseDates = try await ReleaseMarkers.dates(appID: id, on: req.db)
+        let adoption = try await StatsQueries.versionAdoption(on: req.dashboardDB, appID: id)
+        let releaseDates = try await ReleaseMarkers.dates(appID: id, on: req.dashboardDB)
         // Symbol coverage per (version, build) — already aggregated for the
         // Apps page, now joined here where triage actually looks.
         let symbolsByBuild = Dictionary(
-            uniqueKeysWithValues: try await StatsQueries.symbolMapSummaries(on: req.db, appID: id)
+            uniqueKeysWithValues: try await StatsQueries.symbolMapSummaries(on: req.dashboardDB, appID: id)
                 .map { ("\($0.appVersion)\u{0}\($0.buildNumber)", $0.binaries) }
         )
-        let latestVersion = try await StatsQueries.latestVersions(on: req.db)[id] ?? ""
+        let latestVersion = try await StatsQueries.latestVersions(on: req.dashboardDB)[id] ?? ""
         let pageSummaries = summaries.prefix(DashboardController.pageSize)
         let rows = pageSummaries.map { summary in
             VersionRow(
@@ -128,7 +128,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
             hasPrevious: page > 1,
             isAdmin: req.isDashboardAdmin,
             activeTab: "versions",
-            navApps: try await navAppList(on: req.db),
+            navApps: try await navAppList(on: req.dashboardDB),
             selectedAppID: id.uuidString,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
@@ -176,7 +176,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
     func appMetrics(_ req: Request) async throws -> View {
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let app = try await AppModel.find(id, on: req.db)
+            let app = try await AppModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }
@@ -184,12 +184,12 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         let filterVersion = version.isEmpty ? nil : version
 
         let sums = try await MetricsQueries.terminationSums(
-            on: req.db, appID: id, version: filterVersion
+            on: req.dashboardDB, appID: id, version: filterVersion
         )
         let histograms = try await MetricsQueries.mergedHistograms(
-            on: req.db, appID: id, version: filterVersion
+            on: req.dashboardDB, appID: id, version: filterVersion
         )
-        let versions = try await MetricsQueries.versions(on: req.db, appID: id)
+        let versions = try await MetricsQueries.versions(on: req.dashboardDB, appID: id)
 
         let foregroundRows = [
             TerminationRow(label: "normal", count: sums.foreground.normalTerminationCount),
@@ -238,7 +238,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
             versions: versions,
             selectedVersion: version,
             activeTab: "versions",
-            navApps: try await navAppList(on: req.db),
+            navApps: try await navAppList(on: req.dashboardDB),
             selectedAppID: id.uuidString,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
@@ -262,7 +262,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
     /// the Overview — the app switcher.
     @Sendable
     func versionsRedirect(_ req: Request) async throws -> Response {
-        let navApps = try await navAppList(on: req.db)
+        let navApps = try await navAppList(on: req.dashboardDB)
         if navApps.count == 1 {
             return req.redirect(to: "/dashboard/apps/\(navApps[0].id)/versions")
         }
@@ -285,7 +285,7 @@ struct VersionsController: RouteCollection, DashboardHelpers {
         }
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let app = try await AppModel.find(id, on: req.db)
+            let app = try await AppModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }
@@ -302,11 +302,11 @@ struct VersionsController: RouteCollection, DashboardHelpers {
             throw Abort(.badRequest, reason: "releasedOn must be yyyy-mm-dd")
         }
         try await ReleaseMarkers.setManual(
-            appID: app.id!, appVersion: version, releasedOn: releasedOn, on: req.db
+            appID: app.id!, appVersion: version, releasedOn: releasedOn, on: req.dashboardDB
         )
         try await AdminEvents.record(
             actor: req.dashboardEmail, action: "app.release-date",
-            target: "\(app.bundleID) \(version) → \(raw)", on: req.db
+            target: "\(app.bundleID) \(version) → \(raw)", on: req.dashboardDB
         )
         return req.redirect(to: "/dashboard/apps/\(app.id!.uuidString)/versions")
     }

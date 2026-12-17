@@ -227,7 +227,7 @@ final class NegativePersistenceTests: XCTestCase {
             "hang_duration_s", "signature", "window_start", "window_end", "received_on",
             "diagnostic_raw", "breadcrumbs",
             "termination_category", "is_testflight_app", "platform", "low_power_mode",
-            "install_token", "sample_rate",
+            "install_token", "sample_rate", "stack_omitted",
         ])
         XCTAssertEqual(MetricsController.insertColumns, [
             "id", "client_report_id", "app_id", "received_on",

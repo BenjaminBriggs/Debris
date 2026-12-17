@@ -65,6 +65,7 @@ final class SamplingTests: XCTestCase {
         try await makeReport(receivedOn: daysAgo(1), rate: 0.1)
         try await makeReport(receivedOn: daysAgo(1), rate: nil)
 
+        try await Summaries.rebuildEverything(on: app.db)
         let perDay = try await StatsQueries.crashesPerDay(on: app.db)
         XCTAssertEqual(perDay.map(\.count).reduce(0, +), 21)
 
@@ -84,6 +85,7 @@ final class SamplingTests: XCTestCase {
         try await makeReport(receivedOn: daysAgo(2), token: device, rate: 0.1)
         try await makeReport(receivedOn: daysAgo(1), token: UUID(), rate: nil)
 
+        try await Summaries.rebuildEverything(on: app.db)
         let users = try await StatsQueries.usersPerGroup(on: app.db, signatures: ["A"])
         XCTAssertEqual(users["A"], .init(estimated: 11, distinct: 2))
     }

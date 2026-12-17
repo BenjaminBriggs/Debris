@@ -15,9 +15,12 @@ struct IngestController: RouteCollection {
     static let maxNonFatalContextKeyLength = 64
     static let maxNonFatalContextValueLength = 200
 
+    let gate: IngestGate
+    var stacks = StackLimiter()
+
     func boot(routes: RoutesBuilder) throws {
         let api = routes.grouped("api", "v1")
-        api.grouped(APIKeyAuthenticator()).post("reports", use: ingest)
+        api.grouped(APIKeyAuthenticator(gate: gate)).post("reports", use: ingest)
     }
 
     struct IngestResponse: Content {
@@ -27,6 +30,10 @@ struct IngestController: RouteCollection {
 
     @Sendable
     func ingest(_ req: Request) async throws -> Response {
+        try await gate.run { try await store(req) }
+    }
+
+    private func store(_ req: Request) async throws -> Response {
         guard let app = req.authenticatedApp else {
             throw Abort(.unauthorized)
         }
@@ -153,12 +160,14 @@ struct IngestController: RouteCollection {
 
         let rows = try submission.reports.flatMap { report in
             try report.diagnostics.enumerated().map { index, diagnostic in
-                try Self.prepare(CrashReportModel(
+                let model = CrashReportModel(
                     report: report,
                     diagnostic: diagnostic,
                     index: index,
                     appID: app.id
-                ))
+                )
+                stacks.apply(to: model)
+                return try Self.prepare(model)
             }
         }
         guard let sql = req.db as? SQLDatabase else {
@@ -177,7 +186,7 @@ struct IngestController: RouteCollection {
         // were actually new, so duplicates = total − accepted. Chunked because
         // the Postgres wire protocol caps one statement at 65,535 bind
         // parameters — a full batch can carry more rows than that allows.
-        let accepted = try await IngestGuards.rejectingDataExceptions { try await req.db.transaction { database in
+        let stored = try await IngestGuards.rejectingDataExceptions { try await req.db.transaction { database in
             guard let sql = database as? SQLDatabase else {
                 throw Abort(.internalServerError)
             }
@@ -204,8 +213,10 @@ struct IngestController: RouteCollection {
                 bytes: fresh.filter { inserted.contains($0.id) }.reduce(0) { $0 + $1.bytes },
                 appID: app.id, on: sql
             )
-            return inserted.count
+            return inserted
         } }
+        stacks.count(fresh.filter { stored.contains($0.id) }.map(\.model))
+        let accepted = stored.count
         let duplicates = rows.count - accepted
 
         let response = Response(status: .accepted)
@@ -350,7 +361,7 @@ struct IngestController: RouteCollection {
         "hang_duration_s", "signature", "window_start", "window_end", "received_on",
         "diagnostic_raw", "breadcrumbs",
         "termination_category", "is_testflight_app", "platform", "low_power_mode",
-        "install_token", "sample_rate",
+        "install_token", "sample_rate", "stack_omitted",
     ]
 
     /// Rows per INSERT statement. Each row binds at most one parameter per
@@ -412,6 +423,7 @@ struct IngestController: RouteCollection {
             optional(model.lowPowerModeEnabled),
             optional(model.installToken),
             optional(model.sampleRate),
+            SQLBind(model.stackOmitted),
         ]
         let bytes = diagnosticJSON.utf8.count + (breadcrumbsJSON?.utf8.count ?? 0)
         return PreparedRow(id: id, model: model, values: values, bytes: bytes)

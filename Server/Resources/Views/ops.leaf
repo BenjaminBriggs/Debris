@@ -26,9 +26,26 @@
 </div>
 
 <div class="card">
+    <h2>Daily summaries</h2>
+    #if(summariesRefreshed == ""):
+    <p class="empty">Nothing added up yet. A process with the jobs role does it within seconds of starting.</p>
+    #else:
+    <div class="kv-row"><span class="k">Last refresh</span><span class="v">#(summariesRefreshed)</span></div>
+    <div class="kv-row"><span class="k">Refreshed</span><span class="v">#(summariesEvery)</span></div>
+    #endif
+    #if(summariesPending > 1):
+    <div class="kv-row"><span class="k">Days to add up</span><span class="v">#(summariesPending)</span></div>
+    #endif
+    <div class="kv-row"><span class="k">Raw metric reports</span><span class="v">Kept #(rawMetricsDays) days, then only their daily totals</span></div>
+    <p class="footnote">Pages read these totals instead of the reports, so they cost the same at any size. Change how long raw metrics stay with <span class="mono">METRICS_RAW_DAYS</span>.</p>
+</div>
+
+<div class="card">
     <h2>Ingest</h2>
     <div class="kv-row"><span class="k">Daily rows per app</span><span class="v">#(ingestDailyRowLimit)</span></div>
     <div class="kv-row"><span class="k">Daily bytes per app</span><span class="v">#(ingestDailyByteLimit)</span></div>
+    <div class="kv-row"><span class="k">Daily metrics stored</span><span class="v">#(metricsStored) of devices</span></div>
+    <div class="kv-row"><span class="k">Call stacks stored</span><span class="v">#if(stacksPerGroup == 0):All#else:#(stacksPerGroup) a day per group and version#endif</span></div>
     <p class="footnote">Batches over budget get a 429 with Retry-After; the SDK keeps the reports and retries after midnight UTC. Raise them with <span class="mono">INGEST_DAILY_ROW_LIMIT</span> and <span class="mono">INGEST_DAILY_BYTE_LIMIT</span>.</p>
 </div>
 

@@ -33,7 +33,7 @@ struct AccessController: RouteCollection, DashboardHelpers {
     private func accessContext(
         _ req: Request, formError: String = "", formEntry: String = ""
     ) async throws -> AccessContext {
-        let entries = try await DashboardAccessModel.query(on: req.db)
+        let entries = try await DashboardAccessModel.query(on: req.dashboardDB)
             .sort(\.$entry).all()
         return AccessContext(
             entries: entries.map {
@@ -47,7 +47,7 @@ struct AccessController: RouteCollection, DashboardHelpers {
             formError: formError,
             formEntry: formEntry,
             activeTab: "access",
-            navApps: try await navAppList(on: req.db),
+            navApps: try await navAppList(on: req.dashboardDB),
             selectedAppID: "",
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
@@ -87,7 +87,7 @@ struct AccessController: RouteCollection, DashboardHelpers {
         }
         let role = DashboardRole(rawValue: form.role ?? "") ?? .member
         do {
-            try await AccessList.add(entry: form.entry ?? "", role: role, on: req.db)
+            try await AccessList.add(entry: form.entry ?? "", role: role, on: req.dashboardDB)
         } catch let error as AccessListError {
             return try await accessPageResponse(
                 req, status: .badRequest, formError: error.message, formEntry: form.entry ?? ""
@@ -95,7 +95,7 @@ struct AccessController: RouteCollection, DashboardHelpers {
         }
         try await AdminEvents.record(
             actor: req.dashboardEmail, action: "access.add",
-            target: "\(form.entry ?? "") (\(role.rawValue))", on: req.db
+            target: "\(form.entry ?? "") (\(role.rawValue))", on: req.dashboardDB
         )
         return req.redirect(to: "/dashboard/access")
     }
@@ -114,9 +114,9 @@ struct AccessController: RouteCollection, DashboardHelpers {
             throw Abort(.notFound)
         }
         // Resolve the entry text before deleting so the audit row names it.
-        let entry = try await DashboardAccessModel.find(id, on: req.db)?.entry
+        let entry = try await DashboardAccessModel.find(id, on: req.dashboardDB)?.entry
         do {
-            try await AccessList.remove(id: id, on: req.db)
+            try await AccessList.remove(id: id, on: req.dashboardDB)
         } catch let error as AccessListError {
             return try await accessPageResponse(
                 req, status: .badRequest, formError: error.message, formEntry: ""
@@ -124,7 +124,7 @@ struct AccessController: RouteCollection, DashboardHelpers {
         }
         try await AdminEvents.record(
             actor: req.dashboardEmail, action: "access.remove",
-            target: entry ?? id.uuidString, on: req.db
+            target: entry ?? id.uuidString, on: req.dashboardDB
         )
         return req.redirect(to: "/dashboard/access")
     }

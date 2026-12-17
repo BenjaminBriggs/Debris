@@ -33,7 +33,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         // A single-app screen: the explicit ?app=, or the only registered
         // app; with several apps and no scope, back to the Overview (the app
         // switcher).
-        let navApps = try await navAppList(on: req.db)
+        let navApps = try await navAppList(on: req.dashboardDB)
         guard let appID = resolvedAppScope(req, navApps: navApps) else {
             return req.redirect(to: "/dashboard")
         }
@@ -46,7 +46,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let search = ((try? req.query.get(String.self, at: "q")) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let summaries = try await StatsQueries.groups(
-            on: req.db, limit: DashboardController.pageSize + 1, offset: (page - 1) * DashboardController.pageSize,
+            on: req.dashboardDB, limit: DashboardController.pageSize + 1, offset: (page - 1) * DashboardController.pageSize,
             filter: filter, appID: appID, search: search.isEmpty ? nil : search
         )
         var filterQuery = filter == .defaultView ? "" : "&state=\(urlEncoded(filter.rawValue))"
@@ -54,7 +54,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         if search.isEmpty == false { filterQuery += "&q=\(urlEncoded(search))" }
         let context = GroupListContext(
             groups: try await groupRows(
-                Array(summaries.prefix(DashboardController.pageSize)), on: req.db, appID: appID),
+                Array(summaries.prefix(DashboardController.pageSize)), on: req.dashboardDB, appID: appID),
             page: page,
             hasNext: summaries.count > DashboardController.pageSize,
             hasPrevious: page > 1,
@@ -89,6 +89,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         let resolvedInVersion: String
         let latestVersion: String
         var maxNotesLength = GroupsController.maxNotesLength
+        /// Set when the group is too big to break down whole.
+        let breakdownNote: String
         let versionChart: String
         let osChart: String
         let deviceChart: String
@@ -113,7 +115,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard let signature = req.parameters.get("signature") else {
             throw Abort(.notFound)
         }
-        let navApps = try await navAppList(on: req.db)
+        let navApps = try await navAppList(on: req.dashboardDB)
 
         // App-first display scope: the ?app= carried from the groups list,
         // else the signature's only app (the common case). A shared-signature
@@ -121,21 +123,13 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         // old bookmarks keep working; triage is per app and needs a scope.
         var appID = resolvedAppScope(req, navApps: navApps)
         if appID == nil {
-            let owners = try await Self.appIDs(for: signature, on: req.db)
+            let owners = try await Self.appIDs(for: signature, on: req.dashboardDB)
             if owners.count == 1 {
                 appID = owners[0]
             }
         }
-        func scoped(_ query: QueryBuilder<CrashReportModel>) -> QueryBuilder<CrashReportModel> {
-            var query = query.filter(\.$signature == signature)
-            if let appID {
-                query = query.filter(\.$app.$id == appID)
-            }
-            return query
-        }
-
-        let count = try await scoped(CrashReportModel.query(on: req.db)).count()
-        guard count > 0 else {
+        guard let count = try await Self.reportCount(signature: signature, appID: appID, on: req.dashboardDB)
+        else {
             throw Abort(.notFound)
         }
         // Keyset pagination on (received_on, id), as on the crashes list
@@ -150,35 +144,42 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         }
         let memberPage = try await CrashSummaryPage.fetch(
             where: conditions, after: after, before: before,
-            size: DashboardController.pageSize, on: req.db
+            size: DashboardController.pageSize, on: req.dashboardDB
         )
         let links = memberPage.links(filterQuery: appID.map { "&app=\($0.uuidString)" } ?? "")
 
-        // A stable title across pages: the most recent occurrence in the
-        // group, id breaking same-day ties. Its full model loads only for the
-        // sample stack, and a row that no longer decodes just shows none.
-        let sample = try await CrashSummaryPage.fetch(
-            where: conditions, after: nil, before: nil, size: 1, on: req.db
-        ).rows.first
+        // A stable title across pages: the report the group list shows (the
+        // latest with a call stack), or the latest of a brand-new group. Its
+        // full model loads only for the sample stack, and a row that no
+        // longer decodes just shows none.
+        var sample: CrashSummary?
+        if let id = try await Self.sampleID(signature: signature, appID: appID, on: req.dashboardDB) {
+            sample = try await CrashSummary.fetch(ids: [id], on: req.dashboardDB).first
+        }
+        if sample == nil {
+            sample = try await CrashSummaryPage.fetch(
+                where: conditions, after: nil, before: nil, size: 1, on: req.dashboardDB
+            ).rows.first
+        }
         var sampleModel: CrashReportModel?
         if let sample {
-            sampleModel = try? await CrashReportModel.find(sample.id, on: req.db)
+            sampleModel = try? await CrashReportModel.find(sample.id, on: req.dashboardDB)
         }
 
         let byVersion = try await StatsQueries.groupBreakdown(
-            on: req.db, column: "app_version", signature: signature, appID: appID
+            on: req.dashboardDB, column: "app_version", signature: signature, appID: appID
         )
         let byOS = try await StatsQueries.groupBreakdown(
-            on: req.db, column: "os_version", signature: signature, appID: appID
+            on: req.dashboardDB, column: "os_version", signature: signature, appID: appID
         )
         // "Only crashes on iPad" is stored but was never aggregated.
         let byDevice = try await StatsQueries.groupBreakdown(
-            on: req.db, column: "device_model", signature: signature, appID: appID
+            on: req.dashboardDB, column: "device_model", signature: signature, appID: appID
         )
         var groupState: StatsQueries.GroupStateRow?
         if let appID {
             groupState = try await StatsQueries.groupState(
-                on: req.db, appID: appID, signature: signature)
+                on: req.dashboardDB, appID: appID, signature: signature)
         }
 
         // The sample's stack through the same map cache as crash detail —
@@ -186,7 +187,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         var sampleThreads: [CrashesController.ThreadContext] = []
         if let sampleModel {
             sampleThreads = try await CrashesController.symbolicatedStacks(
-                for: sampleModel, cache: req.application.symbolicationCache, on: req.db
+                for: sampleModel, cache: req.application.symbolicationCache, on: req.dashboardDB
             ).threads
         }
 
@@ -202,6 +203,8 @@ struct GroupsController: RouteCollection, DashboardHelpers {
             issueURL: groupState?.issueURL ?? "",
             resolvedInVersion: groupState?.resolvedInAppVersion ?? "",
             latestVersion: sample?.appVersion ?? "",
+            breakdownNote: count > StatsQueries.maxBreakdownReports
+                ? "From the latest \(groupedCount(StatsQueries.maxBreakdownReports)) reports" : "",
             versionChart: SVGChart.rows(flooredBars(byVersion)),
             osChart: SVGChart.rows(flooredBars(byOS)),
             deviceChart: SVGChart.rows(flooredBars(byDevice)),
@@ -252,11 +255,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
         guard let appID = UUID(uuidString: rawApp) else {
             throw Abort(.badRequest, reason: "Triage needs the group's app")
         }
-        let count = try await CrashReportModel.query(on: req.db)
-            .filter(\.$signature == signature)
-            .filter(\.$app.$id == appID)
-            .count()
-        guard count > 0 else {
+        guard try await Self.appIDs(for: signature, on: req.dashboardDB).contains(appID) else {
             throw Abort(.notFound)
         }
 
@@ -338,7 +337,7 @@ struct GroupsController: RouteCollection, DashboardHelpers {
 
         // The state change and its audit row commit together or not at all.
         let actor = req.dashboardEmail
-        try await req.db.transaction { database in
+        try await req.dashboardDB.transaction { database in
             guard let sql = database as? SQLDatabase else {
                 throw Abort(.internalServerError)
             }
@@ -365,10 +364,55 @@ struct GroupsController: RouteCollection, DashboardHelpers {
                 case appID = "app_id"
             }
         }
+        // One index lookup per app, however many reports the group has.
         return try await sql.raw(
             """
-            SELECT DISTINCT app_id FROM crash_reports WHERE signature = \(bind: signature)
+            SELECT id AS app_id FROM apps WHERE EXISTS (
+                SELECT 1 FROM crash_reports cr
+                WHERE cr.app_id = apps.id AND cr.signature = \(bind: signature)
+            )
             """
         ).all(decoding: AppIDRow.self).map(\.appID)
+    }
+
+    /// The report that stands for the group; in the unscoped view, for the
+    /// app whose copy was seen last.
+    static func sampleID(signature: String, appID: UUID?, on db: Database) async throws -> UUID? {
+        guard let sql = db as? SQLDatabase else {
+            throw Abort(.internalServerError)
+        }
+        struct Row: Decodable { let id: UUID? }
+        let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
+        return try await sql.raw(
+            """
+            SELECT sample_id AS id FROM crash_groups
+            WHERE signature = \(bind: signature) \(scope)
+            ORDER BY last_seen DESC, sample_id DESC LIMIT 1
+            """
+        ).first(decoding: Row.self)?.id
+    }
+
+    /// The group's reports, weighted like the group list's count. A group
+    /// that appeared since the last refresh isn't in the summaries yet, so
+    /// its few reports are counted directly. Nil = no such group.
+    static func reportCount(signature: String, appID: UUID?, on db: Database) async throws -> Int? {
+        guard let sql = db as? SQLDatabase else {
+            throw Abort(.internalServerError)
+        }
+        struct Row: Decodable { let count: Int? }
+        let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
+        let summarized = try await sql.raw(
+            """
+            SELECT round(sum(weight))::bigint AS count FROM crash_groups
+            WHERE signature = \(bind: signature) \(scope)
+            """
+        ).first(decoding: Row.self)?.count
+        if let summarized { return summarized }
+        return try await sql.raw(
+            """
+            SELECT round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count FROM crash_reports
+            WHERE signature = \(bind: signature) \(scope)
+            """
+        ).first(decoding: Row.self)?.count
     }
 }

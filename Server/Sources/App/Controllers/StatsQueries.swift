@@ -6,14 +6,18 @@ import Vapor
 /// Aggregations for the dashboard, as raw SQL — Fluent's query builder is a
 /// poor fit for GROUP BY.
 ///
+/// They read the daily summaries (`Summaries`), not the reports: a page must
+/// cost the same for a hundred devices and for a million. Only one group's
+/// breakdowns, one page of reports and one report's detail touch raw rows.
+///
 /// Sampling: report rows carry the client's `sample_rate`
 /// (`SampleRateLimits.range`, NULL = 1; enforced at ingest and by a CHECK
-/// constraint). Count aggregates weight each row by 1/rate so a sampled
-/// fleet reads as an estimated total; distinct-device counts weight each
-/// distinct token the same way. Weighted sums are bigint: at the 0.001
-/// floor one row weighs 1000, which outgrows int4 well inside a retention
-/// window. Group/version *cardinalities* (how many groups, how many
-/// versions) stay unweighted — sampling thins rows, not categories.
+/// constraint). Counts weigh each row by 1/rate so a sampled fleet reads as
+/// an estimated total; distinct-device counts weigh each distinct token the
+/// same way. Weighted sums are bigint: at the 0.001 floor one row weighs
+/// 1000, which outgrows int4 well inside a retention window. Group/version
+/// *cardinalities* (how many groups, how many versions) stay unweighted —
+/// sampling thins rows, not categories.
 enum StatsQueries {
     struct DayCount: Codable {
         let day: Date
@@ -35,7 +39,8 @@ enum StatsQueries {
         let firstSeen: Date
         let lastSeen: Date
         let versions: Int
-        let sampleID: UUID
+        /// The report that stands for the group: its title and call stack.
+        let sampleID: UUID?
         let state: String
         /// Triage owner from this app's group_states row.
         let assignee: String?
@@ -65,25 +70,15 @@ enum StatsQueries {
 
     static func crashesPerDay(on db: Database, days: Int = 30, appID: UUID? = nil) async throws -> [DayCount] {
         guard let sql = db as? SQLDatabase else { return [] }
-        let query: SQLQueryString
-        
-        if let appID {
-            query = """
-                SELECT received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-                FROM crash_reports
-                WHERE received_on > CURRENT_DATE - \(literal: days) AND app_id = \(bind: appID)
-                GROUP BY received_on ORDER BY received_on
-                """
-        } else {
-            query = """
-                SELECT received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-                FROM crash_reports
-                WHERE received_on > CURRENT_DATE - \(literal: days)
-                GROUP BY received_on ORDER BY received_on
-                """
-        }
-        
-        return try await sql.raw(query).all(decoding: DayCount.self)
+        let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
+        return try await sql.raw(
+            """
+            SELECT day, round(sum(weight))::bigint AS count
+            FROM group_daily
+            WHERE day > CURRENT_DATE - \(literal: days) \(scope)
+            GROUP BY day ORDER BY day
+            """
+        ).all(decoding: DayCount.self)
     }
 
     /// Daily counts for a set of crash groups in one grouped query (never one
@@ -100,14 +95,13 @@ enum StatsQueries {
     ) async throws -> [SignatureDayCount] {
         guard let sql = db as? SQLDatabase, signatures.isEmpty == false else { return [] }
         let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
-        
         return try await sql.raw(
             """
-            SELECT signature, received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-            FROM crash_reports
+            SELECT signature, day, round(sum(weight))::bigint AS count
+            FROM group_daily
             WHERE signature = ANY(\(bind: signatures))
-              AND received_on > CURRENT_DATE - \(literal: days) \(scope)
-            GROUP BY signature, received_on ORDER BY received_on
+              AND day > CURRENT_DATE - \(literal: days) \(scope)
+            GROUP BY signature, day ORDER BY day
             """
         ).all(decoding: SignatureDayCount.self)
     }
@@ -128,20 +122,20 @@ enum StatsQueries {
         guard let sql = db as? SQLDatabase else { return [] }
         return try await sql.raw(
             """
-            SELECT app_id, received_on AS day, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-            FROM crash_reports
-            WHERE received_on > CURRENT_DATE - \(literal: days)
-            GROUP BY app_id, received_on ORDER BY received_on
+            SELECT app_id, day, round(sum(weight))::bigint AS count
+            FROM group_daily
+            WHERE day > CURRENT_DATE - \(literal: days)
+            GROUP BY app_id, day ORDER BY day
             """
         ).all(decoding: AppDayCount.self)
     }
 
-    /// Distinct install tokens per crash group over the last `days` days, one
-    /// grouped query. Tokens rotate monthly client-side, so this reads as
-    /// "users affected (30d)"; groups whose reports carry no token (pre-token
-    /// clients) are simply absent — the dashboard shows an em dash.
+    /// Distinct install tokens per crash group over the last 30 days
+    /// (`Summaries.windowDays`). Tokens rotate monthly client-side, so this
+    /// reads as "users affected (30d)"; groups whose reports carry no token
+    /// (pre-token clients) are simply absent — the dashboard shows an em dash.
     static func usersPerGroup(
-        on db: Database, signatures: [String], days: Int = 30, appID: UUID? = nil
+        on db: Database, signatures: [String], appID: UUID? = nil
     ) async throws -> [String: UserCount] {
         guard let sql = db as? SQLDatabase, signatures.isEmpty == false else { return [:] }
         struct Row: Codable {
@@ -153,15 +147,10 @@ enum StatsQueries {
         let scope: SQLQueryString = appID.map { "AND app_id = \(bind: $0)" } ?? ""
         let rows = try await sql.raw(
             """
-            SELECT signature, round(sum(w))::bigint AS users, count(*)::bigint AS distinct FROM (
-                SELECT signature, install_token,
-                       max(1.0 / COALESCE(sample_rate, 1)) AS w
-                FROM crash_reports
-                WHERE signature = ANY(\(bind: signatures))
-                  AND install_token IS NOT NULL
-                  AND received_on > CURRENT_DATE - \(literal: days) \(scope)
-                GROUP BY signature, install_token
-            ) tokens GROUP BY signature
+            SELECT signature, round(sum(users))::bigint AS users, sum(user_tokens)::bigint AS distinct
+            FROM crash_groups
+            WHERE signature = ANY(\(bind: signatures)) AND user_tokens > 0 \(scope)
+            GROUP BY signature
             """
         ).all(decoding: Row.self)
 
@@ -180,21 +169,22 @@ enum StatsQueries {
         let distinct: Int
     }
 
-    /// Distinct production install tokens per app over the last `days` days,
-    /// for crash-free users: `active` is the union of devices seen in metric
+    /// Distinct production install tokens per app over the last 30 days, for
+    /// crash-free users: `active` is the union of devices seen in metric
     /// reports and devices that crashed, `crashed` the devices with at least
     /// one crash. A device that crashed but never sent metrics still used the
     /// app, so it joins the denominator rather than only the numerator —
     /// otherwise three crash-only devices next to four healthy ones read 0%
     /// instead of 3/7 crash-free. OOM terminations are counted separately
-    /// everywhere and do not make a device "crashed" here either.
+    /// everywhere and do not make a device "crashed" here either. Counted by
+    /// `Summaries.countUsers`.
     ///
     /// Apps with no metrics token at all are absent: crash reports alone are
     /// a crashed-only sample (always 0%), not a fleet, so the dashboard shows
     /// an em dash until metric-carrying clients report.
     /// Production-only (NULL channel counts as production), matching the
     /// session-rate rule that beta never blends into a headline.
-    static func userCounts(on db: Database, days: Int = 30) async throws -> [UUID: (active: Int, crashed: Int)] {
+    static func userCounts(on db: Database) async throws -> [UUID: (active: Int, crashed: Int)] {
         guard let sql = db as? SQLDatabase else { return [:] }
         struct Row: Codable {
             let appID: UUID
@@ -209,32 +199,8 @@ enum StatsQueries {
 
         let rows = try await sql.raw(
             """
-            SELECT app_id,
-                   round(sum(w))::bigint AS active,
-                   COALESCE(round(sum(w) FILTER (WHERE crashed)), 0)::bigint AS crashed
-            FROM (
-                SELECT app_id, install_token, max(w) AS w,
-                       bool_or(crashed) AS crashed, bool_or(from_metrics) AS from_metrics
-                FROM (
-                    SELECT app_id, install_token, 1.0 / COALESCE(sample_rate, 1) AS w,
-                           FALSE AS crashed, TRUE AS from_metrics
-                    FROM metrics_reports
-                    WHERE install_token IS NOT NULL
-                      AND COALESCE(is_testflight_app, false) = false
-                      AND received_on > CURRENT_DATE - \(literal: days)
-                    UNION ALL
-                    SELECT app_id, install_token, 1.0 / COALESCE(sample_rate, 1),
-                           TRUE, FALSE
-                    FROM crash_reports
-                    WHERE install_token IS NOT NULL
-                      AND COALESCE(is_testflight_app, false) = false
-                      AND kind = \(bind: DiagnosticKind.crash.rawValue)
-                      AND received_on > CURRENT_DATE - \(literal: days)
-                ) seen
-                GROUP BY app_id, install_token
-            ) tokens
-            GROUP BY app_id
-            HAVING bool_or(from_metrics)
+            SELECT app_id, round(active)::bigint AS active, round(LEAST(crashed, active))::bigint AS crashed
+            FROM app_users
             """
         ).all(decoding: Row.self)
 
@@ -243,107 +209,66 @@ enum StatsQueries {
         })
     }
 
-    /// Adoption denominator and per-version shares: distinct production
-    /// install tokens per app_version in metric reports over the last `days`
-    /// days, plus the app-wide distinct total. The total is its own count,
-    /// not the sum — one device straddling an update reports two versions.
+    /// Adoption denominator and per-version shares over the last 30 days:
+    /// distinct production install tokens in metric reports, each counted
+    /// under the last version it reported, so the shares add up to the total.
     static func versionAdoption(
-        on db: Database, appID: UUID, days: Int = 30
+        on db: Database, appID: UUID
     ) async throws -> (total: Int, byVersion: [String: Int]) {
         guard let sql = db as? SQLDatabase else { return (0, [:]) }
         struct Row: Codable {
-            let appVersion: String?
-            let users: Int
+            let appVersion: String
+            let users: Double
 
             enum CodingKeys: String, CodingKey {
                 case appVersion = "app_version"
                 case users
             }
         }
-        // Per-version and total are separate weighted-distinct passes: a
-        // device straddling an update appears under two versions but must
-        // count once in the total, so the total groups by token alone.
         let rows = try await sql.raw(
             """
-            SELECT app_version, COALESCE(round(sum(w)), 0)::bigint AS users FROM (
-                SELECT app_version, install_token,
-                       max(1.0 / COALESCE(sample_rate, 1)) AS w
-                FROM metrics_reports
-                WHERE app_id = \(bind: appID)
-                  AND install_token IS NOT NULL
-                  AND app_version IS NOT NULL
-                  AND COALESCE(is_testflight_app, false) = false
-                  AND received_on > CURRENT_DATE - \(literal: days)
-                GROUP BY app_version, install_token
-            ) tokens GROUP BY app_version
+            SELECT app_version, devices AS users FROM version_users WHERE app_id = \(bind: appID)
             """
         ).all(decoding: Row.self)
-        struct TotalRow: Codable {
-            let users: Int
-        }
-        let totalRow = try await sql.raw(
-            """
-            SELECT COALESCE(round(sum(w)), 0)::bigint AS users FROM (
-                SELECT install_token, max(1.0 / COALESCE(sample_rate, 1)) AS w
-                FROM metrics_reports
-                WHERE app_id = \(bind: appID)
-                  AND install_token IS NOT NULL
-                  AND app_version IS NOT NULL
-                  AND COALESCE(is_testflight_app, false) = false
-                  AND received_on > CURRENT_DATE - \(literal: days)
-                GROUP BY install_token
-            ) tokens
-            """
-        ).first(decoding: TotalRow.self)
         return (
-            totalRow?.users ?? 0,
-            Dictionary(uniqueKeysWithValues: rows.compactMap { row in
-                row.appVersion.map { ($0, row.users) }
-            })
+            Int(rows.reduce(0) { $0 + $1.users }.rounded()),
+            Dictionary(uniqueKeysWithValues: rows.map { ($0.appVersion, Int($0.users.rounded())) })
         )
     }
 
-    static func countsByKind(on db: Database, appID: UUID? = nil) async throws -> [LabelCount] {
+    static func countsByKind(on db: Database, appID: UUID) async throws -> [LabelCount] {
         guard let sql = db as? SQLDatabase else { return [] }
-        let query: SQLQueryString
-        if let appID {
-            query = """
-                SELECT kind AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-                FROM crash_reports WHERE app_id = \(bind: appID)
-                GROUP BY kind ORDER BY count DESC
-                """
-        } else {
-            query = """
-                SELECT kind AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-                FROM crash_reports GROUP BY kind ORDER BY count DESC
-                """
-        }
-        return try await sql.raw(query).all(decoding: LabelCount.self)
+        return try await sql.raw(
+            """
+            SELECT kind AS label, round(sum(weight))::bigint AS count
+            FROM group_daily WHERE app_id = \(bind: appID)
+            GROUP BY kind ORDER BY count DESC, label
+            """
+        ).all(decoding: LabelCount.self)
     }
 
-    /// Breakdown by a fixed column, optionally within one crash group or one
-    /// app. `column` is always a compile-time constant here, never user input.
-    static func countsByColumn(
-        on db: Database, column: String, signature: String? = nil,
-        appID: UUID? = nil, limit: Int = 12
-    ) async throws -> [LabelCount] {
+    /// One app's reports by app version, busiest first.
+    static func countsByVersion(on db: Database, appID: UUID, limit: Int = 12) async throws -> [LabelCount] {
         guard let sql = db as? SQLDatabase else { return [] }
-        let columnRef = SQLColumn(column)
-        // Scopes compose: group detail asks for one signature within one app.
-        var scope: SQLQueryString = ""
-        if let signature {
-            scope = "AND signature = \(bind: signature)"
-        }
-        if let appID {
-            scope = "\(scope) AND app_id = \(bind: appID)"
-        }
-        let query: SQLQueryString = """
-            SELECT \(columnRef)::text AS label, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-            FROM crash_reports
-            WHERE \(columnRef) IS NOT NULL \(scope)
-            GROUP BY \(columnRef) ORDER BY count DESC LIMIT \(literal: limit)
+        return try await sql.raw(
             """
-        return try await sql.raw(query).all(decoding: LabelCount.self)
+            SELECT app_version AS label, round(sum(weight))::bigint AS count
+            FROM group_daily WHERE app_id = \(bind: appID)
+            GROUP BY app_version ORDER BY count DESC, label LIMIT \(literal: limit)
+            """
+        ).all(decoding: LabelCount.self)
+    }
+
+    /// One app's reports by device model, busiest first.
+    static func countsByDevice(on db: Database, appID: UUID, limit: Int = 12) async throws -> [LabelCount] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        return try await sql.raw(
+            """
+            SELECT value AS label, round(sum(weight))::bigint AS count
+            FROM environment_daily WHERE app_id = \(bind: appID) AND dimension = 'device'
+            GROUP BY value ORDER BY count DESC, label LIMIT \(literal: limit)
+            """
+        ).all(decoding: LabelCount.self)
     }
 
     /// A breakdown bucket with its weighted report count and weighted distinct
@@ -362,11 +287,16 @@ enum StatsQueries {
         }
     }
 
+    static let maxBreakdownReports = 10_000
+
     /// One crash group's breakdown by a fixed column, with distinct users per
     /// bucket — what the group page's k-floor tests, since a bucket is
     /// identifying by how few *people* are in it, not how few reports (one
     /// user crashing six times is still one person). `column` is always a
     /// compile-time constant, never user input.
+    ///
+    /// Reads the group's latest `maxBreakdownReports` reports: a group can
+    /// hold millions, and its recent ones say what it looks like now.
     ///
     /// Buckets under `userFloor` sort after every other bucket, by label: the
     /// page shows them as "<5", and ordering (or the LIMIT) by their real
@@ -389,9 +319,15 @@ enum StatsQueries {
                 FROM (
                     SELECT \(columnRef)::text AS label, install_token,
                            sum(1.0 / COALESCE(sample_rate, 1)) AS rows_w,
-                           max(1.0 / COALESCE(sample_rate, 1)) AS user_w
-                    FROM crash_reports
-                    WHERE \(columnRef) IS NOT NULL AND signature = \(bind: signature) \(scope)
+                           min(1.0 / COALESCE(sample_rate, 1)) AS user_w
+                    FROM (
+                        SELECT \(columnRef), install_token, sample_rate
+                        FROM crash_reports
+                        WHERE signature = \(bind: signature) \(scope)
+                        ORDER BY received_on DESC, id DESC
+                        LIMIT \(literal: maxBreakdownReports)
+                    ) latest
+                    WHERE \(columnRef) IS NOT NULL
                     GROUP BY \(columnRef), install_token
                 ) per_token
                 GROUP BY label
@@ -407,7 +343,7 @@ enum StatsQueries {
     /// OS version distribution, platform-prefixed so iOS and tvOS never merge.
     /// `major: true` folds versions to their leading component ("iOS 27") for
     /// the at-a-glance view; `major: false` keeps the full version
-    /// ("iOS 26.3.1"). Sample-rate weighted, like `countsByColumn`. A nil
+    /// ("iOS 26.3.1"). Sample-rate weighted, like every count. A nil
     /// `limit` returns every bucket — the full-breakdown card promises every
     /// reported version, and the set is naturally bounded by Apple's releases.
     static func osVersionCounts(
@@ -415,17 +351,17 @@ enum StatsQueries {
     ) async throws -> [LabelCount] {
         guard let sql = db as? SQLDatabase else { return [] }
         // Compile-time constant, never user input — safe as raw SQL.
-        let versionSQL = major ? "split_part(os_version, '.', 1)" : "os_version"
+        let versionSQL = major ? "split_part(value, '.', 1)" : "value"
         let scope: SQLQueryString = appID.map { (id: UUID) -> SQLQueryString in
             "AND app_id = \(bind: id)"
         } ?? ""
         let limitClause: SQLQueryString = limit.map { "LIMIT \(literal: $0)" } ?? ""
         let query: SQLQueryString = """
-            SELECT COALESCE(platform, 'iOS') || ' ' || \(unsafeRaw: versionSQL) AS label,
-                   round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-            FROM crash_reports
-            WHERE os_version IS NOT NULL \(scope)
-            GROUP BY label ORDER BY count DESC \(limitClause)
+            SELECT platform || ' ' || \(unsafeRaw: versionSQL) AS label,
+                   round(sum(weight))::bigint AS count
+            FROM environment_daily
+            WHERE dimension = 'os' \(scope)
+            GROUP BY label ORDER BY count DESC, label \(limitClause)
             """
         return try await sql.raw(query).all(decoding: LabelCount.self)
     }
@@ -445,8 +381,7 @@ enum StatsQueries {
         }
         let rows = try await sql.raw(
             """
-            SELECT app_id, round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count
-            FROM crash_reports GROUP BY app_id
+            SELECT app_id, round(sum(weight))::bigint AS count FROM group_daily GROUP BY app_id
             """
         ).all(decoding: Row.self)
         return Dictionary(uniqueKeysWithValues: rows.map { ($0.appID, $0.count) })
@@ -477,13 +412,12 @@ enum StatsQueries {
         guard let sql = db as? SQLDatabase else { return [] }
         return try await sql.raw(
             """
-            SELECT app_id, app_version,
-                   COALESCE(is_testflight_app, false) AS is_testflight,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::bigint AS crashes,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::bigint AS ooms
-            FROM crash_reports
-            WHERE received_on > CURRENT_DATE - \(literal: days)
-            GROUP BY app_id, app_version, COALESCE(is_testflight_app, false)
+            SELECT app_id, app_version, is_testflight,
+                   COALESCE(round(sum(weight) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::bigint AS crashes,
+                   COALESCE(round(sum(weight) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::bigint AS ooms
+            FROM group_daily
+            WHERE day > CURRENT_DATE - \(literal: days)
+            GROUP BY app_id, app_version, is_testflight
             """
         ).all(decoding: AppVersionCrashCounts.self)
     }
@@ -505,10 +439,7 @@ enum StatsQueries {
         let rows = try await sql.raw(
             """
             SELECT g.app_id, count(*)::int AS count
-            FROM (
-                SELECT DISTINCT app_id, signature
-                FROM crash_reports WHERE signature IS NOT NULL
-            ) g
+            FROM crash_groups g
             LEFT JOIN group_states s ON s.app_id = g.app_id AND s.signature = g.signature
             WHERE s.state IS NULL OR s.state = \(bind: GroupState.regressed.rawValue)
             GROUP BY g.app_id
@@ -518,16 +449,16 @@ enum StatsQueries {
     }
 
     /// Fleet-wide count of regressed groups, for the overview hero. Groups are
-    /// derived from crash_reports (like `openGroupCounts`), so a state row
+    /// the ones with reports left (like `openGroupCounts`), so a state row
     /// orphaned by retention never counts.
     static func regressedGroupTotal(on db: Database) async throws -> Int {
         guard let sql = db as? SQLDatabase else { return 0 }
         struct Row: Codable { let count: Int }
         let row = try await sql.raw(
             """
-            SELECT count(DISTINCT (cr.app_id, cr.signature))::int AS count
-            FROM crash_reports cr
-            JOIN group_states gs ON gs.app_id = cr.app_id AND gs.signature = cr.signature
+            SELECT count(*)::int AS count
+            FROM crash_groups g
+            JOIN group_states gs ON gs.app_id = g.app_id AND gs.signature = g.signature
             WHERE gs.state = \(bind: GroupState.regressed.rawValue)
             """
         ).first(decoding: Row.self)
@@ -557,11 +488,11 @@ enum StatsQueries {
             """
             SELECT app_id, app_version, max(last_seen) AS last_seen
             FROM (
-                SELECT app_id, app_version, max(received_on) AS last_seen
-                FROM crash_reports GROUP BY app_id, app_version
+                SELECT app_id, app_version, max(day) AS last_seen
+                FROM group_daily GROUP BY app_id, app_version
                 UNION ALL
-                SELECT app_id, app_version, max(received_on)
-                FROM metrics_reports WHERE app_version IS NOT NULL
+                SELECT app_id, app_version, max(day)
+                FROM metrics_daily WHERE app_version <> ''
                 GROUP BY app_id, app_version
             ) u
             GROUP BY app_id, app_version
@@ -605,14 +536,14 @@ enum StatsQueries {
         let names = Array(Set(versions.values))
         let rows = try await sql.raw(
             """
-            SELECT app_id, app_version, bool_and(testflight) AS testflight_only
+            SELECT app_id, app_version, bool_and(is_testflight) AS testflight_only
             FROM (
-                SELECT app_id, app_version, COALESCE(is_testflight_app, FALSE) AS testflight
-                FROM crash_reports
+                SELECT app_id, app_version, is_testflight
+                FROM group_daily
                 WHERE app_id IN (\(binds: appIDs)) AND app_version IN (\(binds: names))
                 UNION ALL
-                SELECT app_id, app_version, COALESCE(is_testflight_app, FALSE)
-                FROM metrics_reports
+                SELECT app_id, app_version, is_testflight
+                FROM metrics_daily
                 WHERE app_id IN (\(binds: appIDs)) AND app_version IN (\(binds: names))
             ) u
             GROUP BY app_id, app_version
@@ -639,11 +570,11 @@ enum StatsQueries {
         guard let sql = db as? SQLDatabase else { return [] }
         return try await sql.raw(
             """
-            SELECT cr.app_id, cr.app_version, count(DISTINCT cr.signature)::int AS count
-            FROM crash_reports cr
-            JOIN group_states gs ON gs.app_id = cr.app_id AND gs.signature = cr.signature
+            SELECT d.app_id, d.app_version, count(DISTINCT d.signature)::int AS count
+            FROM group_daily d
+            JOIN group_states gs ON gs.app_id = d.app_id AND gs.signature = d.signature
             WHERE gs.state = \(bind: GroupState.regressed.rawValue)
-            GROUP BY cr.app_id, cr.app_version
+            GROUP BY d.app_id, d.app_version
             """
         ).all(decoding: RegressedCount.self)
     }
@@ -715,6 +646,19 @@ enum StatsQueries {
         """
     }
 
+    /// The groups a search finds: signatures with a matching text in
+    /// `group_terms`. "" stands for reports that belong to no group.
+    static func signatures(matching raw: String, appID: UUID, on db: Database) async throws -> [String] {
+        guard let sql = db as? SQLDatabase else { return [] }
+        struct Row: Codable { let signature: String }
+        return try await sql.raw(
+            """
+            SELECT DISTINCT signature FROM group_terms
+            WHERE app_id = \(bind: appID) AND term ILIKE \(bind: searchPattern(raw))
+            """
+        ).all(decoding: Row.self).map(\.signature)
+    }
+
     static func groups(
         on db: Database, limit: Int = 100, offset: Int = 0,
         filter: GroupStateFilter = .defaultView, appID: UUID? = nil,
@@ -736,31 +680,27 @@ enum StatsQueries {
         case .resolved: stateFilter = "s.state = 'resolved'"
         }
         let appScope: SQLQueryString = appID.map { (id: UUID) -> SQLQueryString in
-            "AND app_id = \(bind: id)"
+            "AND g.app_id = \(bind: id)"
         } ?? ""
         // A group matches when ANY of its member reports matches.
         let searchScope: SQLQueryString = search.map { (raw: String) -> SQLQueryString in
-            "AND \(searchClause(pattern: searchPattern(raw), table: "cr"))"
+            """
+            AND EXISTS (
+                SELECT 1 FROM group_terms t
+                WHERE t.app_id = g.app_id AND t.signature = g.signature
+                  AND t.term ILIKE \(bind: searchPattern(raw))
+            )
+            """
         } ?? ""
         return try await sql.raw(
             """
-            WITH g AS (
-                SELECT app_id, signature,
-                       min(kind) AS kind,
-                       round(sum(1.0 / COALESCE(sample_rate, 1)))::bigint AS count,
-                       min(received_on) AS first_seen,
-                       max(received_on) AS last_seen,
-                       count(DISTINCT app_version)::int AS versions,
-                       (array_agg(id ORDER BY received_on DESC, id DESC))[1] AS sample_id
-                FROM crash_reports cr
-                WHERE signature IS NOT NULL \(appScope) \(searchScope)
-                GROUP BY app_id, signature
-            )
-            SELECT g.*, COALESCE(s.state, 'open') AS state, s.assignee AS assignee
-            FROM g LEFT JOIN group_states s
-              ON s.app_id = g.app_id AND s.signature = g.signature
-            WHERE \(unsafeRaw: stateFilter)
-            ORDER BY count DESC, signature, app_id
+            SELECT g.app_id, g.signature, g.kind, round(g.weight)::bigint AS count,
+                   g.first_seen, g.last_seen, g.versions, g.sample_id,
+                   COALESCE(s.state, 'open') AS state, s.assignee
+            FROM crash_groups g
+            LEFT JOIN group_states s ON s.app_id = g.app_id AND s.signature = g.signature
+            WHERE \(unsafeRaw: stateFilter) \(appScope) \(searchScope)
+            ORDER BY count DESC, g.signature, g.app_id
             LIMIT \(literal: limit) OFFSET \(literal: offset)
             """
         ).all(decoding: GroupSummary.self)
@@ -797,8 +737,8 @@ enum StatsQueries {
     /// first, then newest version and build by `AppVersion.compare` — text
     /// collation put 9.9 above 10.0 among same-day versions. The sort and the
     /// page slice run in Swift over the app's (version, build) rows, a set
-    /// bounded by how many builds the app has shipped. `count(DISTINCT
-    /// signature)` ignores NULL signatures, matching the groups page's notion
+    /// bounded by how many builds the app has shipped. Reports
+    /// without a signature belong to no group, matching the groups page's notion
     /// of a group. Memory exceptions (OOM terminations) are counted
     /// separately from crashes, as everywhere else on the dashboard.
     static func versionStats(
@@ -808,15 +748,15 @@ enum StatsQueries {
         let rows = try await sql.raw(
             """
             SELECT app_version, build_number,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::bigint AS crashes,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::bigint AS ooms,
-                   COALESCE(round(sum(1.0 / COALESCE(sample_rate, 1)) FILTER (WHERE kind = \(bind: DiagnosticKind.hang.rawValue))), 0)::bigint AS hangs,
-                   count(DISTINCT signature)::int AS groups,
-                   bool_or(COALESCE(is_testflight_app, false) = false) AS has_production,
-                   bool_or(COALESCE(is_testflight_app, false)) AS has_testflight,
-                   min(received_on) AS first_seen,
-                   max(received_on) AS last_seen
-            FROM crash_reports
+                   COALESCE(round(sum(weight) FILTER (WHERE kind = \(bind: DiagnosticKind.crash.rawValue))), 0)::bigint AS crashes,
+                   COALESCE(round(sum(weight) FILTER (WHERE kind = \(bind: DiagnosticKind.memoryException.rawValue))), 0)::bigint AS ooms,
+                   COALESCE(round(sum(weight) FILTER (WHERE kind = \(bind: DiagnosticKind.hang.rawValue))), 0)::bigint AS hangs,
+                   count(DISTINCT NULLIF(signature, ''))::int AS groups,
+                   bool_or(NOT is_testflight) AS has_production,
+                   bool_or(is_testflight) AS has_testflight,
+                   min(day) AS first_seen,
+                   max(day) AS last_seen
+            FROM group_daily
             WHERE app_id = \(bind: appID)
             GROUP BY app_version, build_number
             """
@@ -866,13 +806,11 @@ enum StatsQueries {
         // Every (version, build) seen on each signature's first day.
         let rows = try await sql.raw(
             """
-            SELECT DISTINCT signature, app_version, build_number FROM (
-                SELECT signature, app_version, build_number, received_on,
-                       min(received_on) OVER (PARTITION BY signature) AS first_day
-                FROM crash_reports
-                WHERE app_id = \(bind: appID) AND signature IS NOT NULL
-            ) seen
-            WHERE received_on = first_day
+            SELECT DISTINCT d.signature, d.app_version, d.build_number
+            FROM crash_groups g
+            JOIN group_daily d
+              ON d.app_id = g.app_id AND d.signature = g.signature AND d.day = g.first_seen
+            WHERE g.app_id = \(bind: appID)
             """
         ).all(decoding: FirstDayRow.self)
 

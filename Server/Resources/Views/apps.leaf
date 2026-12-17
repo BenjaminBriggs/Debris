@@ -53,7 +53,8 @@
             <input type="hidden" name="csrfToken" value="#(csrfToken)">
             <label class="tool"><span class="tool-label">Sampling, % of installs</span>
                 <span class="tool-row">
-                    <input type="number" name="samplePercent" min="1" max="100" value="#(app.samplePercent)">
+                    <input type="number" name="samplePercent" min="1" max="100" value="#(app.samplePercent)" aria-label="All reports">
+                    <input type="number" name="metricsPercent" min="1" max="100" value="#(app.metricsPercent)" placeholder="metrics" aria-label="Daily metrics only">
                     <button type="submit" class="btn-secondary">Set</button>
                 </span>
             </label>
@@ -120,6 +121,9 @@ nothing (re-rolled at each 30-day token rotation), dashboard counts scale up to
 estimated totals, and the rate ships in the plist, so it only affects builds
 that bundle a newly issued one. Small fleets should stay at 100%: sampled
 counts are estimates, and rare crashes may go unreported.</p>
+<p>The second box samples daily metrics alone. A big fleet can keep every crash
+and take metrics from, say, 10% of installs: metrics are most of what it sends,
+and rates barely change. Empty means the same as the first box.</p>
 #endif
 </details>
 #endexport

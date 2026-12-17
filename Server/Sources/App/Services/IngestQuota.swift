@@ -3,22 +3,27 @@ import Foundation
 import SQLKit
 import Vapor
 
-/// The per-app daily ingest budget (see the `CreateIngestQuota` and
-/// `AddIngestQuotaBytes` migrations), in rows *and* stored bytes: a row cap
-/// alone let the public key store a full day of rows at the 5 MB body limit
-/// each.
+/// The per-app daily ingest budget (see the `CreateIngestQuotaShards`
+/// migration), in rows *and* stored bytes: a row cap alone let the public key
+/// store a full day of rows at the 5 MB body limit each.
 ///
 /// Two steps per batch. `precheck` runs before the insert, against the
 /// day's committed usage plus the batch's genuinely new rows, so a throttled
 /// client is refused without paying for an insert that would roll back.
 /// `charge` settles the rows actually inserted as the transaction's last
-/// statement: the atomic upsert-and-return makes concurrent requests settle
-/// on one total and holds the quota row lock only for the commit. Throwing
+/// statement, on one of `shards` counters picked at random, so uploads for
+/// one app don't queue for one row while each commit is confirmed. The total
+/// is read from the committed shards, so uploads in flight at that moment
+/// can overshoot a limit by what they carry. Throwing
 /// 429 rolls the whole batch back — a batch either fits the budget or is
 /// retried after the window resets. The SDK treats 429 as transient (files
 /// kept, Retry-After honored), so a throttled fleet loses nothing; reports
 /// arrive after midnight UTC. Duplicates are never charged.
 enum IngestQuota {
+    /// Counters per app and day. With a standby confirming each commit, 16 took
+    /// one app from about 165 uploads a second to about 1,900.
+    static let shards = 16
+
     /// Generous default: a 100k-device fleet reporting a couple of rows per
     /// day fits. Operators of bigger fleets raise INGEST_DAILY_ROW_LIMIT.
     static let defaultDailyRowLimit = 250_000
@@ -53,7 +58,8 @@ enum IngestQuota {
         guard rows > 0 else { return }
         let used = try await sql.raw(
             """
-            SELECT rows, bytes FROM ingest_quotas
+            SELECT COALESCE(sum(rows), 0)::bigint AS rows, COALESCE(sum(bytes), 0)::bigint AS bytes
+            FROM ingest_quota_shards
             WHERE app_id = \(bind: appID) AND day = CURRENT_DATE
             """
         ).first(decoding: Usage.self) ?? Usage(rows: 0, bytes: 0)
@@ -63,16 +69,28 @@ enum IngestQuota {
     /// Charges the rows actually inserted against today's budget. Call as the
     /// last statement of the insert transaction; throws 429 (rolling it back)
     /// when the day's total would exceed either limit.
-    static func charge(rows: Int, bytes: Int, appID: UUID, on sql: SQLDatabase) async throws {
+    static func charge(
+        rows: Int, bytes: Int, appID: UUID, shard: Int = .random(in: 0..<shards), on sql: SQLDatabase
+    ) async throws {
         guard rows > 0 else { return }
+        // The other shards are read as they stood before this statement, so
+        // this one's new total is added from RETURNING rather than re-read.
         let total = try await sql.raw(
             """
-            INSERT INTO ingest_quotas (id, app_id, day, rows, bytes)
-            VALUES (\(bind: UUID()), \(bind: appID), CURRENT_DATE, \(bind: rows), \(bind: bytes))
-            ON CONFLICT (app_id, day)
-            DO UPDATE SET rows = ingest_quotas.rows + EXCLUDED.rows,
-                          bytes = ingest_quotas.bytes + EXCLUDED.bytes
-            RETURNING rows, bytes
+            WITH mine AS (
+                INSERT INTO ingest_quota_shards AS quota (app_id, day, shard, rows, bytes)
+                VALUES (\(bind: appID), CURRENT_DATE, \(literal: shard), \(bind: rows), \(bind: bytes))
+                ON CONFLICT (app_id, day, shard)
+                DO UPDATE SET rows = quota.rows + EXCLUDED.rows,
+                              bytes = quota.bytes + EXCLUDED.bytes
+                RETURNING rows, bytes
+            )
+            SELECT (mine.rows + others.rows)::bigint AS rows, (mine.bytes + others.bytes)::bigint AS bytes
+            FROM mine, (
+                SELECT COALESCE(sum(rows), 0) AS rows, COALESCE(sum(bytes), 0) AS bytes
+                FROM ingest_quota_shards
+                WHERE app_id = \(bind: appID) AND day = CURRENT_DATE AND shard <> \(literal: shard)
+            ) others
             """
         ).first(decoding: Usage.self) ?? Usage(rows: rows, bytes: bytes)
         try check(total)

@@ -61,7 +61,7 @@ final class UTCBucketingTests: XCTestCase {
         let metricsToday = try await countToday(
             "SELECT count(*)::int AS count FROM metrics_reports WHERE received_on = CURRENT_DATE")
         let quotaToday = try await countToday(
-            "SELECT count(*)::int AS count FROM ingest_quotas WHERE day = CURRENT_DATE")
+            "SELECT count(DISTINCT day)::int AS count FROM ingest_quota_shards WHERE day = CURRENT_DATE")
         XCTAssertEqual(crashesToday, 1)
         XCTAssertEqual(metricsToday, 1)
         XCTAssertEqual(quotaToday, 1)

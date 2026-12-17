@@ -42,10 +42,33 @@ enum TokenAudit {
                     receivedOn: model.receivedOn
                 )
             }
-        return crashes + metrics
+        struct Known: Decodable {
+            let appID: UUID
+            let appVersion: String?
+            let lastSeen: Date
+
+            enum CodingKeys: String, CodingKey {
+                case appID = "app_id"
+                case appVersion = "app_version"
+                case lastSeen = "last_seen"
+            }
+        }
+        let known = try await (db as? any SQLDatabase)?.raw(
+            """
+            SELECT app_id, app_version, GREATEST(metrics_on, crash_on) AS last_seen
+            FROM install_tokens WHERE install_token = \(bind: token)
+            """
+        ).all(decoding: Known.self) ?? []
+        return crashes + metrics + known.map {
+            RowSummary(
+                table: "install_tokens", id: nil, appID: $0.appID, kind: "last seen",
+                appVersion: $0.appVersion ?? "", receivedOn: $0.lastSeen
+            )
+        }
     }
 
-    /// Deletes every row carrying the token. Returns (crashRows, metricsRows).
+    /// Deletes every row carrying the token, and adds up again the days those
+    /// rows counted towards. Returns (crashRows, metricsRows).
     /// One transaction, and each count is the DELETE's own RETURNING tally,
     /// so a row arriving mid-purge can't be counted without being deleted
     /// (or the reverse).
@@ -54,18 +77,35 @@ enum TokenAudit {
             guard let sql = database as? SQLDatabase else {
                 throw Abort(.internalServerError, reason: "Token purge requires a SQL database")
             }
-            struct Count: Decodable { let count: Int }
-            func purge(_ table: String) async throws -> Int {
-                try await sql.raw(
-                    """
-                    WITH deleted AS (
-                        DELETE FROM \(ident: table) WHERE install_token = \(bind: token) RETURNING 1
-                    )
-                    SELECT count(*)::int AS count FROM deleted
-                    """
-                ).first(decoding: Count.self)?.count ?? 0
+            struct Deleted: Decodable {
+                let appID: UUID
+                let day: Date
+                let signature: String
+
+                enum CodingKeys: String, CodingKey {
+                    case appID = "app_id"
+                    case day = "received_on"
+                    case signature
+                }
             }
-            return (try await purge("crash_reports"), try await purge("metrics_reports"))
+            let crashes = try await sql.raw(
+                """
+                DELETE FROM crash_reports WHERE install_token = \(bind: token)
+                RETURNING app_id, received_on, COALESCE(signature, '') AS signature
+                """
+            ).all(decoding: Deleted.self)
+            let metrics = try await sql.raw(
+                """
+                DELETE FROM metrics_reports WHERE install_token = \(bind: token)
+                RETURNING app_id, received_on, '' AS signature
+                """
+            ).all(decoding: Deleted.self)
+            let groups = Dictionary(grouping: crashes) { "\($0.appID) \($0.signature)" }
+                .values.compactMap(\.first).map { (appID: $0.appID, signature: $0.signature) }
+            try await Summaries.forget(
+                token: token, days: Array(Set((crashes + metrics).map(\.day))), groups: groups,
+                on: database)
+            return (crashes.count, metrics.count)
         }
     }
 }

@@ -25,7 +25,7 @@ struct ExportsController: RouteCollection, DashboardHelpers {
         // No pagination: the export is the whole filtered set (bounded by
         // the same query the page uses, with a generous cap).
         let summaries = try await StatsQueries.groups(
-            on: req.db, limit: 10_000, offset: 0,
+            on: req.dashboardDB, limit: 10_000, offset: 0,
             filter: filter, appID: appID, search: search.isEmpty ? nil : search
         )
         var rows = [["signature", "kind", "state", "assignee", "count", "versions", "first_seen", "last_seen"]]
@@ -42,7 +42,7 @@ struct ExportsController: RouteCollection, DashboardHelpers {
     @Sendable
     func reportsPerDayCSV(_ req: Request) async throws -> Response {
         let appID = UUID(uuidString: (try? req.query.get(String.self, at: "app")) ?? "")
-        let perDay = try await StatsQueries.crashesPerDay(on: req.db, appID: appID)
+        let perDay = try await StatsQueries.crashesPerDay(on: req.dashboardDB, appID: appID)
         var rows = [["day", "reports"]]
         for bucket in perDay {
             rows.append([dayString(bucket.day), "\(bucket.count)"])
@@ -54,12 +54,12 @@ struct ExportsController: RouteCollection, DashboardHelpers {
     func versionsCSV(_ req: Request) async throws -> Response {
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            try await AppModel.find(id, on: req.db) != nil
+            try await AppModel.find(id, on: req.dashboardDB) != nil
         else {
             throw Abort(.notFound)
         }
         let summaries = try await StatsQueries.versionStats(
-            on: req.db, appID: id, limit: 10_000, offset: 0
+            on: req.dashboardDB, appID: id, limit: 10_000, offset: 0
         )
         var rows = [["app_version", "build_number", "crashes", "ooms", "hangs", "groups", "first_seen", "last_seen"]]
         for summary in summaries {

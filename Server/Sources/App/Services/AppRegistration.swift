@@ -61,19 +61,30 @@ enum AppRegistration {
 }
 
 extension AppRegistration {
+    static func configPlist(for app: AppModel) -> String {
+        configPlist(
+            apiKey: app.apiKey, sampleRate: app.sampleRate, metricsSampleRate: app.metricsSampleRate)
+    }
+
     /// DebrisConfig.plist contents: everything the
     /// client package needs. The sampling fraction is emitted only when the
-    /// app sets one below 1 — client-enforced, so it only affects builds that
-    /// bundle this plist.
-    static func configPlist(apiKey: String, sampleRate: Double = 1) -> String {
+    /// app sets one below 1, and the metrics one only when it differs —
+    /// client-enforced, so they only affect builds that bundle this plist.
+    static func configPlist(
+        apiKey: String, sampleRate: Double = 1, metricsSampleRate: Double? = nil
+    ) -> String {
         let endpoint = PublicBaseURL.current()
-        let sampling = sampleRate < 1
-            ? """
-
-                <key>sample_rate</key>
-                <real>\(sampleRate)</real>
+        func entry(_ key: String, _ rate: Double) -> String {
             """
-            : ""
+
+                <key>\(key)</key>
+                <real>\(rate)</real>
+            """
+        }
+        var sampling = sampleRate < 1 ? entry("sample_rate", sampleRate) : ""
+        if let metricsSampleRate, metricsSampleRate != sampleRate {
+            sampling += entry("metrics_sample_rate", metricsSampleRate)
+        }
         return """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -95,6 +106,12 @@ extension AppRegistration {
                  86400 — one drain per day; 0 uploads at every opportunity).
             <key>upload_interval</key>
             <integer>86400</integer>
+            -->
+            <!-- Optional: daily metrics wait a random time up to this many
+                 seconds before they upload, so a big fleet doesn't arrive
+                 all at once (default 300, 0 = send at once, at most 3600).
+            <key>metrics_upload_spread</key>
+            <integer>300</integer>
             -->
 
         </dict>

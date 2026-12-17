@@ -46,6 +46,7 @@ final class KFloorTests: DashboardTestCase {
             try await insertCrash(installToken: token, sampleRate: 0.1)
         }
         let signature = try XCTUnwrap(CrashSignature.compute(for: try crashReport().diagnostics[0]))
+        try await Summaries.rebuildEverything(on: app.db)
         let users = try await StatsQueries.usersPerGroup(on: app.db, signatures: [signature])
         XCTAssertEqual(users[signature], .init(estimated: 10, distinct: 1))
 

@@ -3,10 +3,9 @@ import Fluent
 import SQLKit
 import Vapor
 
-/// Aggregations for the per-app metrics page (roadmap #2). Termination counts
-/// sum SQL-side with jsonb extraction; histograms are merged in Swift after
-/// fetching the window's payloads — rows/day = devices/day, trivially small at
-/// Debris's scale, and buckets don't sum sanely in SQL.
+/// Aggregations for the per-app metrics page (roadmap #2), from the daily
+/// summaries: `metrics_daily` holds each termination count and
+/// `histogram_daily` each histogram bucket, already weighted by 1/sample_rate.
 enum MetricsQueries {
     // MARK: - Termination sums
 
@@ -62,26 +61,8 @@ enum MetricsQueries {
         return String(format: "%d.%02d%%", basisPoints / 100, basisPoints % 100)
     }
 
-    /// The jsonb paths behind `ForegroundTerminationCounts.crashes` and
-    /// `.sessions`, so SQL-side sums (`channelSums`) agree with the Swift
-    /// definition field for field.
-    static let foregroundCrashFields = [
-        "badAccessTerminationCount", "abnormalTerminationCount",
-        "illegalInstructionTerminationCount", "watchdogTerminationCount",
-    ]
-    static let foregroundSessionFields =
-        ["normalTerminationCount", "memoryLimitTerminationCount"] + foregroundCrashFields
-
-    /// One weighted foreground sum: the fields add per row, weight by
-    /// 1/sample_rate, and round once on the total. A report without the
-    /// foreground family yields NULL for the whole term and drops out of the
-    /// sum. bigint end to end (see `terminationSums`). Field names are
-    /// compile-time constants, never user input.
-    static func foregroundSum(_ fields: [String], as alias: String) -> String {
-        let terms = fields
-            .map { "(payload#>>'{foregroundTermination,\($0)}')::bigint" }
-            .joined(separator: " + ")
-        return "COALESCE(round(sum((\(terms)) / COALESCE(sample_rate, 1))), 0)::bigint AS \(alias)"
+    private static func roundedSum(_ column: String) -> String {
+        "COALESCE(round(sum(\(column))), 0)::bigint AS \(column)"
     }
 
     /// Production-only by default (a NULL channel counts as production), the
@@ -122,50 +103,16 @@ enum MetricsQueries {
                 case sessions, crashes
             }
         }
-        // `sum(... IS NULL)` families contribute 0 via COALESCE — a report
-        // without the family simply doesn't count. Casts are bigint end to
-        // end: rows predating the ingest range check can carry Int64-wide
-        // values, and a per-row (or summed) ::int would raise "integer out of
-        // range" and 500 the metrics page. Counts weight by 1/sample_rate
-        // (sampled fleets read as estimated totals); rates cancel the weight.
-        func fg(_ field: String, as alias: String) -> String {
-            "COALESCE(round(sum((payload#>>'{foregroundTermination,\(field)}')::bigint / COALESCE(sample_rate, 1))), 0)::bigint AS \(alias)"
-        }
-        func bg(_ field: String, as alias: String) -> String {
-            "COALESCE(round(sum((payload#>>'{backgroundTermination,\(field)}')::bigint / COALESCE(sample_rate, 1))), 0)::bigint AS \(alias)"
-        }
-        let columns = [
-            fg("normalTerminationCount", as: "fg_normal"),
-            fg("memoryLimitTerminationCount", as: "fg_memory_limit"),
-            fg("badAccessTerminationCount", as: "fg_bad_access"),
-            fg("abnormalTerminationCount", as: "fg_abnormal"),
-            fg("illegalInstructionTerminationCount", as: "fg_illegal_instruction"),
-            fg("watchdogTerminationCount", as: "fg_watchdog"),
-            bg("normalTerminationCount", as: "bg_normal"),
-            bg("memoryLimitTerminationCount", as: "bg_memory_limit"),
-            bg("highCPUTerminationCount", as: "bg_high_cpu"),
-            bg("systemPressureTerminationCount", as: "bg_system_pressure"),
-            bg("badAccessTerminationCount", as: "bg_bad_access"),
-            bg("abnormalTerminationCount", as: "bg_abnormal"),
-            bg("illegalInstructionTerminationCount", as: "bg_illegal_instruction"),
-            bg("watchdogTerminationCount", as: "bg_watchdog"),
-            bg("fileLockTerminationCount", as: "bg_file_lock"),
-            bg("taskTimeoutTerminationCount", as: "bg_task_timeout"),
-            foregroundSum(Self.foregroundSessionFields, as: "sessions"),
-            foregroundSum(Self.foregroundCrashFields, as: "crashes"),
-        ].joined(separator: ", ")
-
-        // `columns` is a compile-time constant (field names above), never user
-        // input; app/version/days are bound or literal-int.
+        // Rounded once, on the total. Column names are compile-time constants.
+        let columns = (TerminationColumn.allCases.map(\.rawValue) + ["sessions", "crashes"])
+            .map(Self.roundedSum).joined(separator: ", ")
         let versionFilter: SQLQueryString = version.map { "AND app_version = \(bind: $0)" } ?? ""
         let row = try await sql.raw(
             """
             SELECT \(unsafeRaw: columns)
-            FROM metrics_reports
-            WHERE app_id = \(bind: appID)
-              AND COALESCE(is_testflight_app, FALSE) = \(bind: testFlight)
-              AND received_on > CURRENT_DATE - \(literal: days)
-              \(versionFilter)
+            FROM metrics_daily
+            WHERE app_id = \(bind: appID) AND is_testflight = \(bind: testFlight)
+              AND day > CURRENT_DATE - \(literal: days) \(versionFilter)
             """
         ).first(decoding: Row.self)
 
@@ -233,20 +180,15 @@ enum MetricsQueries {
         on db: Database, days: Int = 30, endingDaysAgo: Int = 0
     ) async throws -> [ChannelSums] {
         guard let sql = db as? SQLDatabase else { return [] }
-        // The same weighted sums terminationSums selects.
-        let columns = [
-            foregroundSum(Self.foregroundSessionFields, as: "sessions"),
-            foregroundSum(Self.foregroundCrashFields, as: "crashes"),
-        ].joined(separator: ", ")
+        let columns = ["sessions", "crashes"].map(Self.roundedSum).joined(separator: ", ")
         return try await sql.raw(
             """
-            SELECT app_id, app_version,
-                   COALESCE(is_testflight_app, FALSE) AS is_testflight,
+            SELECT app_id, NULLIF(app_version, '') AS app_version, is_testflight,
                    \(unsafeRaw: columns)
-            FROM metrics_reports
-            WHERE received_on > CURRENT_DATE - \(literal: days + endingDaysAgo)
-              AND received_on <= CURRENT_DATE - \(literal: endingDaysAgo)
-            GROUP BY app_id, app_version, COALESCE(is_testflight_app, FALSE)
+            FROM metrics_daily
+            WHERE day > CURRENT_DATE - \(literal: days + endingDaysAgo)
+              AND day <= CURRENT_DATE - \(literal: endingDaysAgo)
+            GROUP BY app_id, app_version, is_testflight
             """
         ).all(decoding: ChannelSums.self)
     }
@@ -256,53 +198,45 @@ enum MetricsQueries {
     /// The window's histogram families, bucket counts summed across reports.
     /// Nil family = no report in the window carried it.
     struct MergedHistograms {
-        var hangTime: HistogramPayload?
-        var applicationResumeTime: HistogramPayload?
-        var timeToFirstDraw: HistogramPayload?
-        var optimizedTimeToFirstDraw: HistogramPayload?
-        var extendedLaunch: HistogramPayload?
+        var families: [HistogramFamily: HistogramPayload] = [:]
+
+        var hangTime: HistogramPayload? { families[.hangTime] }
+        var applicationResumeTime: HistogramPayload? { families[.applicationResumeTime] }
+        var timeToFirstDraw: HistogramPayload? { families[.timeToFirstDraw] }
+        var optimizedTimeToFirstDraw: HistogramPayload? { families[.optimizedTimeToFirstDraw] }
+        var extendedLaunch: HistogramPayload? { families[.extendedLaunch] }
     }
 
+    /// Production devices only, like every other figure on the page, and
+    /// weighted by 1/sample_rate. Buckets are ordered by lower bound.
     static func mergedHistograms(
         on db: Database, appID: UUID, days: Int = 30, version: String? = nil
     ) async throws -> MergedHistograms {
-        let cutoff = UTCDay.adding(days: -days, to: UTCDay.today())
-        var query = MetricsReportModel.query(on: db)
-            .filter(\.$app.$id == appID)
-            .filter(\.$receivedOn > cutoff)
-        if let version {
-            query = query.filter(\.$appVersion == version)
-        }
-        let payloads = try await query.all().map(\.payload)
-
-        return MergedHistograms(
-            hangTime: merge(payloads.compactMap(\.hangTime)),
-            applicationResumeTime: merge(payloads.compactMap(\.applicationResumeTime)),
-            timeToFirstDraw: merge(payloads.compactMap(\.timeToFirstDraw)),
-            optimizedTimeToFirstDraw: merge(payloads.compactMap(\.optimizedTimeToFirstDraw)),
-            extendedLaunch: merge(payloads.compactMap(\.extendedLaunch))
-        )
-    }
-
-    /// Sums bucket counts keyed by `(lower, upper)` across histograms;
-    /// overlapping keys sum, disjoint keys union, output ordered by lower
-    /// bound. Nil when no histograms were present at all.
-    static func merge(_ histograms: [HistogramPayload]) -> HistogramPayload? {
-        guard histograms.isEmpty == false else { return nil }
-        struct Key: Hashable {
+        guard let sql = db as? SQLDatabase else { return MergedHistograms() }
+        struct Row: Decodable {
+            let family: String
             let lower: Double
             let upper: Double
+            let count: Int
         }
-        var counts: [Key: Int] = [:]
-        for histogram in histograms {
-            for bucket in histogram.buckets {
-                counts[Key(lower: bucket.lower, upper: bucket.upper), default: 0] += bucket.count
-            }
+        let versionFilter: SQLQueryString = version.map { "AND app_version = \(bind: $0)" } ?? ""
+        let rows = try await sql.raw(
+            """
+            SELECT family, lower, upper, round(sum(count))::bigint AS count
+            FROM histogram_daily
+            WHERE app_id = \(bind: appID) AND is_testflight = FALSE
+              AND day > CURRENT_DATE - \(literal: days) \(versionFilter)
+            GROUP BY family, lower, upper ORDER BY lower, upper
+            """
+        ).all(decoding: Row.self)
+        var merged = MergedHistograms()
+        for (name, buckets) in Dictionary(grouping: rows, by: \.family) {
+            guard let family = HistogramFamily(rawValue: name) else { continue }
+            merged.families[family] = HistogramPayload(buckets: buckets.map {
+                .init(lower: $0.lower, upper: $0.upper, count: $0.count)
+            })
         }
-        let buckets = counts
-            .map { HistogramPayload.Bucket(lower: $0.key.lower, upper: $0.key.upper, count: $0.value) }
-            .sorted { ($0.lower, $0.upper) < ($1.lower, $1.upper) }
-        return HistogramPayload(buckets: buckets)
+        return merged
     }
 
     /// Distinct app versions with metric reports for one app, for the
@@ -315,9 +249,9 @@ enum MetricsQueries {
         return try await sql.raw(
             """
             SELECT app_version AS label
-            FROM metrics_reports
-            WHERE app_id = \(bind: appID) AND app_version IS NOT NULL
-            GROUP BY app_version ORDER BY count(*) DESC LIMIT \(literal: limit)
+            FROM metrics_daily
+            WHERE app_id = \(bind: appID) AND app_version <> ''
+            GROUP BY app_version ORDER BY sum(reports) DESC, app_version LIMIT \(literal: limit)
             """
         ).all(decoding: Row.self).map(\.label)
     }
@@ -329,14 +263,14 @@ extension ForegroundTerminationCounts {
     /// instruction, and watchdog. Memory-limit terminations are sessions but
     /// not crashes — OOMs get their own tile, matching the convention other
     /// crash reporters use for "crash-free". Keep in sync with
-    /// `MetricsQueries.foregroundCrashFields`.
+    /// `TerminationColumn.isCrash`.
     var crashes: Int {
         badAccessTerminationCount + abnormalTerminationCount
             + illegalInstructionTerminationCount + watchdogTerminationCount
     }
 
     /// Every foreground exit is one session end — the crash-free denominator.
-    /// Keep in sync with `MetricsQueries.foregroundSessionFields`.
+    /// Keep in sync with `TerminationColumn.isSession`.
     var sessions: Int {
         normalTerminationCount + memoryLimitTerminationCount + crashes
     }

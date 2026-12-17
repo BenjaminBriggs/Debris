@@ -7,6 +7,7 @@ struct DashboardController: RouteCollection {
     /// The sessions middleware (plus production cookie hardening), applied to
     /// the dashboard group only — see routes.swift.
     let sessionMiddleware: [any Middleware]
+    let summaries: SummaryRefresher.Policy
 
     static let pageSize = 50
     /// Largest page for which `page * pageSize + 1` still fits in Int, so
@@ -20,7 +21,8 @@ struct DashboardController: RouteCollection {
         let dashboard = routes.grouped("dashboard").grouped(sessionMiddleware)
         try dashboard.register(collection: DashboardAuthController())
 
-        let authed = dashboard.grouped(DashboardAuthMiddleware())
+        let authed = dashboard.grouped(
+            DashboardAuthMiddleware(), SlowPageMiddleware(), SummaryMiddleware(policy: summaries))
         try authed.register(collection: OverviewController())
         try authed.register(collection: CrashesController())
         try authed.register(collection: GroupsController())

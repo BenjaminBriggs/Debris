@@ -8,8 +8,9 @@ CREATE INDEX IF NOT EXISTS h_app_day ON proto.histogram_daily (app_id, day);
 CREATE TABLE IF NOT EXISTS proto.reports_daily (app_id uuid, day date, signature text, kind text, app_version text, build_number text, os_version text, device_model text, testflight bool, count bigint);
 CREATE INDEX IF NOT EXISTS r_app_day ON proto.reports_daily (app_id, day);
 -- One row per install token, so distinct devices never need the raw rows.
--- Two weights: metrics and crashes may be sampled at different rates.
-CREATE TABLE IF NOT EXISTS proto.device_tokens (app_id uuid, install_token uuid, last_day date, app_version text, metrics_weight real, crash_weight real, crashed_on date, PRIMARY KEY (app_id, install_token));
+-- Two weights: metrics and crashes may be sampled at different rates. They are
+-- float8 because a sum of real stops counting past 16.7 million devices.
+CREATE TABLE IF NOT EXISTS proto.device_tokens (app_id uuid, install_token uuid, last_day date, app_version text, metrics_weight float8, crash_weight float8, crashed_on date, PRIMARY KEY (app_id, install_token));
 CREATE OR REPLACE PROCEDURE proto.rebuild(d date) LANGUAGE plpgsql AS $$
 DECLARE t timestamptz := clock_timestamp(); BEGIN
   DELETE FROM proto.metrics_daily WHERE day = d; DELETE FROM proto.histogram_daily WHERE day = d; DELETE FROM proto.reports_daily WHERE day = d;
@@ -33,8 +34,8 @@ DECLARE t timestamptz := clock_timestamp(); BEGIN
   RAISE NOTICE 'diagnostics %', clock_timestamp() - t; t := clock_timestamp();
   INSERT INTO proto.device_tokens AS t
   SELECT app_id, install_token, d, max(app_version), max(mw), max(cw), CASE WHEN bool_or(crashed) THEN d END FROM (
-    SELECT app_id, install_token, app_version, (1/COALESCE(sample_rate,1))::real AS mw, NULL::real AS cw, false AS crashed FROM metrics_reports WHERE received_on = d AND install_token IS NOT NULL AND COALESCE(is_testflight_app,false) = false
-    UNION ALL SELECT app_id, install_token, app_version, NULL, (1/COALESCE(sample_rate,1))::real, kind = 'crash' FROM crash_reports WHERE received_on = d AND install_token IS NOT NULL AND COALESCE(is_testflight_app,false) = false) s
+    SELECT app_id, install_token, app_version, 1/COALESCE(sample_rate,1) AS mw, NULL::float8 AS cw, false AS crashed FROM metrics_reports WHERE received_on = d AND install_token IS NOT NULL AND COALESCE(is_testflight_app,false) = false
+    UNION ALL SELECT app_id, install_token, app_version, NULL, 1/COALESCE(sample_rate,1), kind = 'crash' FROM crash_reports WHERE received_on = d AND install_token IS NOT NULL AND COALESCE(is_testflight_app,false) = false) s
   GROUP BY app_id, install_token
   ON CONFLICT (app_id, install_token) DO UPDATE SET last_day = EXCLUDED.last_day, app_version = EXCLUDED.app_version,
     metrics_weight = GREATEST(t.metrics_weight, EXCLUDED.metrics_weight), crash_weight = GREATEST(t.crash_weight, EXCLUDED.crash_weight), crashed_on = COALESCE(EXCLUDED.crashed_on, t.crashed_on);

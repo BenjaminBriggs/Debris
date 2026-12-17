@@ -99,9 +99,15 @@ actor UploadCoordinator {
         isDraining = true
         defer { isDraining = false }
         // Diagnostics' oldest epoch first; metrics' only when no diagnostics
-        // are queued. Either way both uploaders send that epoch alone.
+        // are queued, or when the last drain was refused. A diagnostic that
+        // can't get past a proxy stays queued after its token rotates, and
+        // would otherwise pick its own epoch every time and hold back every
+        // later epoch's metrics. Either way both uploaders send one epoch.
         var epoch = await diagnosticsUploader.oldestEpoch()
-        if epoch == nil { epoch = await metricsUploader.oldestEpoch() }
+        let wasRefused = await status.lastUploadOutcome()?.category == .rejected
+        if epoch == nil || wasRefused {
+            epoch = await metricsUploader.oldestEpoch() ?? epoch
+        }
         guard let epoch else { return }
         repeat {
             redrainRequested = false

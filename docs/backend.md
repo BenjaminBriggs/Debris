@@ -33,7 +33,8 @@ the reports URL, with the metrics URL beside it.
 
 ## Answering
 
-The SDK decides what to do with a batch from the status code alone. The
+The SDK decides what to do with a batch from the status code, and deletes
+a report only when the body shows the answer is the backend's own. The
 table in [openapi.yaml](../Spec/openapi.yaml) has every case; the rules
 that matter when writing a backend are these.
 
@@ -46,11 +47,17 @@ that matter when writing a backend are these.
   diagnostic on `(app, reportID, its index in diagnostics)` and each
   metrics report on `(app, reportID)`. Answer a replay with 2xx, count its
   rows as `duplicates`, and don't charge them to any quota.
-- **400 and 422 delete reports.** The SDK splits the batch until it finds
-  the reports you refuse, then deletes them for good. Use these only for a
-  body you will never accept. A problem that may pass, such as a database
-  that is down, a deploy in progress or a full queue, must be a 5xx, 429 or
-  408, which keep the batch for later.
+- **400 and 422 delete reports, if the body is
+  `{"error": true, "reason": "…"}`.** The SDK splits the batch until it
+  finds the reports you refuse, then deletes them for good. Use these only
+  for a body you will never accept. A problem that may pass, such as a
+  database that is down, a deploy in progress or a full queue, must be a
+  5xx, 429 or 408, which keep the batch for later.
+- **Without that body, a 400, 413 or 422 deletes nothing.** Proxies, CDNs
+  and firewalls answer with these codes themselves, and can't speak for
+  your backend. The SDK moves the report to the back of its queue and
+  sends it again at a later drain, so a backend that leaves the body out is
+  sent the same refused report again and again.
 - **401, 403 and 3xx keep reports, and stop the upload.** The SDK reads
   them as a configuration problem (a wrong key or URL) and tries again at
   its next interval. It never follows a redirect: that would send the key,
@@ -63,8 +70,9 @@ that matter when writing a backend are these.
   reports, so upgrade the backend before shipping an app with a newer SDK.
   [CHANGELOG.md](../CHANGELOG.md) lists the schema each release speaks.
 - **Bodies are at most 5 MB.** The SDK keeps a batch to 50 reports and
-  about 4 MB. Over your limit, answer 413: the SDK splits the batch, and a
-  single report still too large is deleted.
+  about 4 MB. Over your limit, answer 413 with the body above: the SDK
+  splits the batch, and a single report still too large is deleted. Give
+  any proxy in front a higher limit than your own, so the answer is yours.
 
 ## What arrives, and when
 

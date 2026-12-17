@@ -4,16 +4,19 @@ import os
 
 /// The outcome of the most recent upload drain that actually spoke to the
 /// server, for debug surfaces (`DebrisStatusSnapshot`/`DebrisStatusView`).
-/// A rejection here is the number-one adoption failure signal: the server
-/// refused the reports and the SDK deleted them.
+/// A rejection here is the number-one adoption failure signal: the upload was
+/// refused, and the SDK keeps the reports unless the server said it can never
+/// accept them.
 public struct DebrisUploadOutcome: Codable, Equatable, Sendable {
     public enum Category: String, Codable, Sendable {
         /// Every batch was accepted by the server.
         case accepted
-        /// The server refused the upload (3xx, 401, 403, other 4xx — the
-        /// reports stay queued) or discarded reports it can never accept
-        /// (400/422/413) — almost always a configuration problem (wrong
-        /// `endpoint_url`, bad `api_key`, wire-schema mismatch).
+        /// The upload was refused (3xx, 401, 403, other 4xx, or a 400/422/413
+        /// from a proxy in front of the server — the reports stay queued), or
+        /// the server discarded reports it can never accept (its own
+        /// 400/422/413). Almost always a configuration problem (wrong
+        /// `endpoint_url`, bad `api_key`, wire-schema mismatch, a proxy's
+        /// body limit).
         case rejected
         /// 429/5xx/network failure; reports stay queued and retry later.
         case transientFailure

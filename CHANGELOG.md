@@ -39,6 +39,12 @@ Wire contract (no wire change; schema 2):
 - The SDK and `debris-symbols` encode JSON canonically: keys sorted,
   slashes unescaped. The bytes change, not the meaning; a backend must not
   depend on key order.
+- The SDK deletes a report on a 400, 413 or 422 only when the answer
+  carries DebrisServer's `{"error": true, "reason": …}` body. A proxy, CDN
+  or firewall answering with one of those codes used to delete reports the
+  server never saw; now they stay queued, behind the rest. **Backend
+  requirement:** a backend of your own must send that body with these three
+  codes. DebrisServer always has.
 - The SDK trims free text (non-fatal messages, keys and context,
   breadcrumbs, Metal layer names, binary names) to Unicode scalars, not
   characters, so it stays within the schema's `maxLength` and the server's

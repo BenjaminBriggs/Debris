@@ -24,11 +24,13 @@ final class CoordinatorURLProtocolStub: URLProtocol {
     private static let lock = NSLock()
 
     static func reset(
-        responseCodes: [Int], gateFirstRequest: Bool = false, retryAfter: String = "0.01"
+        responseCodes: [Int], gateFirstRequest: Bool = false, retryAfter: String = "0.01",
+        foreignErrorBody: Data? = nil
     ) {
         lock.lock()
         defer { lock.unlock() }
         self.responseCodes = responseCodes
+        self.foreignErrorBody = foreignErrorBody
         self.retryAfter = retryAfter
         receivedURLs = []
         gate = gateFirstRequest ? DispatchSemaphore(value: 0) : nil
@@ -66,6 +68,15 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         return responseCodes.isEmpty ? 500 : responseCodes.removeFirst()
     }
 
+    /// When set, errors carry this instead of the server's error body.
+    nonisolated(unsafe) private static var foreignErrorBody: Data?
+
+    private static func body(for code: Int) -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return (200...299).contains(code) ? ackBody() : foreignErrorBody ?? refusalBody()
+    }
+
     private static func record(url: URL?) {
         lock.lock()
         defer { lock.unlock() }
@@ -90,7 +101,7 @@ final class CoordinatorURLProtocolStub: URLProtocol {
             headerFields: (429...599).contains(code) ? ["Retry-After": Self.currentRetryAfter()] : nil
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: (200...299).contains(code) ? ackBody() : Data("{}".utf8))
+        client?.urlProtocol(self, didLoad: Self.body(for: code))
         client?.urlProtocolDidFinishLoading(self)
     }
 
@@ -530,6 +541,37 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         #expect(CoordinatorURLProtocolStub.receivedURLCount() == 4)
         #expect(await harness.diagnosticsStore.count() == 0)
         #expect(await harness.metricsStore.count() == 0)
+    }
+
+    /// A crash a proxy won't pass stays queued after its token rotates. It
+    /// must not hold back the next token's metrics for good.
+    @Test func aReportAProxyRefusesDoesNotHoldBackTheNextEpoch() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 3600, now: { clock.now })
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(
+            responseCodes: [413, 202, 413], foreignErrorBody: Data("<html>".utf8))
+        let old = UUID(), new = UUID()
+        try await seedDiagnostic(harness.diagnosticsStore, token: old)
+        try await seedMetrics(harness.metricsStore, token: new)
+
+        // Refused by the proxy: kept, and recorded as a rejection.
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.diagnosticsStore.count() == 1)
+        #expect(await harness.metricsStore.count() == 1)
+        #expect(await harness.status.lastUploadOutcome()?.category == .rejected)
+
+        // The next drain takes the new token's metrics, and only those.
+        clock.advance(by: 3601)
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.metricsStore.count() == 0)
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 2)
+
+        // Then the crash gets another try.
+        clock.advance(by: 3601)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 3)
+        #expect(await harness.diagnosticsStore.count() == 1)
     }
 
     // MARK: - Redrain

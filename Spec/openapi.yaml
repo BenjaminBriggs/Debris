@@ -38,13 +38,16 @@ info:
     | Status | The SDK |
     |---|---|
     | 2xx with an `Acknowledgement` body | Deletes the batch from its queue. A 2xx without that body (a captive portal, a misrouted proxy) counts as a transient failure. |
-    | 400, 422 | Splits the batch in half and resends each half, until the reports the backend can never accept are found. It deletes those, and only those. |
-    | 413 | Splits the batch the same way. A single report that is still too large is deleted. |
+    | 400, 422 with an `Error` body | Splits the batch in half and resends each half, until the reports the backend can never accept are found. It deletes those, and only those. |
+    | 413 with an `Error` body | Splits the batch the same way. A single report that is still too large is deleted. |
+    | 400, 413, 422 without that body | Something in front of the backend answered: a proxy's body limit, a firewall. Splits the batch the same way, but deletes nothing. At the first report refused alone, moves it to the back of the queue and stops the drain until the next interval. |
     | 408, 429, 5xx, network error | Keeps the batch. Tries the request up to 3 times, waiting out a `Retry-After` of up to 30 seconds between tries. Then it stops the drain and waits before the next one: a minute, doubling with each failed drain in a row, up to a day. A longer `Retry-After` ends the drain at once and sets that wait, up to a day. |
     | 3xx, 401, 403, any other 4xx | Treats it as a configuration problem: keeps the reports queued and stops the drain until the next interval. |
 
     `Retry-After` must be a number of seconds; the SDK ignores HTTP dates.
-    Error bodies are optional. DebrisServer sends `Error`.
+    A 400, 413 or 422 must carry the `Error` body, or the SDK keeps the
+    report and sends it again at a later drain. Error bodies are optional
+    with any other status; DebrisServer always sends `Error`.
 
     ## Limits
 
@@ -299,7 +302,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     TooLarge:
-      description: The body is over 5 MB. The SDK splits the batch.
+      description: The body is over 5 MB. The SDK splits the batch, and deletes a single report refused this way.
       content:
         application/json:
           schema:
@@ -338,7 +341,11 @@ components:
     # ---------------------------------------------------------------- Common
     Error:
       type: object
-      description: DebrisServer's error body. Clients don't depend on it.
+      description: |
+        The backend's own refusal. The SDK deletes a report on a 400, 413 or
+        422 only when the body has this shape, because a proxy in front of
+        the backend can answer with the same status. `reason` is for people;
+        the SDK doesn't read it.
       required: [error, reason]
       properties:
         error:

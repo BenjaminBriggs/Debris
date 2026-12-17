@@ -54,9 +54,10 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 ```
 
 A backend may answer 400 or 422 to any body the manifest gives either: the
-SDK treats them alike. Post a valid fixture again and the answer is its
-`replay`: every report row counted as a duplicate, or the symbol map
-replaced by its copy. Symbol fixtures need the symbols key.
+SDK treats them alike. Either needs the contract's `Error` body, or the SDK
+keeps the report and sends it again. Post a valid fixture again and the
+answer is its `replay`: every report row counted as a duplicate, or the
+symbol map replaced by its copy. Symbol fixtures need the symbols key.
 
 DebrisServer's `ContractConformanceTests` (in `Server/Tests/AppTests`) do
 exactly this on every CI run that touches the server or `Spec/`.

@@ -93,6 +93,11 @@ outcome contract:
   is deleted.
 - 400 / 422 — the batch is bisected so only the report(s) the server can
   never accept are deleted.
+- 400 / 413 / 422 without the server's `{error, reason}` body — something
+  in front of the server answered, such as a proxy with a smaller body
+  limit. The batch is still split, but nothing is deleted: the first report
+  refused alone moves to the back of the queue, and the next attempt waits a
+  full interval.
 - 3xx / 401 / 403 / other 4xx — refused, a configuration problem: files
   kept for a fixed configuration, the rejection recorded for the debug UI,
   and the next attempt waits a full interval.

@@ -60,20 +60,34 @@ default) therefore stores several epochs of *unlinkable* slices, not a
   storage): the wire types have no fields for them — see the Data
   Inventory's never-collected list.
 
-Retention reaches every table that grows with use: reports, metrics,
-sessions, triage rows, quotas, the admin audit trail (actor emails),
-schema-rejection counters, and symbol maps for versions that stopped
-reporting (`RetentionPurgeTests`).
+Retention reaches every table that grows with use: reports, metrics, daily
+summaries, sessions, triage rows, quotas, the admin audit trail (actor
+emails), schema-rejection counters, and symbol maps for versions that stopped
+reporting (`RetentionPurgeTests`,
+`SummariesTests.testSummariesAgeOutWithTheReports`). Raw metric reports go
+sooner: two weeks after they arrive, once their day has been added up
+(`testRawMetricsGoOnceTheirDayIsClosed`).
+
+**The daily summaries add no new fact about a phone.** They hold day-level
+counts, and one table of install tokens (`install_tokens`) with the last day
+each was seen, the last day it crashed and its newest version: all of it
+already in the reports, for one app, and deleted 30 days after the token was
+last seen (`testInstallTokensGoAfterThirtyDays`). Erasing a token rebuilds
+every figure it was part of (`testErasingATokenLowersTheFigures`), except
+metrics totals whose raw reports are gone, where its share of a day's counts
+stays and can't be told apart. The one time of day stored,
+`summary_state.refreshed_at`, is when the server last did the sums.
 
 **Operator accountability tooling:** `token-audit <uuid> [--purge]`
 demonstrates a token's full blast radius, and its purge counts exactly what
 it deletes (`UserCountsTests.testTokenAuditCollectsAndPurgesOnlyTheToken`);
 `delete-app --bundle-id <id> --yes` erases one app and everything stored
 for it (`AppDeletionTests.testDeleteAppErasesEveryOwnedRowAndNothingElse`);
-backup archives rotate on the retention window (`deploy/backup.sh`) because
-a dump taken before a purge is the retention leak — pruning continues even
-while dumps fail, and dumps can be written encrypted to an off-host public
-key so the off-host copy is unreadable to whoever holds the bucket.
+backup archives rotate within five weeks (`deploy/backup.sh`: 7 daily and 4
+weekly; if dumps fail the good ones stay, never longer than the retention
+window) because a dump taken before a purge is the retention leak. Dumps can
+be written encrypted to an off-host public key, so the off-host copy is
+unreadable to whoever holds the bucket.
 
 ## Adversary: a stranger with an account at the identity provider
 
@@ -217,6 +231,14 @@ The `dbr_…` key ships in every app bundle: **assume it is public.**
 - It cannot grow the sessions table: only dashboard routes run the
   sessions middleware, so a forged session cookie on the API inserts nothing
   (`SessionScopeTests.testNonDashboardRoutesNeverCreateSessionRows`).
+- It can flood the endpoint, as anyone can. A process works on a fixed
+  number of uploads at once and answers the rest `503`
+  (`IngestScaleTests.testUploadsPastTheCapAreToldToComeBack`); it can spend
+  the app's daily limit, after which real reports get `429`. Either way
+  phones keep their reports and try again, so an attack delays reports and
+  never touches the app. Absorbing a large flood is the job of what's in
+  front, and [docs/scale.md](../docs/scale.md#flood-protection) says which
+  services can do it without keeping addresses.
 - Rotation invalidates a leaked key immediately
   (`DashboardTests.testRotateKeyInvalidatesOldKeyAndShowsNewOnce`); keys are
   stored as SHA-256 digests, so a database read yields no usable keys.
@@ -234,6 +256,13 @@ The `dbr_…` key ships in every app bundle: **assume it is public.**
 
 - **Traffic analysis** (above): existence and coarse timing of uploads is
   visible to a network observer; content and incident times are not.
+- **Flood protection sees addresses.** A CDN in front of the device endpoint
+  decrypts the traffic, so address, token and report pass through it
+  together. The layout in [docs/scale.md](../docs/scale.md#flood-protection)
+  turns off everything it would record, but AWS WAF still holds the
+  addresses it is rate-limiting while it limits them, and the operator can
+  read them. They are never tied to a report. Deployments without a CDN
+  don't have this.
 - **Breadcrumb/non-fatal misuse:** these are developer-set strings uploaded
   verbatim. A developer who writes user content into them defeats the
   inventory — the docs say so at every call site, but no machine check can

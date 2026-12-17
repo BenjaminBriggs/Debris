@@ -56,6 +56,56 @@ Wire contract (no wire change; schema 2):
 - An end-to-end CI job runs the SDK's uploader and `debris-symbols` against
   a running server and Postgres (`scripts/end-to-end.sh`).
 
+Scale (no wire change; schema 2). [docs/scale.md](docs/scale.md) covers
+running Debris from one small app to millions of devices a day:
+
+- `DEBRIS_ROLES` picks what a process serves (`ingest`, `dashboard`,
+  `symbols`, `jobs`), so the dashboard can run apart from the endpoint
+  devices call. Unset means everything, as before. `DASHBOARD_BASE_URL`
+  gives it a hostname of its own, and `deploy/docker-compose.split.yml` and
+  `deploy/Caddyfile.split` set both up.
+- The dashboard reads daily summaries instead of every report, so its pages
+  take as long with a million devices a day as with a hundred. The server
+  adds up each day once, in the background. **Upgrading:** the first start
+  adds up the days already stored, newest first, and the page footer counts
+  them down; figures are too low until it finishes. The migrations only add,
+  so the previous version can keep running beside this one while you roll it
+  out.
+- **Raw metric reports are now kept 14 days, not `RETENTION_MONTHS`**, once
+  their day has been added up. The charts keep their full history. Set
+  `METRICS_RAW_DAYS` before upgrading to keep them longer.
+- **The backup script keeps 7 daily and 4 weekly dumps, not one a day for
+  `RETENTION_MONTHS`.** It deletes the older ones the first time it runs.
+  Set `BACKUP_DAILY` and `BACKUP_WEEKLY` first to keep more.
+- Some figures change. The Metrics page's histograms leave out TestFlight and
+  weigh sampled devices, as its other figures did. Adoption counts each
+  device once, under its latest version. A group found by a search shows its
+  full count. A group's page weighs its count for sampling, as the list does,
+  and draws its version, OS and device charts from its newest 10,000 reports.
+- A process works on at most `INGEST_MAX_IN_FLIGHT` uploads at once (default
+  512) and answers the rest `503` with a random `Retry-After` of 60 to 300
+  seconds. The SDK keeps the reports.
+- One app's uploads no longer wait in line for its daily quota counter, which
+  is now spread over 16 rows.
+- Metrics can be sampled apart from crashes: `metrics_sample_rate` in the
+  plist (set on Dashboard ▸ Apps), or `INGEST_METRICS_SAMPLE_RATE` on the
+  server, which works without an app release. Crash-free users weighs the two
+  separately.
+- `STACKS_PER_GROUP_PER_DAY` stores only the first so many call stacks for
+  each group, version and day. Off by default.
+- The SDK holds daily metrics for a random time up to `metrics_upload_spread`
+  seconds (default 300), so a push notification doesn't bring a whole fleet's
+  at once. Crashes still go straight away. Set it to 0 for the old behaviour.
+- A dashboard query is stopped after 30 seconds, and dashboard pages have
+  database connections of their own, so they can't use up the ones uploads
+  need.
+- `docker-compose.prod.yml` takes a managed database through `DATABASE_URL`,
+  `DATABASE_CA_FILE` and `DATABASE_ALLOW_PLAINTEXT`, and passes
+  `INGEST_DAILY_BYTE_LIMIT` and the settings above.
+- [docs/schema.md](docs/schema.md) describes the tables for anyone reading
+  them directly.
+- `scripts/load` seeds a synthetic fleet, sends uploads and times pages.
+
 Server (no wire change; schema 2):
 
 - Crash-free percentages no longer trap at the count cap and the 0.001

@@ -11,6 +11,9 @@ field clients send, why, and what is never collected. In this folder,
 [SCREENS.md](SCREENS.md) documents every dashboard screen and the
 app-first navigation model; [THREAT-MODEL.md](THREAT-MODEL.md) is the
 adversarial analysis with claim-to-test cross-references.
+[Running Debris at any size](../docs/scale.md) says what to run and which
+settings to change from one hobby app to millions of devices a day, and
+[the database schema](../docs/schema.md) what each table holds.
 
 ## Development
 
@@ -241,11 +244,12 @@ denominator, so no launch ping is needed.
 reports (`MetricsSubmission`, wire schema v2): hang/launch/resume histograms,
 hitch ratios, foreground/background termination counts, and the opt-in
 CPU/GPU/memory tier. One row per report per day per device, stored as a
-single jsonb payload (`metrics_reports`), deduplicated on the
-client-generated `reportID` exactly like crash reports, and purged on the
-same `RETENTION_MONTHS` schedule. The metric environment is optional in
-MetricKit, so a report without a bundle ID is accepted and attributed to the
-API key's app.
+single jsonb payload (`metrics_reports`) and deduplicated on the
+client-generated `reportID` exactly like crash reports. Once their day has
+been added up (see Daily summaries) the reports go after `METRICS_RAW_DAYS`
+(default 14); the daily totals stay for `RETENTION_MONTHS`. The metric
+environment is optional in MetricKit, so a report without a bundle ID is
+accepted and attributed to the API key's app.
 
 Each app's Metrics page (Dashboard ▸ Apps ▸ Metrics) shows the last 30 days,
 optionally filtered by version: a production crash-free session rate
@@ -256,10 +260,8 @@ bad-access, abnormal, illegal-instruction, and watchdog exits are crashes;
 memory-limit (OOM) exits count as sessions but not crashes and get their own
 tile — merged SVG histograms for hang time / resume time /
 time to first draw / optimized first draw / extended launch, and termination
-counts by cause split foreground/background. Histogram buckets are merged in
-Swift after fetching the window's payloads; termination counts sum SQL-side
-with jsonb extraction, with sessions and crashes weighted and rounded the
-same way the overview's sums are, so the two pages can't disagree. Every
+counts by cause split foreground/background, all of them production only and
+weighted by sample rate. Every
 crash-free rate on the dashboard is truncated, not rounded, to two decimals:
 `100.00%` means no crashes at all.
 
@@ -273,6 +275,31 @@ cellular, luminance, file sizes, network transfer, signposts, or
 StateReporting, and the day-coarse `received_on`/window dates carry no
 wall-clock time.
 
+## Daily summaries
+
+Every list, chart and total reads small daily tables, never the raw reports,
+so a page takes as long with a million devices a day as with a hundred. Raw
+rows are read to build the tables, and to open one report.
+
+The server adds up each day after it ends and never again: `received_on` is
+the day a report arrived, so a past day gains no rows. Today is added up
+again as reports arrive, at most once a minute, by the process with the
+`jobs` role; a small server also catches up when a page is opened, so
+figures there are seconds old. On a large one adding up today takes longer,
+and is done less often, so that it never uses more than a fiftieth of the
+time. The footer of every page says how old its figures are, and the Ops page
+how long the last run took.
+
+After upgrading from a version without summaries, the server adds up its past
+days in the background, newest first, and the footer counts down the days
+left. If you change reports by hand, `UPDATE summary_days SET closed = FALSE`
+has every day added up again. A day whose raw metrics are gone keeps the
+metrics totals it has, so leave the table's rows in place.
+
+A search looks through the termination reasons, exception names and
+non-fatal messages of up to 100 reports per group and day, and the binary
+names in 20 of their stacks.
+
 ## API
 
 The full contract, with every schema and limit and what the SDK does with
@@ -283,6 +310,7 @@ for each case are in [Spec/fixtures](../Spec/fixtures). In short:
 |---|---|---|
 | `POST /api/v1/reports` | `X-API-Key` | `CrashReportSubmission` JSON, wire `schemaVersion` 2 (v1 is rejected with `422`). `202 {accepted, duplicates}`; retried batches are idempotent (`reportID` dedup, per app). `400` undecodable (including a call stack deeper than `CallStackTree.Limits.maxDepth`), `401` bad key, `403` bundle mismatch, `413` >5 MB, `422` invalid — including a tree over the shared `CallStackTree.Limits` (threads/frames/binaries), an over-long version/OS/device/exception string (`WireLimits`), or a `sampleRate` outside `SampleRateLimits.range` (0.001…1) — `429` daily quota (below). |
 | `POST /api/v1/metrics` | `X-API-Key` | `MetricsSubmission` JSON, wire `schemaVersion` 2. `202 {accepted, duplicates}`; idempotent (`reportID` dedup, per app). `400` undecodable, `401` bad key, `403` bundle mismatch (nil bundle ID allowed), `413` >5 MB, `422` unsupported version / empty batch / >50 reports / >100 histogram buckets / >16 metalFrameRate entries / >128-char layer names / over-long environment strings / `sampleRate` outside 0.001…1, `429` daily quota (below). |
+| both of these | | `503` + `Retry-After` while the process has too many uploads in hand (below). |
 | `POST /api/v1/symbols` | `X-API-Key` (symbols key `dbrs_…`, not the ingest key) | Symbol-map upload (see below). `200 {accepted, updated, kept}`; idempotent upsert per binary UUID. `400` undecodable, `401` bad/ingest key, `413` >50 MB, `422` invalid, `503` + `Retry-After` while another upload is decoding and the queue is full. |
 | `GET /api/v1/health` | — | Liveness (static). |
 | `GET /api/v1/ready` | — | Readiness: pings Postgres; `503` when the pool can't serve. Point load-balancer checks here. |
@@ -297,12 +325,29 @@ at the 5 MB body limit each. Only newly accepted rows are charged —
 idempotent retries stay free. A batch that can't fit is refused before
 anything is inserted (a precheck against the day's committed usage), and the
 charge settles as the insert transaction's last statement, so concurrent
-batches can't overshoot and the per-app quota row is locked only for the
-commit. Over budget answers `429` + `Retry-After` (until UTC midnight),
+batches can't overshoot. An app's counter for the day is spread over 16
+rows, so its uploads don't queue for one another to commit. Over budget answers `429` + `Retry-After` (until UTC midnight),
 which the SDK treats as transient: nothing is lost, reports arrive after the
 reset. The counter is keyed `(app, day)` only — never per-install.
 Request-flood control (as opposed to stored growth) belongs to the fronting
-proxy. Weighted counts (1/`sample_rate`) are bigint throughout, and a CHECK
+proxy, and on a large public deployment to a CDN in front of that
+([Running Debris at any size](../docs/scale.md#flood-protection)).
+
+A process works on at most `INGEST_MAX_IN_FLIGHT` uploads at once (default
+512). Past that it answers `503` with a `Retry-After` of one to five minutes,
+picked at random, before touching the database: the SDK keeps the reports and
+comes back later, and the uploads already in hand finish. Without the cap a
+burst queued for database connections until every request in it timed out.
+
+Two settings store less without an app update. `INGEST_METRICS_SAMPLE_RATE`
+(default 1) keeps the daily metrics of that fraction of devices, picked by
+install token, so a device is in or out for as long as it keeps its token.
+`STACKS_PER_GROUP_PER_DAY` (default unlimited) stores only the first so many
+call stacks per crash group, version and day; later reports are counted in
+full but their page says the stack wasn't kept. Both answer `202` as usual,
+and every figure stays an estimate of the whole fleet.
+
+Weighted counts (1/`sample_rate`) are bigint throughout, and a CHECK
 constraint holds every stored rate inside 0.001…1.
 
 `delete-app --bundle-id <id>` (dry run; add `--yes` to delete) erases one app
@@ -422,15 +467,18 @@ production stack runs the sidecar with `restart: unless-stopped`.
 
 **Rotation is load-bearing for privacy, not just disk space.** Dump
 archives are the retention leak: the app deletes reports after
-`RETENTION_MONTHS`, but a dump taken before the purge still holds them.
-Backup files therefore age out on the same window — the production compose
-file gives the sidecar the app's `RETENTION_MONTHS` — so nothing outlives
-the promise by more than one window. Pruning runs even when dumps fail.
+`RETENTION_MONTHS`, but a dump taken before the purge still holds them. The
+sidecar keeps the last 7 daily dumps and one a week for the 4 weeks before
+(`BACKUP_DAILY`, `BACKUP_WEEKLY`), so a deleted report is gone from the
+backups five weeks later. Those ages count from the newest dump: if dumps
+start failing, the good ones stay until a new one succeeds, so watch for the
+failure in the sidecar's log. No dump is ever kept longer than
+`RETENTION_MONTHS`, whatever those two say and whether or not dumps succeed.
 
 **Copy dumps off the host.** A dump on the same disk as `postgres_data`
 dies with it. Sync `backup_data` to object storage or another machine
-(restic, rclone, or your provider's snapshots), and apply the same
-retention window there. To keep that copy unreadable to whoever holds the
+(restic, rclone, or your provider's snapshots), and delete them there on the
+same schedule. To keep that copy unreadable to whoever holds the
 bucket, set `BACKUP_GPG_RECIPIENT_FILE` to an armored GPG *public* key
 mounted into the sidecar (commented volume in `docker-compose.prod.yml`):
 dumps are then written as `debris-<day>.dump.gpg`, and the private key never
@@ -509,19 +557,24 @@ The app refuses to start in production (and in any environment other than
 `LOG_LEVEL=trace` — every problem is listed at once. Seed the access list via
 `DASHBOARD_ALLOWED_EMAILS` before the first migration (or see
 `DASHBOARD_BOOTSTRAP` above). Optional: `LOG_LEVEL` (default `notice`),
-`INGEST_DAILY_ROW_LIMIT`, and `RETENTION_MONTHS` (months of data to keep,
-1 month = 30 days; default 6, clamped to 1–24 — scheduled purges always run).
+`RETENTION_MONTHS` (months of data to keep, 1 month = 30 days; default 6,
+clamped to 1–24 — scheduled purges always run), `METRICS_RAW_DAYS` (days to
+keep raw metric reports, default 14, at least 2), `INGEST_DAILY_ROW_LIMIT`
+and `INGEST_DAILY_BYTE_LIMIT`, and for a large fleet `INGEST_MAX_IN_FLIGHT`,
+`INGEST_METRICS_SAMPLE_RATE` and `STACKS_PER_GROUP_PER_DAY` (see API).
+`docker-compose.prod.yml` passes them all from `.env`.
 
 Running the dashboard apart from the endpoint devices call:
 
 - `DEBRIS_ROLES` picks what a process serves: any of `ingest` (reports and
   metrics from devices), `dashboard` (the pages and sign-in), `symbols` (dSYM
-  uploads from CI) and `jobs` (retention), comma-separated. Unset means all of
+  uploads from CI) and `jobs` (daily summaries and retention), comma-separated. Unset means all of
   them, which is right for one small server.
 - A bigger deployment runs `DEBRIS_ROLES=ingest` facing the internet and
   `DEBRIS_ROLES=dashboard,symbols,jobs` for the team, on the same database, so
   a heavy page can't slow down or crash uploads. The ingest process needs no
-  sign-in settings. Some process must have `jobs`, or nothing is ever deleted.
+  sign-in settings. Some process must have `jobs`, or nothing is ever deleted
+  and no summaries are kept up to date.
 - `DASHBOARD_BASE_URL` is the dashboard's own https origin when it differs from
   `PUBLIC_BASE_URL`; register the OIDC redirect URIs under it.
 - [`deploy/docker-compose.split.yml`](deploy/docker-compose.split.yml) and
@@ -538,8 +591,10 @@ Database connection:
   regardless of `sslmode`. On a private network you trust, set
   `DATABASE_ALLOW_PLAINTEXT=true` instead.
 - `DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP` (default 4; one event loop per
-  CPU) sizes the pool. Keep replicas × CPUs × this under Postgres'
-  `max_connections`.
+  CPU) sizes the pool. A process that serves the dashboard opens up to 2 more
+  per CPU for its pages, on which a query running over 30 seconds is
+  cancelled and the page says so. Keep the total over all processes under
+  Postgres' `max_connections`.
 - Every connection runs with `TimeZone=UTC`: day buckets come from
   `CURRENT_DATE`, so they must not follow the server's default zone.
 

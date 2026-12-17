@@ -87,8 +87,8 @@ Daily metrics wait a random time, up to `metrics_upload_spread` seconds
 (default 300), so a push notification that opens an app on a million phones
 doesn't bring all their metrics in the same minute. Diagnostics never wait.
 The wait is persisted: an app closed before it ends sends the metrics the
-next time it opens. Until they have gone, no report from a later token
-epoch is sent.
+next time it opens. Until that upload has been tried, no report from a later
+token epoch is sent.
 
 Requests use a session with no cookie jar or
 cache, never follow redirects, and carry a fixed `User-Agent` and

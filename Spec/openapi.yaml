@@ -137,6 +137,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/Throttled"
+        "503":
+          $ref: "#/components/responses/Busy"
         5XX:
           $ref: "#/components/responses/ServerError"
   /api/v1/metrics:
@@ -182,6 +184,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/Throttled"
+        "503":
+          $ref: "#/components/responses/Busy"
         5XX:
           $ref: "#/components/responses/ServerError"
   /api/v1/symbols:
@@ -329,6 +333,22 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    Busy:
+      description: |
+        Too many uploads at once; nothing in the batch was stored.
+        DebrisServer names a random wait of 60 to 300 seconds, so the phones
+        it turned away don't all come back together, and one over 30 seconds,
+        so the SDK ends its drain instead of waiting in the request.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     ServerError:
       description: A transient failure. The SDK keeps the batch and retries later.
       headers:
@@ -390,6 +410,8 @@ components:
       description: |
         The fraction of installs reporting. Absent means 1. A backend
         estimates fleet totals by weighting each row by `1 / sampleRate`.
+        Metrics and diagnostics from one install can carry different rates
+        (`metrics_sample_rate`), so weight each by its own.
     InstallToken:
       allOf:
         - $ref: "#/components/schemas/UUID"

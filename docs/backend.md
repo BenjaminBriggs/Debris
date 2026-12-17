@@ -65,6 +65,10 @@ that matter when writing a backend are these.
 - **`Retry-After` is in seconds.** The SDK waits out up to 30 seconds
   within a request. A longer one ends the upload and delays the next, by
   up to a day. It ignores HTTP dates.
+- **Turn uploads away before you're overwhelmed.** Answer 503 with a
+  `Retry-After` over 30 seconds, and pick it at random so the phones don't
+  all return together. DebrisServer uses 60 to 300. The phones keep their
+  reports.
 - **Read `schemaVersion` first.** Decode it before the rest of the body,
   and answer 422 to a version you don't support. The SDK deletes those
   reports, so upgrade the backend before shipping an app with a newer SDK.
@@ -86,9 +90,14 @@ that matter when writing a backend are these.
 - **One token epoch per batch.** Each report carries the install token of
   the 30-day epoch it was recorded in. A batch never mixes tokens, and one
   upload never sends two epochs back to back.
+- **In bursts.** Phones upload when their app is opened, so a push
+  notification brings many at once. The SDK holds daily metrics back for a
+  random time up to `metrics_upload_spread` seconds (default 300); crashes
+  come straight away.
 - **Sampled.** A report with `sampleRate` comes from an install sampled at
   that rate. Weight each row by `1 / sampleRate` to estimate fleet totals.
-  Absent means 1.
+  Absent means 1. Metrics can have a lower rate than diagnostics from the
+  same install, so a device's crashes and its metrics need a weight each.
 - **Unsymbolicated.** Frames are a binary UUID and an offset into that
   binary's `__TEXT` segment. To name one, find the symbol map with that
   UUID, take the last symbol whose offset is at or below the frame's, and
@@ -107,6 +116,8 @@ stop being true for your app.
 - **Don't read or log client IP addresses**, in the service or in front of
   it: load balancers, proxies and CDNs keep access logs by default. An IP
   address next to an install token identifies a household.
+  [Running Debris at any size](scale.md#flood-protection) covers flood
+  protection that keeps none, whichever backend is behind it.
 - **Never link install tokens.** The token changes every 30 days and the
   old value is destroyed, so reports from different epochs can't be tied
   together. Don't try: no table mapping one token to another, and no

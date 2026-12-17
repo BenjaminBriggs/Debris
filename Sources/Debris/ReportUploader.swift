@@ -188,6 +188,10 @@ actor BatchUploader<Report: Codable & Sendable> {
         await store.pendingEntries().first.map { UploadEpoch(token: token($0.report)) }
     }
 
+    func hasPending(epoch: UploadEpoch) async -> Bool {
+        await store.pendingEntries().contains { token($0.report) == epoch.token }
+    }
+
     private func flushOnce(epoch: UploadEpoch?) async -> FlushResult {
         let entries = await store.pendingEntries()
         guard entries.isEmpty == false else { return FlushResult(outcome: .nothingPending) }

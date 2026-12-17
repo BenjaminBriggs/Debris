@@ -96,6 +96,22 @@ actor StatusStore {
         var notBefore: Date?
         /// Transient failures in a row, for the backoff's exponent.
         var consecutiveFailures: Int?
+        var deferredMetrics: DeferredMetrics?
+    }
+
+    /// Metrics held back by `metrics_upload_spread`: when they may go, and
+    /// which token epoch they belong to. Persisted, so an app that is only
+    /// ever opened for a few seconds still sends them the next time.
+    struct DeferredMetrics: Codable, Equatable {
+        /// When the drain they belong to ran. The throttle clock counts from
+        /// here once they have gone, not from when they went: a crash that
+        /// turns up after yesterday's metrics must not wait another day.
+        var drainDate: Date
+        var sendAfter: Date
+        /// Nil = reports from before tokens existed.
+        var token: UUID?
+
+        var epoch: UploadEpoch { UploadEpoch(token: token) }
     }
 
     private let directory: URL
@@ -131,16 +147,35 @@ actor StatusStore {
         read(UploadState.self, from: "upload-state.json")?.consecutiveFailures ?? 0
     }
 
+    func deferredMetrics() -> DeferredMetrics? {
+        read(UploadState.self, from: "upload-state.json")?.deferredMetrics
+    }
+
+    /// False when it couldn't be saved (a full disk).
+    @discardableResult
+    func setDeferredMetrics(_ deferred: DeferredMetrics?) -> Bool {
+        var state = read(UploadState.self, from: "upload-state.json") ?? UploadState()
+        guard state.deferredMetrics != deferred else { return true }
+        state.deferredMetrics = deferred
+        write(state, to: "upload-state.json")
+        // Dates lose their fractions on disk, so compare only whether it's there.
+        return (deferredMetrics() == nil) == (deferred == nil)
+    }
+
     /// Records what a drain did. The clock only advances when everything
     /// pending left the queue; the success date only when the server
     /// genuinely accepted every batch. A transient failure counts toward
     /// the backoff and stores `notBefore`; any other outcome clears both.
+    /// `clock` sets the clock to another date than the outcome's.
     func recordDrainOutcome(
-        _ outcome: DebrisUploadOutcome, advancingClock: Bool, notBefore: Date? = nil
+        _ outcome: DebrisUploadOutcome, advancingClock: Bool, clock: Date? = nil,
+        notBefore: Date? = nil
     ) {
         var state = read(UploadState.self, from: "upload-state.json") ?? UploadState()
         state.lastOutcome = outcome
-        if advancingClock {
+        if let clock {
+            state.lastDrainDate = clock
+        } else if advancingClock {
             state.lastDrainDate = outcome.date
         }
         if outcome.category == .accepted {

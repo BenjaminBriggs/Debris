@@ -46,6 +46,8 @@ Add the plist to your app target. Its keys:
 | `collects` | no | Exactly what to collect. Absent = defaults (`crashes`, `hangs`, `memory_exceptions` (iOS-only OOM terminations), `non_fatals`, plus performance `metrics`). Other values: `cpu_exceptions`, `disk_write_exceptions`, `app_launches`, `resource_metrics` (opt-in CPU/GPU/memory tier). |
 | `upload_interval` | no | Minimum seconds between successful upload drains. Default 86400 — one drain per day; `0` uploads at every opportunity. MetricKit delivers a day or a launch late, and the dashboard resolves nothing finer than a day, so a daily drain adds no visible delay. |
 | `sample_rate` | no | Install-cohort sampling fraction `0.001...1`, default 1. Set from the dashboard's app page, for large fleets only: sampled counts are estimates, and a crash on a handful of devices may never be reported at all. See <doc:HowDebrisWorks>. |
+| `metrics_sample_rate` | no | The same for daily metrics alone. Default: the same as `sample_rate`. A large fleet can keep every crash and take metrics from a share of its installs. |
+| `metrics_upload_spread` | no | Daily metrics wait a random time up to this many seconds before they upload, `0...3600`, default 300, so a push notification doesn't bring a whole fleet's in one minute. Crashes never wait. Set `0` while you're testing an integration. |
 
 ## 3. Start the reporter
 

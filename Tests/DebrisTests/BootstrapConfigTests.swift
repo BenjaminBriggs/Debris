@@ -42,6 +42,55 @@ import Testing
         #expect(config.uploadInterval == DebrisConfiguration.dailyUploadInterval)
     }
 
+    @Test func metricsHaveTheirOwnRateAndSpread() throws {
+        func configuration(_ keys: String) throws -> DebrisConfiguration {
+            let plist = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <plist version="1.0"><dict>
+                    <key>endpoint_url</key><string>https://crash.example.com/api/v1/reports</string>
+                    <key>api_key</key><string>dbr_x</string>
+                    \(keys)
+                </dict></plist>
+                """
+            return try PropertyListDecoder()
+                .decode(BootstrapConfig.self, from: Data(plist.utf8))
+                .configuration()
+        }
+        // Absent: metrics follow sample_rate, and wait up to five minutes.
+        let plain = try configuration("<key>sample_rate</key><real>0.5</real>")
+        #expect(plain.metricsSampleRate == nil)
+        #expect(plain.effectiveMetricsSampleRate == 0.5)
+        #expect(plain.metricsUploadSpread == 300)
+
+        let set = try configuration("""
+            <key>metrics_sample_rate</key><real>0.1</real>
+            <key>metrics_upload_spread</key><integer>0</integer>
+            """)
+        #expect(set.sampleRate == 1)
+        #expect(set.effectiveMetricsSampleRate == 0.1)
+        #expect(set.metricsUploadSpread == 0)
+    }
+
+    @Test func metricsRateAndSpreadAreClamped() {
+        var configuration = DebrisConfiguration(
+            endpoint: URL(string: "https://x.example.com/api/v1/reports")!,
+            apiKey: "dbr_x",
+            metricsSampleRate: 0.000_1,
+            metricsUploadSpread: 90_000
+        )
+        #expect(configuration.metricsSampleRate == SampleRateLimits.range.lowerBound)
+        #expect(configuration.metricsUploadSpread == 3_600)
+        // Malformed: the app's own rate, and the default wait.
+        for rate in [0, -1, 1.5, .nan, .infinity] {
+            configuration.metricsSampleRate = rate
+            #expect(configuration.metricsSampleRate == nil)
+        }
+        for spread in [-1, .nan] {
+            configuration.metricsUploadSpread = spread
+            #expect(configuration.metricsUploadSpread == 300)
+        }
+    }
+
     @Test func sampleRateClampsIntoTheServersRange() {
         func rate(_ value: Double) -> Double {
             DebrisConfiguration(

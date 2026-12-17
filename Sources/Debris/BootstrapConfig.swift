@@ -104,6 +104,40 @@ public struct DebrisConfiguration: Sendable {
         didSet { sampleRate = Self.clampedSampleRate(sampleRate) }
     }
 
+    /// The same for daily metrics alone; plist key `metrics_sample_rate`,
+    /// default nil (the same as `sampleRate`). Metrics are most of what a
+    /// large fleet sends and say much the same on every phone, so a large
+    /// app can keep `sampleRate` at 1 and still never miss a rare crash.
+    /// Both rates use the install's one roll. Clamped like `sampleRate`,
+    /// except that a malformed value means nil.
+    public var metricsSampleRate: Double? {
+        didSet { metricsSampleRate = Self.clampedMetricsSampleRate(metricsSampleRate) }
+    }
+
+    var effectiveMetricsSampleRate: Double { metricsSampleRate ?? sampleRate }
+
+    /// Daily metrics wait a random time up to this many seconds before they
+    /// upload, 0...3600; plist key `metrics_upload_spread`, default 300. A
+    /// push notification can open a news app on a million phones in the same
+    /// minute, and this keeps their metrics from arriving in it too. Crashes
+    /// and other diagnostics never wait. `0` sends metrics along with them.
+    public var metricsUploadSpread: TimeInterval {
+        didSet { metricsUploadSpread = Self.clampedSpread(metricsUploadSpread) }
+    }
+
+    public static let defaultMetricsUploadSpread: TimeInterval = 300
+    static let longestMetricsUploadSpread: TimeInterval = 3_600
+
+    static func clampedMetricsSampleRate(_ rate: Double?) -> Double? {
+        guard let rate, rate.isNaN == false, rate > 0, rate <= 1 else { return nil }
+        return max(rate, SampleRateLimits.range.lowerBound)
+    }
+
+    static func clampedSpread(_ seconds: TimeInterval) -> TimeInterval {
+        guard seconds.isNaN == false, seconds >= 0 else { return defaultMetricsUploadSpread }
+        return min(seconds, longestMetricsUploadSpread)
+    }
+
     static func clampedSampleRate(_ rate: Double) -> Double {
         guard rate.isNaN == false, rate > 0, rate <= 1 else { return 1 }
         return max(rate, SampleRateLimits.range.lowerBound)
@@ -134,7 +168,9 @@ public struct DebrisConfiguration: Sendable {
         collects: DiagnosticCollection = .default,
         metricsCollects: MetricsCollection = .default,
         uploadInterval: TimeInterval = DebrisConfiguration.dailyUploadInterval,
-        sampleRate: Double = 1
+        sampleRate: Double = 1,
+        metricsSampleRate: Double? = nil,
+        metricsUploadSpread: TimeInterval = DebrisConfiguration.defaultMetricsUploadSpread
     ) {
         self.endpoint = endpoint
         self.apiKey = apiKey
@@ -142,6 +178,8 @@ public struct DebrisConfiguration: Sendable {
         self.metricsCollects = metricsCollects
         self.uploadInterval = uploadInterval
         self.sampleRate = Self.clampedSampleRate(sampleRate)
+        self.metricsSampleRate = Self.clampedMetricsSampleRate(metricsSampleRate)
+        self.metricsUploadSpread = Self.clampedSpread(metricsUploadSpread)
     }
 }
 
@@ -162,6 +200,8 @@ struct BootstrapConfig: Codable {
     let collects: [String]?
     let uploadInterval: Double?
     let sampleRate: Double?
+    var metricsSampleRate: Double?
+    var metricsUploadSpread: Double?
 
     enum CodingKeys: String, CodingKey {
         case endpointURL = "endpoint_url"
@@ -169,6 +209,8 @@ struct BootstrapConfig: Codable {
         case collects
         case uploadInterval = "upload_interval"
         case sampleRate = "sample_rate"
+        case metricsSampleRate = "metrics_sample_rate"
+        case metricsUploadSpread = "metrics_upload_spread"
     }
 
     static func load(from bundle: Bundle = .main) throws -> BootstrapConfig {
@@ -196,7 +238,9 @@ struct BootstrapConfig: Codable {
             collects: collects.map(DiagnosticCollection.init(kindStrings:)) ?? .default,
             metricsCollects: collects.map(MetricsCollection.init(kindStrings:)) ?? .default,
             uploadInterval: uploadInterval ?? DebrisConfiguration.dailyUploadInterval,
-            sampleRate: sampleRate ?? 1
+            sampleRate: sampleRate ?? 1,
+            metricsSampleRate: metricsSampleRate,
+            metricsUploadSpread: metricsUploadSpread ?? DebrisConfiguration.defaultMetricsUploadSpread
         )
     }
 }

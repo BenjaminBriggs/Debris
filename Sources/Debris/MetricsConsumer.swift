@@ -43,9 +43,10 @@ final class MetricsConsumer: Sendable {
                 // rather than stamping a throwaway token.
                 guard let identity = await installToken.readyIdentity() else { continue }
                 await statusStore.saveLatestMetrics(wire)
-                guard Sampling.admits(identity, sampleRate: configuration.sampleRate) else { continue }
+                let sampleRate = configuration.effectiveMetricsSampleRate
+                guard Sampling.admits(identity, sampleRate: sampleRate) else { continue }
                 wire.installToken = identity.token
-                wire.sampleRate = Sampling.wireRate(configuration.sampleRate)
+                wire.sampleRate = Sampling.wireRate(sampleRate)
                 do {
                     try await metricsStore.save(wire)
                 } catch {

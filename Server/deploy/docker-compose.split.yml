@@ -27,7 +27,10 @@ services:
     environment:
       APP_ENV: production
       DEBRIS_ROLES: dashboard,symbols,jobs
-      DATABASE_URL: postgres://debris:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/debris
+      DATABASE_URL: ${DATABASE_URL:-postgres://debris:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/debris}
+      DATABASE_CA_FILE: ${DATABASE_CA_FILE:-}
+      DATABASE_ALLOW_PLAINTEXT: ${DATABASE_ALLOW_PLAINTEXT:-}
+      DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP: ${DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP:-4}
       # Where apps upload (baked into generated plists), and where the team signs in.
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL (https)}
       DASHBOARD_BASE_URL: ${DASHBOARD_BASE_URL:?set DASHBOARD_BASE_URL (https)}
@@ -38,6 +41,12 @@ services:
       DASHBOARD_BOOTSTRAP: ${DASHBOARD_BOOTSTRAP:-}
       LOG_LEVEL: ${LOG_LEVEL:-notice}
       RETENTION_MONTHS: ${RETENTION_MONTHS:-6}
+      METRICS_RAW_DAYS: ${METRICS_RAW_DAYS:-14}
+      # Only shown on the Ops page here; `app` applies them.
+      INGEST_DAILY_ROW_LIMIT: ${INGEST_DAILY_ROW_LIMIT:-250000}
+      INGEST_DAILY_BYTE_LIMIT: ${INGEST_DAILY_BYTE_LIMIT:-}
+      INGEST_METRICS_SAMPLE_RATE: ${INGEST_METRICS_SAMPLE_RATE:-}
+      STACKS_PER_GROUP_PER_DAY: ${STACKS_PER_GROUP_PER_DAY:-}
     ports:
       - "127.0.0.1:8081:8080"
     stop_grace_period: 30s

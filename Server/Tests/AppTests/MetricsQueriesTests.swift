@@ -31,42 +31,7 @@ final class MetricsQueriesTests: XCTestCase {
         return model
     }
 
-    // MARK: - Histogram merging (pure)
-
-    func testMergeSumsOverlappingBucketsAndUnionsDisjointOnes() {
-        let merged = MetricsQueries.merge([
-            HistogramPayload(buckets: [
-                .init(lower: 0.0, upper: 0.5, count: 3),
-                .init(lower: 0.5, upper: 1.0, count: 1),
-            ]),
-            HistogramPayload(buckets: [
-                .init(lower: 0.5, upper: 1.0, count: 4),
-                .init(lower: 2.0, upper: 4.0, count: 7),
-            ]),
-        ])
-        XCTAssertEqual(merged, HistogramPayload(buckets: [
-            .init(lower: 0.0, upper: 0.5, count: 3),
-            .init(lower: 0.5, upper: 1.0, count: 5),
-            .init(lower: 2.0, upper: 4.0, count: 7),
-        ]))
-    }
-
-    func testMergeOrdersBucketsByLowerBound() {
-        let merged = MetricsQueries.merge([
-            HistogramPayload(buckets: [
-                .init(lower: 4.0, upper: 8.0, count: 1),
-                .init(lower: 0.0, upper: 1.0, count: 1),
-                .init(lower: 1.0, upper: 4.0, count: 1),
-            ])
-        ])
-        XCTAssertEqual(merged?.buckets.map(\.lower), [0.0, 1.0, 4.0])
-    }
-
-    func testMergeOfNothingIsNil() {
-        XCTAssertNil(MetricsQueries.merge([]))
-    }
-
-    // MARK: - Merged histograms (DB)
+    // MARK: - Merged histograms
 
     func testMergedHistogramsSumAcrossReportsAndSkipAbsentFamilies() async throws {
         // Two reports with hangTime; neither has extendedLaunch buckets from a
@@ -83,6 +48,7 @@ final class MetricsQueriesTests: XCTestCase {
         try await seed(TestFixtures.metricsReport(metrics: first))
         try await seed(TestFixtures.metricsReport(metrics: second))
 
+        try await Summaries.rebuildEverything(on: app.db)
         let merged = try await MetricsQueries.mergedHistograms(
             on: app.db, appID: registeredApp.id!
         )
@@ -96,8 +62,26 @@ final class MetricsQueriesTests: XCTestCase {
         XCTAssertEqual(merged.timeToFirstDraw, first.timeToFirstDraw)
     }
 
+    func testMergedHistogramsLeaveOutTestFlightAndWeighSampledReports() async throws {
+        try await seed(TestFixtures.metricsReport(isTestFlight: true))
+        var sampled = TestFixtures.metricsReport(metrics: MetricsPayload(
+            hangTime: HistogramPayload(buckets: [
+                .init(lower: 4, upper: 8, count: 1), .init(lower: 0, upper: 1, count: 3),
+            ])))
+        sampled.sampleRate = 0.1
+        try await seed(sampled)
+        try await Summaries.rebuildEverything(on: app.db)
+
+        let merged = try await MetricsQueries.mergedHistograms(on: app.db, appID: registeredApp.id!)
+        XCTAssertEqual(merged.hangTime, HistogramPayload(buckets: [
+            .init(lower: 0, upper: 1, count: 30), .init(lower: 4, upper: 8, count: 10),
+        ]))
+        XCTAssertNil(merged.timeToFirstDraw)
+    }
+
     func testMergedHistogramsExcludeReportsOutsideWindow() async throws {
         try await seed(TestFixtures.metricsReport(), daysAgo: 60)
+        try await Summaries.rebuildEverything(on: app.db)
         let merged = try await MetricsQueries.mergedHistograms(
             on: app.db, appID: registeredApp.id!, days: 30
         )
@@ -116,6 +100,7 @@ final class MetricsQueriesTests: XCTestCase {
                 fgNormal: 6, fgMemoryLimit: 1, fgAbnormal: 2, fgBadAccess: 1, fgIllegalInstruction: 1)
         ))
 
+        try await Summaries.rebuildEverything(on: app.db)
         let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(sums.foreground.normalTerminationCount, 96)
         XCTAssertEqual(sums.foreground.memoryLimitTerminationCount, 3)
@@ -141,6 +126,7 @@ final class MetricsQueriesTests: XCTestCase {
             metrics: TestFixtures.metricsPayload(
                 fgNormal: 90, fgMemoryLimit: 0, fgAbnormal: 0, fgBadAccess: 10)
         ))
+        try await Summaries.rebuildEverything(on: app.db)
         let badAccessOnly = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(badAccessOnly.crashFreeRate!, 0.9, accuracy: 0.0001)
 
@@ -150,6 +136,7 @@ final class MetricsQueriesTests: XCTestCase {
             metrics: TestFixtures.metricsPayload(
                 fgNormal: 0, fgMemoryLimit: 10, fgAbnormal: 0)
         ))
+        try await Summaries.rebuildEverything(on: app.db)
         let withOOMs = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(withOOMs.crashFreeRate!, 100.0 / 110.0, accuracy: 0.0001)
     }
@@ -171,6 +158,7 @@ final class MetricsQueriesTests: XCTestCase {
             metrics: TestFixtures.metricsPayload(fgNormal: 50, fgMemoryLimit: 0, fgAbnormal: 50)
         ))
 
+        try await Summaries.rebuildEverything(on: app.db)
         let production = try await MetricsQueries.channelSums(on: app.db)
             .first(where: { $0.appID == registeredApp.id! && $0.isTestFlight == false })
         let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
@@ -189,6 +177,7 @@ final class MetricsQueriesTests: XCTestCase {
 
     func testCrashFreeRateNilWhenNoDenominator() async throws {
         // No reports at all.
+        try await Summaries.rebuildEverything(on: app.db)
         let empty = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
         XCTAssertNil(empty.crashFreeRate)
 
@@ -196,6 +185,7 @@ final class MetricsQueriesTests: XCTestCase {
         try await seed(TestFixtures.metricsReport(metrics: MetricsPayload(
             hangTime: HistogramPayload(buckets: [.init(lower: 0, upper: 1, count: 1)])
         )))
+        try await Summaries.rebuildEverything(on: app.db)
         let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
         XCTAssertNil(sums.crashFreeRate)
         XCTAssertEqual(sums.foreground.normalTerminationCount, 0)
@@ -213,6 +203,7 @@ final class MetricsQueriesTests: XCTestCase {
             metrics: TestFixtures.metricsPayload(fgNormal: 2_000_000_000, fgAbnormal: 0)
         ))
 
+        try await Summaries.rebuildEverything(on: app.db)
         let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(sums.foreground.normalTerminationCount, 5_000_000_000)
     }
@@ -230,6 +221,7 @@ final class MetricsQueriesTests: XCTestCase {
         report.sampleRate = SampleRateLimits.range.lowerBound
         try await seed(report)
 
+        try await Summaries.rebuildEverything(on: app.db)
         let sums = try await MetricsQueries.terminationSums(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(sums.sessions, 6 * cap * 1_000)
         XCTAssertEqual(sums.crashes, 4 * cap * 1_000)
@@ -248,6 +240,7 @@ final class MetricsQueriesTests: XCTestCase {
             metrics: TestFixtures.metricsPayload(fgNormal: 99, fgMemoryLimit: 0, fgAbnormal: 1)
         ))
 
+        try await Summaries.rebuildEverything(on: app.db)
         let v2 = try await MetricsQueries.terminationSums(
             on: app.db, appID: registeredApp.id!, version: "2.0.0"
         )

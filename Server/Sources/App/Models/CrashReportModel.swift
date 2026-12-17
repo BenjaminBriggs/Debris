@@ -59,6 +59,10 @@ final class CrashReportModel: Model, @unchecked Sendable {
     @OptionalField(key: "sample_rate")
     var sampleRate: Double?
 
+    /// True when `STACKS_PER_GROUP_PER_DAY` left the call stack out.
+    @Field(key: "stack_omitted")
+    var stackOmitted: Bool
+
     @OptionalField(key: "signal")
     var signal: Int?
 
@@ -116,7 +120,9 @@ final class CrashReportModel: Model, @unchecked Sendable {
     @OptionalField(key: "breadcrumbs")
     var breadcrumbs: [Breadcrumb]?
 
-    init() {}
+    init() {
+        stackOmitted = false
+    }
 
     init(report: CrashReport, diagnostic: Diagnostic, index: Int, appID: UUID) {
         self.clientReportID = report.reportID
@@ -132,6 +138,7 @@ final class CrashReportModel: Model, @unchecked Sendable {
         self.lowPowerModeEnabled = report.lowPowerModeEnabled
         self.installToken = report.installToken
         self.sampleRate = report.sampleRate
+        self.stackOmitted = false
         self.signal = diagnostic.signal
         self.exceptionType = diagnostic.exceptionType
         self.exceptionCode = diagnostic.exceptionCode.map(Int64.init(bitPattern:))

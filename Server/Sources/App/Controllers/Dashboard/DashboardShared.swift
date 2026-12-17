@@ -118,7 +118,7 @@ extension DashboardHelpers {
     ) async throws -> [GroupRow] {
         // Summary columns only: one undecodable sample row must not 500
         // every page that lists groups.
-        let samples = try await CrashSummary.fetch(ids: summaries.map(\.sampleID), on: db)
+        let samples = try await CrashSummary.fetch(ids: summaries.compactMap(\.sampleID), on: db)
         let samplesByID = Dictionary(uniqueKeysWithValues: samples.map { ($0.id, $0) })
         // One grouped query each for every row's 30-day series and distinct
         // users; scoped to the app when the summaries are (the single-app
@@ -131,7 +131,7 @@ extension DashboardHelpers {
         )
         let daysBySignature = Dictionary(grouping: dailyCounts, by: \.signature)
         return summaries.map { summary in
-            let sample = samplesByID[summary.sampleID]
+            let sample = summary.sampleID.flatMap { samplesByID[$0] }
             let series = paddedDays(
                 (daysBySignature[summary.signature] ?? [])
                     .map { StatsQueries.DayCount(day: $0.day, count: $0.count) },

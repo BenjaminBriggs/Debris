@@ -57,7 +57,7 @@ struct DigestController: RouteCollection, DashboardHelpers {
 
     @Sendable
     func digest(_ req: Request) async throws -> View {
-        let models = try await AppModel.query(on: req.db).sort(\.$name).all()
+        let models = try await AppModel.query(on: req.dashboardDB).sort(\.$name).all()
         // Two complete 7-day weeks ending yesterday: this week is
         // today−7…today−1, the prior week today−14…today−8. Today is still
         // filling, so counting it would bias this week low. Report counts,
@@ -71,15 +71,15 @@ struct DigestController: RouteCollection, DashboardHelpers {
 
         // Additive channel sums: prior week = trailing 14 − trailing 7.
         let sums7 = Self.productionSums(
-            try await MetricsQueries.channelSums(on: req.db, days: 7, endingDaysAgo: 1))
+            try await MetricsQueries.channelSums(on: req.dashboardDB, days: 7, endingDaysAgo: 1))
         let sums14 = Self.productionSums(
-            try await MetricsQueries.channelSums(on: req.db, days: 14, endingDaysAgo: 1))
+            try await MetricsQueries.channelSums(on: req.dashboardDB, days: 14, endingDaysAgo: 1))
 
         var digests: [AppDigest] = []
         for model in models {
             guard let appID = model.id else { continue }
 
-            let perDay = try await StatsQueries.crashesPerDay(on: req.db, days: 15, appID: appID)
+            let perDay = try await StatsQueries.crashesPerDay(on: req.dashboardDB, days: 15, appID: appID)
                 .filter { $0.day < today }
             let reportsThisWeek = perDay.filter { $0.day >= weekStart }.reduce(0) { $0 + $1.count }
             let reportsPriorWeek = perDay.filter { $0.day < weekStart }.reduce(0) { $0 + $1.count }
@@ -89,7 +89,7 @@ struct DigestController: RouteCollection, DashboardHelpers {
             let prior = (sessions: both.sessions - this.sessions, crashes: both.crashes - this.crashes)
 
             let summaries = try await StatsQueries.groups(
-                on: req.db, limit: 10_000, filter: .all, appID: appID)
+                on: req.dashboardDB, limit: 10_000, filter: .all, appID: appID)
             let newGroups = summaries.count(where: { $0.firstSeen >= weekStart && $0.firstSeen < today })
             let regressed = summaries.count(where: { $0.state == "regressed" })
 
@@ -103,7 +103,7 @@ struct DigestController: RouteCollection, DashboardHelpers {
                 newGroups: newGroups,
                 regressedGroups: regressed,
                 climbers: try await climbers(
-                    for: summaries, appID: appID, weekStart: weekStart, today: today, on: req.db)
+                    for: summaries, appID: appID, weekStart: weekStart, today: today, on: req.dashboardDB)
             ))
         }
 
@@ -164,7 +164,7 @@ struct DigestController: RouteCollection, DashboardHelpers {
         // Titles from each climber's sample crash, one batched fetch.
         let sampleIDs = pool.filter { summary in
             rows.contains { $0.signature == summary.signature }
-        }.map(\.sampleID)
+        }.compactMap(\.sampleID)
         let samples = try await CrashSummary.fetch(ids: sampleIDs, on: db)
         let titleBySignature = Dictionary(
             samples.compactMap { row in row.signature.map { ($0, summary(for: row)) } },

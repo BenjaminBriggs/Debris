@@ -1,0 +1,38 @@
+# Debris behind Caddy with the device endpoint and the dashboard on separate
+# hosts (deploy/docker-compose.split.yml). The privacy notes in Caddyfile
+# apply here too: no `log` directive, and http.log.error stays excluded.
+
+{
+	log default {
+		exclude http.log.error
+	}
+}
+
+(to_debris) {
+	header Strict-Transport-Security "max-age=31536000"
+	encode gzip
+	reverse_proxy {args[0]} {
+		header_up -X-Forwarded-For
+		header_up -X-Real-IP
+		header_up -Forwarded
+	}
+}
+
+# Devices: PUBLIC_BASE_URL. Open to the internet; nothing else is served here.
+reports.example.com {
+	# Above the app's own 5 MB, so a report that's too big gets the app's
+	# answer. The SDK keeps and resends what only a proxy refused.
+	request_body {
+		max_size 6MB
+	}
+	import to_debris 127.0.0.1:8080
+}
+
+# The team and CI: DASHBOARD_BASE_URL. Keep it off the public internet (a VPN
+# address, or `bind` to a private interface) if CI can still reach it.
+debris.example.com {
+	request_body {
+		max_size 50MB
+	}
+	import to_debris 127.0.0.1:8081
+}

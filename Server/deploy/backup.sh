@@ -1,13 +1,14 @@
 #!/bin/sh
-# Debris backup sidecar: one pg_dump per day into /backups, pruned on the
-# same window as the app's report retention.
+# Debris backup sidecar: one pg_dump per day into /backups, keeping the
+# last BACKUP_DAILY days (7) and one a week for BACKUP_WEEKLY weeks before
+# that (4).
 #
 # The rotation is load-bearing for privacy, not just disk space: dump
 # archives are the retention leak. The app deletes reports after
-# RETENTION_MONTHS, but a dump taken before the purge still holds them —
-# so backup files age out on the same clock (give this container the app's
-# RETENTION_MONTHS), and nothing outlives the promise by more than one
-# window.
+# RETENTION_MONTHS, but a dump taken before the purge still holds them, so
+# a deleted report survives here for as long as the oldest dump does: five
+# weeks with the defaults. Whatever the two settings say, no dump is kept
+# longer than RETENTION_MONTHS (give this container the app's).
 #
 # A failed dump (Postgres restarting, disk full, version mismatch) is
 # logged and retried an hour later; it never ends the loop — a backup
@@ -28,6 +29,8 @@ USER="${BACKUP_PGUSER:-admin}"
 DB="${BACKUP_PGDATABASE:-debris}"
 MONTHS="${RETENTION_MONTHS:-6}"
 DAYS=$((MONTHS * 30))
+DAILY="${BACKUP_DAILY:-7}"
+WEEKLY="${BACKUP_WEEKLY:-4}"
 RECIPIENT_FILE="${BACKUP_GPG_RECIPIENT_FILE:-}"
 RETRY_SECONDS="${BACKUP_RETRY_SECONDS:-3600}"
 
@@ -62,8 +65,39 @@ dump_once() {
     fi
 }
 
+# Oldest first, so the dump kept for a week is its first: it stays the same
+# one from day to day, and a week whose Monday dump failed keeps its Tuesday.
+# Ages count from the newest dump, so while dumps are failing the good ones
+# stay. Only the retention window counts from today.
 prune() {
-    log "pruning dumps older than ${DAYS} days (retention window)"
+    log "keeping ${DAILY} daily and ${WEEKLY} weekly dumps, none over ${DAYS} days"
+    today="$(($(date -u +%s) / 86400))"
+    newest=""
+    for file in /backups/debris-*.dump /backups/debris-*.dump.gpg; do
+        stamp="${file#/backups/debris-}"
+        taken="$(date -u -d "${stamp%%.*}" +%s 2> /dev/null)" || continue
+        day=$((taken / 86400))
+        if [ "${newest:-0}" -lt "$day" ] && [ "$day" -le "$today" ]; then newest="$day"; fi
+    done
+    kept_week=""
+    for file in /backups/debris-*.dump /backups/debris-*.dump.gpg; do
+        [ -e "$file" ] && echo "$file"
+    done | sort | while read -r file; do
+        stamp="${file#/backups/debris-}"
+        stamp="${stamp%%.*}"
+        # Only names this script writes; the mtime rule below gets the rest.
+        taken="$(date -u -d "$stamp" +%s 2> /dev/null)" || continue
+        if [ $((today - taken / 86400)) -le "$DAYS" ]; then
+            age=$((newest - taken / 86400))
+            [ "$age" -lt "$DAILY" ] && continue
+            week="$(date -u -d "$stamp" +%G-%V)"
+            if [ "$age" -lt $((DAILY + WEEKLY * 7)) ] && [ "$week" != "$kept_week" ]; then
+                kept_week="$week"
+                continue
+            fi
+        fi
+        rm -f "$file"
+    done
     find /backups -name 'debris-*.dump' -mtime "+${DAYS}" -delete
     find /backups -name 'debris-*.dump.gpg' -mtime "+${DAYS}" -delete
     find /backups -name '*.partial*' -mtime +1 -delete

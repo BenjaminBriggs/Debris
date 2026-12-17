@@ -30,7 +30,10 @@ services:
         condition: service_healthy
     environment:
       APP_ENV: production
-      DATABASE_URL: postgres://debris:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/debris
+      # The postgres below, unless .env names a managed one (docs/scale.md).
+      DATABASE_URL: ${DATABASE_URL:-postgres://debris:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/debris}
+      DATABASE_CA_FILE: ${DATABASE_CA_FILE:-}
+      DATABASE_ALLOW_PLAINTEXT: ${DATABASE_ALLOW_PLAINTEXT:-}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL (https)}
       OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER (https)}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID}
@@ -39,7 +42,12 @@ services:
       DASHBOARD_BOOTSTRAP: ${DASHBOARD_BOOTSTRAP:-}
       LOG_LEVEL: ${LOG_LEVEL:-notice}
       RETENTION_MONTHS: ${RETENTION_MONTHS:-6}
+      METRICS_RAW_DAYS: ${METRICS_RAW_DAYS:-14}
       INGEST_DAILY_ROW_LIMIT: ${INGEST_DAILY_ROW_LIMIT:-250000}
+      INGEST_DAILY_BYTE_LIMIT: ${INGEST_DAILY_BYTE_LIMIT:-}
+      INGEST_MAX_IN_FLIGHT: ${INGEST_MAX_IN_FLIGHT:-}
+      INGEST_METRICS_SAMPLE_RATE: ${INGEST_METRICS_SAMPLE_RATE:-}
+      STACKS_PER_GROUP_PER_DAY: ${STACKS_PER_GROUP_PER_DAY:-}
       DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP: ${DATABASE_MAX_CONNECTIONS_PER_EVENT_LOOP:-4}
     ports:
       # Loopback only. Docker's port publishing bypasses host firewalls
@@ -78,8 +86,9 @@ services:
     stop_grace_period: 30s
     logging: *logging
 
-  # Daily pg_dump into backup_data, pruned on the app's retention window
-  # (same RETENTION_MONTHS). Copy dumps off this host — see README ▸ Backups.
+  # Daily pg_dump into backup_data: the last 7 days and 4 weekly ones, none
+  # longer than the app's retention (same RETENTION_MONTHS). Copy dumps off
+  # this host — see README ▸ Backups.
   backup:
     image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     restart: unless-stopped
@@ -90,6 +99,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       BACKUP_PGUSER: debris
       RETENTION_MONTHS: ${RETENTION_MONTHS:-6}
+      BACKUP_DAILY: ${BACKUP_DAILY:-7}
+      BACKUP_WEEKLY: ${BACKUP_WEEKLY:-4}
       # Optional: path (inside the container) to an armored GPG public key;
       # dumps are then written encrypted (debris-*.dump.gpg).
       BACKUP_GPG_RECIPIENT_FILE: ${BACKUP_GPG_RECIPIENT_FILE:-}

@@ -23,8 +23,56 @@ enum LaunchCommand {
     }
 }
 
-/// The public origin clients reach the server on — baked into generated
-/// DebrisConfig.plist files and the OIDC redirect URI.
+/// What this process serves, from `DEBRIS_ROLES` (comma-separated; default
+/// everything). One small server runs all of it. A bigger deployment runs
+/// the endpoint devices reach (`ingest`) apart from everything the team uses
+/// (`dashboard,symbols,jobs`), so a heavy page can't slow uploads down and
+/// the dashboard never has to face the internet. Both share one database.
+enum ServerRole: String, CaseIterable, Sendable {
+    /// `POST /api/v1/reports` and `/api/v1/metrics`: the only routes devices call.
+    case ingest
+    /// `/dashboard`, its assets and OIDC sign-in.
+    case dashboard
+    /// `POST /api/v1/symbols`, called from CI.
+    case symbols
+    /// Scheduled work: retention, and the daily summaries pages read.
+    case jobs
+
+    struct Unknown: Error, CustomStringConvertible {
+        let names: [String]
+        var description: String {
+            "DEBRIS_ROLES has unknown roles: \(names.joined(separator: ", ")). "
+                + "Use any of \(ServerRole.allCases.map(\.rawValue).joined(separator: ", "))"
+        }
+    }
+
+    /// Unset or blank means every role. A name that isn't a role is an error:
+    /// ignoring a typo would silently leave, say, retention running nowhere.
+    static func parse(_ raw: String?) throws -> Set<ServerRole> {
+        let names = (raw ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .filter { $0.isEmpty == false }
+        guard names.isEmpty == false else { return Set(allCases) }
+        let unknown = names.filter { ServerRole(rawValue: $0) == nil }
+        guard unknown.isEmpty else { throw Unknown(names: unknown) }
+        return Set(names.compactMap(ServerRole.init(rawValue:)))
+    }
+
+    static func current() throws -> Set<ServerRole> {
+        try parse(Environment.get("DEBRIS_ROLES"))
+    }
+}
+
+/// The origin the team opens the dashboard on, for OIDC redirect URIs:
+/// `DASHBOARD_BASE_URL`, or `PUBLIC_BASE_URL` when one host serves both.
+enum DashboardBaseURL {
+    static func current() -> String {
+        PublicBaseURL.normalized(Environment.get("DASHBOARD_BASE_URL")) ?? PublicBaseURL.current()
+    }
+}
+
+/// The public origin apps upload to — baked into generated DebrisConfig.plist
+/// files, and the dashboard's origin too unless `DASHBOARD_BASE_URL` is set.
 enum PublicBaseURL {
     /// Development convenience only: production refuses to boot without a
     /// valid https `PUBLIC_BASE_URL` (`ProductionConfig`), so a shipped plist
@@ -82,6 +130,12 @@ enum ProductionConfig {
         }
 
         var problems: [String] = []
+        var roles = Set(ServerRole.allCases)
+        do {
+            roles = try ServerRole.parse(environment["DEBRIS_ROLES"])
+        } catch {
+            problems.append("\(error)")
+        }
         if let url = value("DATABASE_URL") {
             let plaintextAllowed = ["1", "true", "yes", "on"]
                 .contains(value("DATABASE_ALLOW_PLAINTEXT")?.lowercased() ?? "")
@@ -100,18 +154,24 @@ enum ProductionConfig {
             if isHTTPS(base) == false {
                 problems.append("PUBLIC_BASE_URL must be an https URL (it is baked into shipped apps)")
             }
-        } else {
+        } else if roles.contains(.dashboard) {
+            // Only the dashboard writes it anywhere (into generated plists).
             problems.append("PUBLIC_BASE_URL is required (the https origin apps upload to)")
         }
-        if let issuer = value("OIDC_ISSUER") {
-            if isHTTPS(issuer) == false {
-                problems.append("OIDC_ISSUER must be an https URL")
-            }
-        } else {
-            problems.append("OIDC_ISSUER is required (dashboard sign-in)")
+        if let base = PublicBaseURL.normalized(environment["DASHBOARD_BASE_URL"]), isHTTPS(base) == false {
+            problems.append("DASHBOARD_BASE_URL must be an https URL")
         }
-        for key in ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"] where value(key) == nil {
-            problems.append("\(key) is required (dashboard sign-in)")
+        if roles.contains(.dashboard) {
+            if let issuer = value("OIDC_ISSUER") {
+                if isHTTPS(issuer) == false {
+                    problems.append("OIDC_ISSUER must be an https URL")
+                }
+            } else {
+                problems.append("OIDC_ISSUER is required (dashboard sign-in)")
+            }
+            for key in ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"] where value(key) == nil {
+                problems.append("\(key) is required (dashboard sign-in)")
+            }
         }
         if DemoData.isEnabled(environment) {
             problems.append("DEMO_SEED must not be enabled in production")

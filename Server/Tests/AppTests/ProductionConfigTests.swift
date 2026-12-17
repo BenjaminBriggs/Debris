@@ -3,13 +3,14 @@ import XCTVapor
 @testable import App
 
 final class ProductionConfigTests: XCTestCase {
-    let valid = [
+    static let valid = [
         "DATABASE_URL": "postgres://debris:secret@db.internal:5432/debris?sslmode=require",
         "PUBLIC_BASE_URL": "https://debris.example.com/",
         "OIDC_ISSUER": "https://accounts.example.com",
         "OIDC_CLIENT_ID": "debris",
         "OIDC_CLIENT_SECRET": "secret",
     ]
+    let valid = ProductionConfigTests.valid
 
     func testCompleteConfigurationPasses() {
         XCTAssertEqual(ProductionConfig.problems(in: valid), [])

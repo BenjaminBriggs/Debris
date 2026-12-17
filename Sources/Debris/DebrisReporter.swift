@@ -195,6 +195,7 @@ public final class DebrisReporter: Sendable {
                     optOut: optOut, sleep: environment.uploadSleep),
                 status: statusStore,
                 interval: configuration.uploadInterval,
+                metricsSpread: configuration.metricsUploadSpread,
                 optOut: optOut
             )
             let breadcrumbs = BreadcrumbStore(directory: base.appending(component: "breadcrumbs"))

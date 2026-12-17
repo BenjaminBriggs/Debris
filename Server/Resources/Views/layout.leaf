@@ -69,6 +69,9 @@
     </header>
     <main class="#import("mainClass")">
         #import("body")
+        #if(freshness() != ""):
+        <p class="footnote">#freshness()</p>
+        #endif
     </main>
 </body>
 </html>

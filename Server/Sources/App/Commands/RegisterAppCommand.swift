@@ -31,7 +31,7 @@ struct RegisterAppCommand: AsyncCommand {
         context.console.print(
             "Symbols key for debris-symbols/CI (shown once — never bundle it): \(app.symbolsKey)")
         context.console.print("DebrisConfig.plist for the ingest key:")
-        context.console.print(AppRegistration.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate))
+        context.console.print(AppRegistration.configPlist(for: app))
     }
 }
 
@@ -59,7 +59,7 @@ struct RotateKeyCommand: AsyncCommand {
         try await AppRegistration.rotateKey(for: app, on: context.application.db)
         context.console.print("New API key (shown once — stored hashed): \(app.apiKey)")
         context.console.print("The old key no longer works. DebrisConfig.plist for the new key:")
-        context.console.print(AppRegistration.configPlist(apiKey: app.apiKey, sampleRate: app.sampleRate))
+        context.console.print(AppRegistration.configPlist(for: app))
     }
 }
 
@@ -131,6 +131,8 @@ struct PurgeCommand: AsyncCommand {
         let metrics = try await Retention.purgeMetricsReports(
             olderThanDays: days, on: context.application.db
         )
+        try await Summaries.purge(
+            before: Retention.cutoff(olderThanDays: days), on: context.application.db)
         context.console.print("Purged \(count) reports and \(metrics) metric reports older than \(days) days")
     }
 }

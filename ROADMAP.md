@@ -197,51 +197,29 @@ Next:
 - Exit criterion: no data loss, no privacy regression, no manual
   intervention for the month.
 
-## Scale — deferred until a real deployment feels it
+## Scale
 
-Designed now, built when a deployment hurts. All verified real against the
-query shapes.
+Done (2026-12-17): the dashboard runs apart from the endpoint devices call,
+and reads daily summaries instead of raw reports; the quota counter is spread
+over 16 rows; a full process turns uploads away; metrics have their own
+sampling rate, shorter life and random upload delay; stored call stacks can
+be capped. [docs/scale.md](docs/scale.md) says how to run each size and what
+was measured, and `scripts/load` how to measure it again.
 
-- **Metrics histograms merge in Swift over full jsonb rows** (medium · high
-  when felt). `MetricsQueries.mergedHistograms` runs Fluent `.all()` over
-  the 30-day window — ~3M decoded payloads per render at 100k devices.
-  Buckets sum in SQL via `jsonb_array_elements(payload #>
-  '{family,buckets}') GROUP BY (lower, upper)`; `terminationSums` and
-  `channelSums` already extract in SQL. Retire the contrary comments in
-  `MetricsQueries.swift` and `CreateMetricsReport.swift` when this lands.
-- **Weighted-distinct token queries scan a device-month per request**
-  (large · high when felt). `userCounts`, `versionAdoption`, `usersPerGroup`
-  each run sum-over-`GROUP BY (x, install_token)` against raw rows; the
-  fleet overview runs `userCounts` every render. Maintain an
-  ingest-upserted per-epoch token summary keyed `(app_id, install_token)`
-  with channel, crashed flag, `max(1/sample_rate)` weight, last-seen day
-  and per-version presence.
-- **`groups()` recomputes a full-table GROUP BY per request** (large · high
-  when felt). Materialize a `crash_groups` summary upserted in the ingest
-  transaction (which already does per-signature work in
-  `flipRegressions`); the retention purge must decrement or rebuild it.
-  Note the state CTE currently folds triage state by signature across all
-  apps, so an app-scoped list can show another app's "regressed" — fix
-  when materializing.
-- **Every render runs unbounded scans not previously listed**:
-  `latestVersions` (GROUP BY over all of `crash_reports` UNION all of
-  `metrics_reports`, on three pages), `openGroupCounts`, `regressedCounts`,
-  `MetricsQueries.versions` (all-time GROUP BY on the per-device-per-day
-  table), and the digest's per-app `groups(limit: 10_000)` loop. Fold into
-  the daily rollup below.
-- **Every crash row stores the call stack twice** (medium · high when
-  felt). `call_stack_tree` duplicates `diagnostic_raw.callStackTree`; the
-  detail page already re-encodes, so drop the duplicate. List pages should
-  select summary columns instead of full models.
-- **Group detail pagination** (small · medium when felt). Adopt
-  `CrashCursor` keyset + a composite index; switch the member sort to
-  `(received_on DESC, id DESC)`.
-- **Daily rollup table for the overview aggregates** (large · medium when
-  felt). Ingest-time upsert keyed `(app_id, day, kind, app_version,
-  channel, os_version, platform)` reduces each overview scan to
-  days×versions rows. Distinct-token stats stay on the token summary above.
-- `versionStats` orders `app_version` by text collation (9.9 above 10.0);
-  use the dotted compare `latestVersions` already has.
+When a deployment needs them:
+
+- **Count users from a share of tokens.** At ten million devices a day without
+  sampling, adding up a day takes about ten minutes, most of it one row per
+  install token. Counting one token in ten gave the same crash-free users to
+  within 0.01 points.
+- **Partition reports by day**, once the nightly purge takes over ten
+  minutes. A unique key would then have to include the day, so duplicate
+  checks change too.
+- **A relay for uploads (Oblivious HTTP)**, so that a company that must use a
+  CDN that keeps addresses can still say nobody sees a report and an address
+  together.
+- **A load test in CI**: a small fleet on every change to the summaries, a
+  large one on demand.
 
 ## Considered and dropped
 

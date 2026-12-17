@@ -132,18 +132,18 @@ struct OverviewController: RouteCollection, DashboardHelpers {
 
     @Sendable
     func overview(_ req: Request) async throws -> View {
-        let navApps = try await navAppList(on: req.db)
+        let navApps = try await navAppList(on: req.dashboardDB)
         // The nav selector points a chosen app at ?app=<id>: the single-app
         // overview. An unknown/malformed id falls through to the fleet view.
         if let appParam = try? req.query.get(String.self, at: "app"),
            appParam.isEmpty == false,
            let appID = UUID(uuidString: appParam),
-           let app = try await AppModel.find(appID, on: req.db) {
+           let app = try await AppModel.find(appID, on: req.dashboardDB) {
             return try await singleAppOverview(req, app: app, navApps: navApps)
         }
 
         let page = pageNumber(req)
-        let apps = try await AppModel.query(on: req.db)
+        let apps = try await AppModel.query(on: req.dashboardDB)
             .sort(\.$name)
             .sort(\.$id)
             .range(((page - 1) * DashboardController.pageSize)..<(page * DashboardController.pageSize + 1))
@@ -153,27 +153,27 @@ struct OverviewController: RouteCollection, DashboardHelpers {
         // One grouped query per stat family across all apps — never a query
         // per app card. (Release markers are the exception: one query scoped
         // to the page's ≤50 apps.)
-        let channelSums = try await MetricsQueries.channelSums(on: req.db)
-        let openGroups = try await StatsQueries.openGroupCounts(on: req.db)
-        let latestVersions = try await StatsQueries.latestVersions(on: req.db)
-        let regressedCounts = try await StatsQueries.regressedCounts(on: req.db)
+        let channelSums = try await MetricsQueries.channelSums(on: req.dashboardDB)
+        let openGroups = try await StatsQueries.openGroupCounts(on: req.dashboardDB)
+        let latestVersions = try await StatsQueries.latestVersions(on: req.dashboardDB)
+        let regressedCounts = try await StatsQueries.regressedCounts(on: req.dashboardDB)
         // Fleet-wide, not derived from the paginated card slice — the strip
         // presents these as fleet totals.
-        let totalRegressed = try await StatsQueries.regressedGroupTotal(on: req.db)
-        let perDay30 = try await StatsQueries.crashesPerDay(on: req.db, days: 30)
+        let totalRegressed = try await StatsQueries.regressedGroupTotal(on: req.dashboardDB)
+        let perDay30 = try await StatsQueries.crashesPerDay(on: req.dashboardDB, days: 30)
         // Reports can't predate an app's registration (ingest needs its key),
         // so the earliest registration bounds the fleet's history.
-        let fleetSince = try await AppModel.query(on: req.db).sort(\.$createdOn).first()?.createdOn
-        let crashCounts = try await StatsQueries.crashOOMCounts(on: req.db)
-        let reportsByApp = try await StatsQueries.countsByApp(on: req.db)
+        let fleetSince = try await AppModel.query(on: req.dashboardDB).sort(\.$createdOn).first()?.createdOn
+        let crashCounts = try await StatsQueries.crashOOMCounts(on: req.dashboardDB)
+        let reportsByApp = try await StatsQueries.countsByApp(on: req.dashboardDB)
         let dailyByApp = Dictionary(
-            grouping: try await StatsQueries.perAppDailyCounts(on: req.db), by: \.appID
+            grouping: try await StatsQueries.perAppDailyCounts(on: req.dashboardDB), by: \.appID
         )
         let pageAppIDs = pageApps.compactMap(\.id)
         let betaLatest = try await StatsQueries.testFlightOnly(
-            on: req.db, versions: latestVersions.filter { pageAppIDs.contains($0.key) }
+            on: req.dashboardDB, versions: latestVersions.filter { pageAppIDs.contains($0.key) }
         )
-        let markers = pageAppIDs.isEmpty ? [] : try await ReleaseMarkerModel.query(on: req.db)
+        let markers = pageAppIDs.isEmpty ? [] : try await ReleaseMarkerModel.query(on: req.dashboardDB)
             .filter(\.$app.$id ~~ pageAppIDs).all()
 
         func versionKey(_ appID: UUID, _ version: String) -> String {
@@ -347,19 +347,19 @@ struct OverviewController: RouteCollection, DashboardHelpers {
     ) async throws -> View {
         guard let appID = app.id else { throw Abort(.notFound) }
 
-        let channelSums = try await MetricsQueries.channelSums(on: req.db)
-        let crashCounts = try await StatsQueries.crashOOMCounts(on: req.db)
-        let openGroups = try await StatsQueries.openGroupCounts(on: req.db)
-        let latestVersions = try await StatsQueries.latestVersions(on: req.db)
-        let regressedCounts = try await StatsQueries.regressedCounts(on: req.db)
-        let reportsByApp = try await StatsQueries.countsByApp(on: req.db)
+        let channelSums = try await MetricsQueries.channelSums(on: req.dashboardDB)
+        let crashCounts = try await StatsQueries.crashOOMCounts(on: req.dashboardDB)
+        let openGroups = try await StatsQueries.openGroupCounts(on: req.dashboardDB)
+        let latestVersions = try await StatsQueries.latestVersions(on: req.dashboardDB)
+        let regressedCounts = try await StatsQueries.regressedCounts(on: req.dashboardDB)
+        let reportsByApp = try await StatsQueries.countsByApp(on: req.dashboardDB)
 
-        let perDay30 = try await StatsQueries.crashesPerDay(on: req.db, days: 30, appID: appID)
-        let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
-        let osMajor = try await StatsQueries.osVersionCounts(on: req.db, appID: appID, major: true)
-        let osFull = try await StatsQueries.osVersionCounts(on: req.db, appID: appID, major: false, limit: nil)
-        let byVersion = try await StatsQueries.countsByColumn(on: req.db, column: "app_version", appID: appID)
-        let groupSummaries = try await StatsQueries.groups(on: req.db, limit: 10, appID: appID)
+        let perDay30 = try await StatsQueries.crashesPerDay(on: req.dashboardDB, days: 30, appID: appID)
+        let byKind = try await StatsQueries.countsByKind(on: req.dashboardDB, appID: appID)
+        let osMajor = try await StatsQueries.osVersionCounts(on: req.dashboardDB, appID: appID, major: true)
+        let osFull = try await StatsQueries.osVersionCounts(on: req.dashboardDB, appID: appID, major: false, limit: nil)
+        let byVersion = try await StatsQueries.countsByVersion(on: req.dashboardDB, appID: appID)
+        let groupSummaries = try await StatsQueries.groups(on: req.dashboardDB, limit: 10, appID: appID)
 
         func rate(sessions: Int, crashes: Int) -> String {
             MetricsQueries.crashFreePercent(sessions: sessions, crashes: crashes) ?? ""
@@ -379,23 +379,23 @@ struct OverviewController: RouteCollection, DashboardHelpers {
 
         // Crash-free users from distinct install tokens; em dash without an
         // active-device denominator (pre-token or metrics-less clients).
-        let userCounts = try await StatsQueries.userCounts(on: req.db)[appID]
+        let userCounts = try await StatsQueries.userCounts(on: req.dashboardDB)[appID]
         let usersRate = userCounts.flatMap {
             MetricsQueries.crashFreePercent(sessions: $0.active, crashes: $0.crashed)
         } ?? ""
 
         let latestVersion = latestVersions[appID] ?? ""
         let latestIsBeta = latestVersion.isEmpty ? false : try await StatsQueries.testFlightOnly(
-            on: req.db, versions: [appID: latestVersion]
+            on: req.dashboardDB, versions: [appID: latestVersion]
         ).contains(appID)
         let latestRegressed = regressedCounts.first {
             $0.appID == appID && $0.appVersion == latestVersion
         }?.count ?? 0
         let latestSums = latestVersion.isEmpty ? nil : try await MetricsQueries.terminationSums(
-            on: req.db, appID: appID, version: latestVersion
+            on: req.dashboardDB, appID: appID, version: latestVersion
         )
-        let adoption = try await StatsQueries.versionAdoption(on: req.db, appID: appID)
-        let latestShipped = try await ReleaseMarkers.dates(appID: appID, on: req.db)[latestVersion]
+        let adoption = try await StatsQueries.versionAdoption(on: req.dashboardDB, appID: appID)
+        let latestShipped = try await ReleaseMarkers.dates(appID: appID, on: req.dashboardDB)[latestVersion]
             .map { releasedOn -> String in
                 let days = UTCDay.days(from: releasedOn, to: Date())
                 return days <= 0 ? "shipped today" : "shipped \(days)d ago"
@@ -454,7 +454,7 @@ struct OverviewController: RouteCollection, DashboardHelpers {
                 bars(byVersion),
                 total: groupedCount(byVersion.reduce(0) { $0 + $1.count })
             ),
-            topGroups: try await groupRows(groupSummaries, on: req.db, appID: appID),
+            topGroups: try await groupRows(groupSummaries, on: req.dashboardDB, appID: appID),
             activeTab: "overview",
             navApps: navApps,
             selectedAppID: appID.uuidString,

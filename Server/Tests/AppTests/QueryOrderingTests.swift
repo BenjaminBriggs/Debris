@@ -23,6 +23,7 @@ final class QueryOrderingTests: DashboardTestCase {
         }
         var seen: [String] = []
         for page in 0..<3 {
+            try await Summaries.rebuildEverything(on: app.db)
             seen += try await StatsQueries.groups(
                 on: app.db, limit: 50, offset: page * 50, appID: registeredApp.id!
             ).map(\.signature)
@@ -74,6 +75,7 @@ final class QueryOrderingTests: DashboardTestCase {
         for version in ["9.9", "10.0", "9.10"] {
             try await insertCrash(appVersion: version)
         }
+        try await Summaries.rebuildEverything(on: app.db)
         let stats = try await StatsQueries.versionStats(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(stats.map(\.appVersion), ["10.0", "9.10", "9.9"])
 
@@ -87,6 +89,7 @@ final class QueryOrderingTests: DashboardTestCase {
     func testNewGroupsAttributeSameDayFirstsToTheLowestVersion() async throws {
         try await insertCrash(appVersion: "10.0")
         try await insertCrash(appVersion: "9.9")
+        try await Summaries.rebuildEverything(on: app.db)
         let counts = try await StatsQueries.newGroupCounts(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(counts.count, 1)
         XCTAssertEqual(counts.first?.appVersion, "9.9")

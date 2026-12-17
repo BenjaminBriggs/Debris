@@ -57,6 +57,11 @@ rotation, so no install is silently excluded forever, and each report
 carries the rate it was sampled under so the server can scale counts even
 across rate changes.
 
+Daily metrics can have a lower rate of their own (`metrics_sample_rate`),
+decided by the same roll: every install that sends metrics also sends its
+crashes. A large app keeps every crash this way and takes metrics from a
+share of its installs, which measures them as well.
+
 ## 4. Queueing (disk)
 
 Reports persist as one JSON file each under Application Support (in a
@@ -76,7 +81,16 @@ transient failure. A drain sends the oldest install-token epoch pending —
 diagnostics and metrics to their own endpoints, in batches of at most 50
 reports and 4 MB — and leaves any other epoch for a later drain, so two
 tokens never upload back to back. A report saved while a drain runs goes
-out in that drain. Requests use a session with no cookie jar or
+out in that drain.
+
+Daily metrics wait a random time, up to `metrics_upload_spread` seconds
+(default 300), so a push notification that opens an app on a million phones
+doesn't bring all their metrics in the same minute. Diagnostics never wait.
+The wait is persisted: an app closed before it ends sends the metrics the
+next time it opens. Until that upload has been tried, no report from a later
+token epoch is sent.
+
+Requests use a session with no cookie jar or
 cache, never follow redirects, and carry a fixed `User-Agent` and
 `Accept-Language`. Opting out stops the drain before its next request. The
 outcome contract:
@@ -93,6 +107,11 @@ outcome contract:
   is deleted.
 - 400 / 422 — the batch is bisected so only the report(s) the server can
   never accept are deleted.
+- 400 / 413 / 422 without the server's `{error, reason}` body — something
+  in front of the server answered, such as a proxy with a smaller body
+  limit. The batch is still split, but nothing is deleted: the first report
+  refused alone moves to the back of the queue, and the next attempt waits a
+  full interval.
 - 3xx / 401 / 403 / other 4xx — refused, a configuration problem: files
   kept for a fixed configuration, the rejection recorded for the debug UI,
   and the next attempt waits a full interval.

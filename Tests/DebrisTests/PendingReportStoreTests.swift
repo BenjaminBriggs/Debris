@@ -46,6 +46,22 @@ import Testing
         #expect(pending.isEmpty)
     }
 
+    @Test func movedReportsGoBehindTheRestUnchanged() async throws {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let reports = [makeReport(), makeReport(), makeReport()]
+        for report in reports { try await store.save(report) }
+        await store.moveToBack(reportIDs: [reports[0].reportID, UUID()])
+
+        #expect(await store.pendingReports() == [reports[1], reports[2], reports[0]])
+        // A report saved later still goes behind it, and it can be removed.
+        let later = makeReport()
+        try await store.save(later)
+        await store.remove(reportIDs: [reports[0].reportID])
+        #expect(await store.pendingReports() == [reports[1], reports[2], later])
+    }
+
     @Test func corruptFilesAreDiscarded() async throws {
         let (store, directory) = makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }

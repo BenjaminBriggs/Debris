@@ -119,10 +119,21 @@ mappers never read the source properties:
 
 - `received_on` is a DATE. Retention deletes reports after
   `RETENTION_MONTHS` (default 6) automatically — it cannot be disabled.
+  Daily metric reports go after two weeks (`METRICS_RAW_DAYS`), once they
+  have been added into daily totals.
+- Daily totals hold counts per app, day and version. Beside them the server
+  keeps one row per install token seen in the last 30 days: the last day it
+  sent metrics, the last day it crashed, its newest version, and how many
+  devices it stands for under sampling. That is how it counts users without
+  rereading a month of reports.
+- The server may store less than it is sent: metrics from a share of
+  devices, or a crash without its call stack when its group already has
+  enough that day. It never stores more.
 - API keys are stored as SHA-256 digests. The report is stored re-encoded
   from the typed wire schema (`diagnostic_raw`) for re-grouping and display —
   stronger than verbatim: any key outside this inventory is dropped at
   decode, so nothing beyond the schema can persist even if a client smuggles
   it (machine-checked by the server's negative-persistence tests).
-- Under sampling, dashboard counts are estimates scaled by 1/rate; the raw
-  rows remain exactly what clients sent.
+- Under sampling, dashboard counts are estimates scaled by 1/rate. When the
+  server itself keeps metrics from only a share of devices, the rate stored
+  with each report is the phone's times the server's.

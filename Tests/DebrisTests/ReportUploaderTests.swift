@@ -9,6 +9,11 @@ func ackBody(accepted: Int = 1, duplicates: Int = 0) -> Data {
     Data(#"{"accepted":\#(accepted),"duplicates":\#(duplicates)}"#.utf8)
 }
 
+/// DebrisServer's error body; a 400, 413 or 422 deletes a report only with it.
+func refusalBody() -> Data {
+    Data(#"{"error":true,"reason":"Refused by the test server"}"#.utf8)
+}
+
 /// URLProtocol stub replaying canned replies; records each request's URL,
 /// headers, and body.
 final class URLProtocolStub: URLProtocol {
@@ -21,7 +26,7 @@ final class URLProtocolStub: URLProtocol {
 
         init(status: Int, body: Data? = nil, headers: [String: String] = [:], redirectTo: URL? = nil) {
             self.status = status
-            self.body = body ?? ((200...299).contains(status) ? ackBody() : Data("{}".utf8))
+            self.body = body ?? ((200...299).contains(status) ? ackBody() : refusalBody())
             self.headers = headers
             self.redirectTo = redirectTo
         }
@@ -287,6 +292,63 @@ final class URLProtocolStub: URLProtocol {
         #expect(await store.count() == 0)
         #expect(result == FlushResult(
             outcome: .allAccepted, hadRejection: true, rejectionStatusCode: 413))
+    }
+
+    /// What a proxy, CDN or firewall in front of the server answers itself.
+    static let notTheServer: [String] = [
+        "",
+        "<html><head><title>413 Request Entity Too Large</title></head></html>",
+        "{}",
+        #"{"message":"Request Too Long"}"#,
+        #"{"error":"bad_request","reason":"Malformed"}"#,
+        #"{"error":false,"reason":"Malformed"}"#,
+    ]
+
+    /// Only the server can say a report is unacceptable. The same status
+    /// from something in front of it deletes nothing.
+    @Test(arguments: [400, 413, 422], notTheServer)
+    func aRefusalTheServerDidNotSendKeepsTheReport(status: Int, body: String) async throws {
+        let (uploader, store, directory) = try await makeUploader()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        URLProtocolStub.reset(replies: [.init(status: status, body: Data(body.utf8))])
+        try await seed(store)
+
+        let result = await uploader.flush()
+
+        #expect(await store.count() == 1)
+        #expect(URLProtocolStub.receivedBodies.count == 1)
+        #expect(result == FlushResult(
+            outcome: .refused, hadRejection: true, rejectionStatusCode: status))
+    }
+
+    /// A proxy with a small body limit: splitting still gets reports past
+    /// it. The one that can't pass is kept, and goes to the back so the next
+    /// drain delivers everything behind it first.
+    @Test func aReportAProxyRefusesMovesBehindTheRest() async throws {
+        let (uploader, store, directory) = try await makeUploader()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Signal 99 marks the report the proxy won't pass.
+        for signal in [11, 99, 12, 13] {
+            try await store.save(Self.report(signal: signal))
+        }
+        func signals() async -> [Int?] {
+            await store.pendingReports().map { $0.diagnostics[0].signal }
+        }
+        let proxy = URLProtocolStub.Reply(status: 413, body: Data("<html>".utf8))
+        // [11 99 12 13] 413 → [11 99] 413 → [11] 202 → [99] 413, and stop.
+        URLProtocolStub.reset(replies: [proxy, proxy, .init(status: 202), proxy])
+        #expect(await uploader.flush().outcome == .refused)
+        #expect(await signals() == [12, 13, 99])
+
+        // [12 13 99] 413 → [12] 202 → [13 99] 413 → [13] 202 → [99] 413.
+        URLProtocolStub.reset(replies: [proxy, .init(status: 202), proxy, .init(status: 202), proxy])
+        #expect(await uploader.flush().outcome == .refused)
+        #expect(await signals() == [99])
+
+        // The proxy's limit is raised: nothing was lost.
+        URLProtocolStub.reset(responseCodes: [202])
+        #expect(await uploader.flush() == FlushResult(outcome: .allAccepted))
+        #expect(await store.count() == 0)
     }
 
     @Test func retriesThenSucceeds() async throws {

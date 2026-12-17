@@ -95,6 +95,7 @@ final class UserCountsTests: XCTestCase {
         crashOnly.$app.id = other.id!
         try await crashOnly.save(on: app.db)
 
+        try await Summaries.rebuildEverything(on: app.db)
         let counts = try await StatsQueries.userCounts(on: app.db)
         let mine = try XCTUnwrap(counts[registeredApp.id!])
         XCTAssertEqual(mine.active, 7)
@@ -149,6 +150,7 @@ final class UserCountsTests: XCTestCase {
         // Group B has only token-less reports: absent from the result.
         try await makeReport(signature: "B", receivedOn: daysAgo(1), token: nil)
 
+        try await Summaries.rebuildEverything(on: app.db)
         let users = try await StatsQueries.usersPerGroup(on: app.db, signatures: ["A", "B"])
         XCTAssertEqual(users["A"], .init(estimated: 2, distinct: 2))
         XCTAssertNil(users["B"])
@@ -173,6 +175,7 @@ final class UserCountsTests: XCTestCase {
         // Hangs are not crashes: a hanging device is still crash-free.
         try await makeReport(kind: .hang, receivedOn: daysAgo(1), token: healthy, testFlight: false)
 
+        try await Summaries.rebuildEverything(on: app.db)
         let counts = try await StatsQueries.userCounts(on: app.db)
         let mine = try XCTUnwrap(counts[registeredApp.id!])
         XCTAssertEqual(mine.active, 4)
@@ -181,8 +184,8 @@ final class UserCountsTests: XCTestCase {
 
     func testVersionAdoptionSharesDistinctDevices() async throws {
         let d1 = UUID(), d2 = UUID()
-        // d1 straddles an update (counts once in the total, once per version);
-        // the beta device stays out entirely.
+        // d1 updated, so it counts under the version it runs now and once in
+        // the total; the beta device stays out entirely.
         try await makeMetrics(receivedOn: daysAgo(2), token: d1, version: "1.0.0")
         try await makeMetrics(receivedOn: daysAgo(1), token: d1, version: "1.1.0")
         try await makeMetrics(receivedOn: daysAgo(1), token: d2, version: "1.1.0")
@@ -191,10 +194,11 @@ final class UserCountsTests: XCTestCase {
         try await makeMetrics(receivedOn: daysAgo(1), token: nil, version: "1.1.0")
         try await makeMetrics(receivedOn: daysAgo(40), token: UUID(), version: "1.0.0")
 
+        try await Summaries.rebuildEverything(on: app.db)
         let adoption = try await StatsQueries.versionAdoption(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(adoption.total, 2)
         XCTAssertEqual(adoption.byVersion["1.1.0"], 2)
-        XCTAssertEqual(adoption.byVersion["1.0.0"], 1)
+        XCTAssertNil(adoption.byVersion["1.0.0"])
     }
 
     func testIngestPersistsInstallTokenFromWire() async throws {

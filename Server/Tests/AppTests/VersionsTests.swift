@@ -222,6 +222,7 @@ final class VersionsTests: XCTestCase {
             signature: "Z", receivedOn: day("2026-07-06")
         )
 
+        try await Summaries.rebuildEverything(on: app.db)
         let stats = try await StatsQueries.versionStats(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(stats.count, 2)
 
@@ -253,6 +254,7 @@ final class VersionsTests: XCTestCase {
             kind: .memoryException, signature: "M", receivedOn: day("2026-07-05")
         )
 
+        try await Summaries.rebuildEverything(on: app.db)
         let stats = try await StatsQueries.versionStats(on: app.db, appID: registeredApp.id!)
         XCTAssertEqual(stats[0].appVersion, "1.1.0")
         XCTAssertEqual(stats[0].crashes, 2)
@@ -274,6 +276,7 @@ final class VersionsTests: XCTestCase {
             signature: "C", receivedOn: day("2026-07-07")
         )
 
+        try await Summaries.rebuildEverything(on: app.db)
         let counts = try await StatsQueries.newGroupCounts(on: app.db, appID: registeredApp.id!)
         let byVersion = Dictionary(
             uniqueKeysWithValues: counts.map { ("\($0.appVersion) (\($0.buildNumber))", $0.newGroups) }

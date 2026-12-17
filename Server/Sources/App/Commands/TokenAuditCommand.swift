@@ -37,8 +37,10 @@ struct TokenAuditCommand: AsyncCommand {
             )
         }
         let crashes = rows.count(where: { $0.table == "crash_reports" })
+        let metrics = rows.count(where: { $0.table == "metrics_reports" })
         context.console.print(
-            "\(rows.count) row(s): \(crashes) crash, \(rows.count - crashes) metrics. "
+            "\(rows.count) row(s): \(crashes) crash, \(metrics) metrics, "
+                + "\(rows.count - crashes - metrics) in the list of devices seen. "
                 + "Token rotation is client-enforced (~30 days), so this is the token's full lifetime."
         )
         if signature.purge {

@@ -22,6 +22,11 @@ Global display rules:
 - Distinct-user counts and signature-scoped breakdown buckets below the
   k-suppression floor render `<5`, never exact (privacy).
 - All dates are day-coarse; breadcrumb times are offsets from session start.
+- Figures come from daily summaries. The footer says how old they are once
+  that is more than a few minutes ("Figures are from 12 minutes ago"), and
+  while a new server is still adding up its past days.
+- A page whose query runs over 30 seconds is stopped and says so (503), and
+  the rest of the dashboard keeps working.
 
 Visual language (all in `Public/styles.css` tokens, light and dark; each
 color token is a `light-dark()` pair, so the theme follows the system unless
@@ -198,7 +203,8 @@ current filters. Rows: title (sample summary), kind and state badges,
 **assignee**, 30-day trend sparkline (solid 3px pixels) with direction
 label, estimated count, distinct users (k-floored, em dash for pre-token
 clients), versions, first/last seen. Resolved and ignored rows render
-dimmed so open work reads first. Paginated at 50.
+dimmed so open work reads first. Paginated at 50. A search shows each
+matching group with its full count, not just the reports that matched.
 
 ## All crashes — `/dashboard/crashes?app=<id>`
 
@@ -228,7 +234,9 @@ this build's binaries lack symbol maps, and a **Download JSON** link
 (`/dashboard/crashes/<id>/diagnostic.json`, an attachment named
 `crash-<id>.json`) with the `debris-symbols symbolicate` command that names
 the frames from the build's archive on the developer's machine. Collapsed
-**raw diagnostic JSON**.
+**raw diagnostic JSON**. A report stored without its stack
+(`STACKS_PER_GROUP_PER_DAY`) says so and links to its group, whose sample
+has one.
 
 ## Group detail — `/dashboard/groups/<signature>?app=<id>`
 
@@ -244,7 +252,8 @@ and Reopen. Resolving without a version means resolved for good; the ingest
 regression flip preserves the workflow fields. **Sample call stack** of the
 most recent occurrence (symbolicated, linked to its full detail) — directly
 under triage, since it's what a fix starts from. **By app version / OS /
-device charts**, k-floored. **Recent occurrences** table (received date as
+device charts**, k-floored, drawn from the newest 10,000 reports of a group
+that has more, which the page then says. **Recent occurrences** table (received date as
 the link, then version / OS / device), paginated, app scope carried.
 
 ## Releases (versions) — `/dashboard/apps/<id>/versions`
@@ -254,7 +263,7 @@ last-seen first, paginated: a **channel** column from the SDK flag on each
 report (a version shows only TestFlight while it's beta-only and gains Prod
 once App Store builds report in), crashes, OOMs (counted separately), hangs,
 distinct groups, groups that first appeared in that version, adoption
-(device share of distinct production tokens), release date (stamped by the
+(share of production devices whose latest version it is), release date (stamped by the
 first `debris-symbols` upload or set manually — admin form), and **symbols
 coverage** (uploaded binary count, or a "no maps" badge). The latest
 release carries a solid moss `latest` pill; a TestFlight-only version
@@ -286,7 +295,8 @@ gated on a climbing trend), linked into the app-scoped group pages.
 App management. Shows per app: report count, registration date, links to
 Releases/Metrics/Overview, **wire-schema rejection warnings** (fielded
 builds whose submissions the server 422s), uploaded symbol maps, and the
-admin controls: sampling percent, **Rotate key** (ingest `dbr_…`),
+admin controls: sampling percent for all reports and, optionally, a lower one
+for daily metrics alone, **Rotate key** (ingest `dbr_…`),
 **Rotate symbols key** (CI-side `dbrs_…`), and a **symbols upload** form
 accepting `debris-symbols --output` JSON. Registration form (admin) at the
 top. Keys and the generated `DebrisConfig.plist` are shown **once** on a
@@ -303,7 +313,9 @@ removed.
 Operational state that otherwise lives only in logs: the last retention
 purge's outcome (day-coarse date, per-purge counts, failure text when it
 failed — a nightly-failing purge is a retention-promise incident), the
-configured retention window and ingest quota, and the **admin activity**
+configured retention window, ingest quota, share of metrics and number of
+call stacks stored, the **daily summaries** (when they were last brought up
+to date, how often that happens, and any past days still to add up), and the **admin activity**
 audit table (actor, action, target, day-coarse date; latest 200).
 
 ## CSV exports

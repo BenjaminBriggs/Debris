@@ -75,13 +75,72 @@ enum Retention {
             table: "metrics_reports", olderThanDays: days, batchRows: batchRows, on: database)
     }
 
+    /// How long raw metric reports stay (`METRICS_RAW_DAYS`) once the day
+    /// they arrived on has been added up. Pages read the daily totals, so
+    /// after two weeks the rows behind them would only take up space: they
+    /// are nine tenths of what a big app stores.
+    static let defaultRawMetricsDays = 14
+    static let minimumRawMetricsDays = 2
+
+    static func rawMetricsDays(
+        _ raw: String? = Environment.get("METRICS_RAW_DAYS"), retentionDays: Int
+    ) -> Int {
+        let days = raw.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? defaultRawMetricsDays
+        return min(max(days, minimumRawMetricsDays), retentionDays)
+    }
+
+    /// Deletes raw metric reports past `METRICS_RAW_DAYS`, whole days at a
+    /// time and only days whose totals are final. The day is marked first:
+    /// from then on a rebuild leaves its totals alone, so stopping halfway
+    /// through a delete can't lower them.
+    @discardableResult
+    static func purgeRawMetrics(
+        olderThanDays days: Int, batchRows: Int = purgeBatchRows, on database: any Database
+    ) async throws -> Int {
+        guard let sql = database as? SQLDatabase else {
+            throw Abort(.internalServerError, reason: "Retention requires a SQL database")
+        }
+        struct Day: Decodable { let day: Date }
+        let closed = try await sql.raw(
+            """
+            SELECT day FROM summary_days s
+            WHERE closed AND day < \(bind: cutoff(olderThanDays: days))
+              AND (raw_metrics OR EXISTS (SELECT 1 FROM metrics_reports m WHERE m.received_on = s.day))
+            ORDER BY day
+            """
+        ).all(decoding: Day.self).map(\.day)
+        var total = 0
+        for day in closed {
+            // Under the summaries' lock: a rebuild of this day that had
+            // deleted its totals would find the mark and not put them back.
+            try await database.transaction { database in
+                guard let sql = database as? SQLDatabase else { return }
+                try await Summaries.lockForWriting(sql)
+                try await sql.raw(
+                    "UPDATE summary_days SET raw_metrics = FALSE WHERE day = (\(bind: day))::date"
+                ).run()
+            }
+            total += try await deleteInBatches(
+                table: "metrics_reports", where: "received_on = (\(bind: day))::date",
+                batchRows: batchRows, on: database)
+        }
+        return total
+    }
+
     /// `table` is a compile-time constant from the two callers above, never
     /// user input. Each loop iteration is its own statement (autocommit), so
     /// a huge backlog never holds one long transaction.
     private static func purge(
         table: String, olderThanDays days: Int, batchRows: Int, on database: any Database
     ) async throws -> Int {
-        let cutoff = cutoff(olderThanDays: days)
+        try await deleteInBatches(
+            table: table, where: "received_on < \(bind: cutoff(olderThanDays: days))",
+            batchRows: batchRows, on: database)
+    }
+
+    private static func deleteInBatches(
+        table: String, where condition: SQLQueryString, batchRows: Int, on database: any Database
+    ) async throws -> Int {
         guard let sql = database as? SQLDatabase else {
             throw Abort(.internalServerError, reason: "Retention requires a SQL database")
         }
@@ -92,7 +151,7 @@ enum Retention {
                 """
                 WITH doomed AS (
                     SELECT id FROM \(ident: table)
-                    WHERE received_on < \(bind: cutoff)
+                    WHERE \(condition)
                     LIMIT \(bind: batchRows)
                 ), deleted AS (
                     DELETE FROM \(ident: table)
@@ -146,6 +205,14 @@ enum Retention {
     ) async {
         var reports = 0, metrics = 0, sessions = 0
         var failures: [String] = []
+        // Before anything is deleted, so every day that is about to lose its
+        // raw rows has its totals.
+        do {
+            try await SummaryRefresher.refresh(on: database, logger: logger)
+        } catch {
+            failures.append("summaries: \(PrivacyErrorMiddleware.loggable(error))")
+            logger.error("Daily summaries failed: \(PrivacyErrorMiddleware.loggable(error))")
+        }
         do {
             reports = try await purgeReports(olderThanDays: days, on: database)
             logger.info(
@@ -157,12 +224,23 @@ enum Retention {
         }
         do {
             metrics = try await purgeMetricsReports(olderThanDays: days, on: database)
+            let rawDays = rawMetricsDays(retentionDays: days)
+            let raw = try await purgeRawMetrics(olderThanDays: rawDays, on: database)
+            metrics += raw
             logger.info(
-                "Retention purge removed \(metrics) metric reports older than \(months) months (\(days) days)"
+                "Retention purge removed \(metrics) metric reports, \(raw) of them past \(rawDays) days with their day already added up"
             )
         } catch {
             failures.append("metrics: \(String(reflecting: error))")
             logger.error("Metrics retention purge failed: \(String(reflecting: error))")
+        }
+        do {
+            let summaries = try await Summaries.purge(
+                before: cutoff(olderThanDays: days), on: database)
+            logger.info("Summary purge removed \(summaries) rows")
+        } catch {
+            failures.append("summaries: \(PrivacyErrorMiddleware.loggable(error))")
+            logger.error("Summary purge failed: \(PrivacyErrorMiddleware.loggable(error))")
         }
         do {
             sessions = try await purgeExpiredSessions(on: database)
@@ -262,9 +340,11 @@ enum Retention {
         let row = try await sql.raw(
             """
             WITH deleted AS (
+                DELETE FROM ingest_quota_shards WHERE day < \(bind: cutoff) RETURNING 1
+            ), unused AS (
                 DELETE FROM ingest_quotas WHERE day < \(bind: cutoff) RETURNING 1
             )
-            SELECT COUNT(*)::INT AS count FROM deleted
+            SELECT ((SELECT COUNT(*) FROM deleted) + (SELECT COUNT(*) FROM unused))::INT AS count
             """
         ).first(decoding: CountRow.self)
         return row?.count ?? 0
@@ -314,6 +394,11 @@ enum Retention {
                   SELECT 1 FROM metrics_reports mr
                   WHERE mr.app_id = sm.app_id AND mr.app_version = sm.app_version
                     AND mr.received_on >= \(bind: cutoff)
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM metrics_daily md
+                  WHERE md.app_id = sm.app_id AND md.app_version = sm.app_version
+                    AND md.day >= \(bind: cutoff)
               )
             RETURNING 1
             """,

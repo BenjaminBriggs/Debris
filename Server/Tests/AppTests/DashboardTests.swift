@@ -1828,6 +1828,7 @@ final class DashboardTests: XCTestCase {
             }
         }
 
+        try await Summaries.rebuildEverything(on: app.db)
         let capped = try await StatsQueries.osVersionCounts(on: app.db, major: false)
         XCTAssertEqual(capped.count, 12)
         let all = try await StatsQueries.osVersionCounts(on: app.db, major: false, limit: nil)
@@ -1858,6 +1859,7 @@ final class DashboardTests: XCTestCase {
             submission.reports[0].isTestFlightApp = false
         }
 
+        try await Summaries.rebuildEverything(on: app.db)
         let latest = try await StatsQueries.latestVersions(on: app.db)
         XCTAssertEqual(latest[registered.id!], "10.0")
 
@@ -1892,6 +1894,7 @@ final class DashboardTests: XCTestCase {
             submission.reports[0].appVersion = "2.0"
         }
 
+        try await Summaries.rebuildEverything(on: app.db)
         let latest = try await StatsQueries.latestVersions(on: app.db)
         XCTAssertEqual(latest[registered.id!], "2.0")
     }

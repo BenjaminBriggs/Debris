@@ -173,6 +173,7 @@ final class TrendStatsTests: XCTestCase {
         // Outside the 30-day window: never returned.
         try await makeReport(app: registeredApp, signature: "A", receivedOn: daysAgo(40))
 
+        try await Summaries.rebuildEverything(on: app.db)
         let rows = try await StatsQueries.perGroupDailyCounts(
             on: app.db, signatures: ["A", "B"]
         )
@@ -198,6 +199,7 @@ final class TrendStatsTests: XCTestCase {
         try await makeReport(app: registeredApp, receivedOn: daysAgo(1))
         try await makeReport(app: other, receivedOn: daysAgo(3))
 
+        try await Summaries.rebuildEverything(on: app.db)
         let rows = try await StatsQueries.perAppDailyCounts(on: app.db)
         let mine = rows.filter { $0.appID == registeredApp.id }
         XCTAssertEqual(mine.count, 1)
@@ -212,6 +214,7 @@ final class TrendStatsTests: XCTestCase {
         try await makeReport(app: registeredApp, kind: .crash, receivedOn: daysAgo(1), testFlight: true)
         try await makeReport(app: registeredApp, kind: .memoryException, receivedOn: daysAgo(2), testFlight: true)
 
+        try await Summaries.rebuildEverything(on: app.db)
         let rows = try await StatsQueries.crashOOMCounts(on: app.db)
             .filter { $0.appID == registeredApp.id }
         let production = rows.first { $0.isTestFlight == false }

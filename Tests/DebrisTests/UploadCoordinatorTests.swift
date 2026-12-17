@@ -24,11 +24,13 @@ final class CoordinatorURLProtocolStub: URLProtocol {
     private static let lock = NSLock()
 
     static func reset(
-        responseCodes: [Int], gateFirstRequest: Bool = false, retryAfter: String = "0.01"
+        responseCodes: [Int], gateFirstRequest: Bool = false, retryAfter: String = "0.01",
+        foreignErrorBody: Data? = nil
     ) {
         lock.lock()
         defer { lock.unlock() }
         self.responseCodes = responseCodes
+        self.foreignErrorBody = foreignErrorBody
         self.retryAfter = retryAfter
         receivedURLs = []
         gate = gateFirstRequest ? DispatchSemaphore(value: 0) : nil
@@ -66,6 +68,15 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         return responseCodes.isEmpty ? 500 : responseCodes.removeFirst()
     }
 
+    /// When set, errors carry this instead of the server's error body.
+    nonisolated(unsafe) private static var foreignErrorBody: Data?
+
+    private static func body(for code: Int) -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return (200...299).contains(code) ? ackBody() : foreignErrorBody ?? refusalBody()
+    }
+
     private static func record(url: URL?) {
         lock.lock()
         defer { lock.unlock() }
@@ -90,7 +101,7 @@ final class CoordinatorURLProtocolStub: URLProtocol {
             headerFields: (429...599).contains(code) ? ["Retry-After": Self.currentRetryAfter()] : nil
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: (200...299).contains(code) ? ackBody() : Data("{}".utf8))
+        client?.urlProtocol(self, didLoad: Self.body(for: code))
         client?.urlProtocolDidFinishLoading(self)
     }
 
@@ -117,7 +128,9 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         interval: TimeInterval = 3600,
         now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_752_000_000) },
         directory: URL? = nil,
-        jitter: @escaping @Sendable () -> Double = { 1 }
+        jitter: @escaping @Sendable () -> Double = { 1 },
+        metricsSpread: TimeInterval = 0,
+        spreadRoll: @escaping @Sendable () -> Double = { 0.5 }
     ) -> Harness {
         let directory = directory ?? FileManager.default.temporaryDirectory
             .appending(component: "debris-coordinator-tests-\(UUID().uuidString)")
@@ -148,8 +161,10 @@ final class CoordinatorURLProtocolStub: URLProtocol {
             ),
             status: status,
             interval: interval,
+            metricsSpread: metricsSpread,
             now: now,
-            jitter: jitter
+            jitter: jitter,
+            spreadRoll: spreadRoll
         )
         return Harness(
             coordinator: coordinator,
@@ -530,6 +545,260 @@ final class CoordinatorURLProtocolStub: URLProtocol {
         #expect(CoordinatorURLProtocolStub.receivedURLCount() == 4)
         #expect(await harness.diagnosticsStore.count() == 0)
         #expect(await harness.metricsStore.count() == 0)
+    }
+
+    /// A crash a proxy won't pass stays queued after its token rotates. It
+    /// must not hold back the next token's metrics for good.
+    @Test func aReportAProxyRefusesDoesNotHoldBackTheNextEpoch() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 3600, now: { clock.now })
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(
+            responseCodes: [413, 202, 413], foreignErrorBody: Data("<html>".utf8))
+        let old = UUID(), new = UUID()
+        try await seedDiagnostic(harness.diagnosticsStore, token: old)
+        try await seedMetrics(harness.metricsStore, token: new)
+
+        // Refused by the proxy: kept, and recorded as a rejection.
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.diagnosticsStore.count() == 1)
+        #expect(await harness.metricsStore.count() == 1)
+        #expect(await harness.status.lastUploadOutcome()?.category == .rejected)
+
+        // The next drain takes the new token's metrics, and only those.
+        clock.advance(by: 3601)
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.metricsStore.count() == 0)
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 2)
+
+        // Then the crash gets another try.
+        clock.advance(by: 3601)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 3)
+        #expect(await harness.diagnosticsStore.count() == 1)
+    }
+
+    // MARK: - Spread metrics
+
+    private static let reports = "https://crash.example.com/api/v1/reports"
+    private static let metrics = "https://crash.example.com/api/v1/metrics"
+
+    /// A push notification opens an app everywhere in the same minute: its
+    /// crashes may arrive together, its daily metrics needn't.
+    @Test func metricsWaitTheirRandomTimeAndDiagnosticsDoNot() async throws {
+        let start = Date(timeIntervalSince1970: 1_752_000_000)
+        let clock = TestClock(start)
+        let harness = makeHarness(interval: 86_400, now: { clock.now }, metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202, 202, 202])
+        let token = UUID()
+        try await seedDiagnostic(harness.diagnosticsStore, token: token)
+        try await seedMetrics(harness.metricsStore, token: token)
+
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLs.map(\.absoluteString) == [Self.reports])
+        #expect(await harness.metricsStore.count() == 1)
+        #expect(await harness.status.deferredMetrics()
+            == .init(drainDate: start, sendAfter: start.addingTimeInterval(150), token: token))
+
+        // Not yet, and the next trigger doesn't roll again.
+        clock.advance(by: 149)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+
+        // Then they go, though the interval is a day and the diagnostics
+        // have just used it. The relaunch stands in for a user who closed
+        // the app before its metrics' turn came.
+        clock.advance(by: 2)
+        let relaunched = makeHarness(
+            interval: 86_400, now: { clock.now }, directory: harness.directory,
+            metricsSpread: 300)
+        await relaunched.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLs.map(\.absoluteString)
+            == [Self.reports, Self.metrics])
+        #expect(await relaunched.metricsStore.count() == 0)
+        #expect(await relaunched.status.deferredMetrics() == nil)
+        // The clock counts from the drain they were part of.
+        #expect(await relaunched.status.lastDrainDate() == start)
+    }
+
+    /// The app was closed before its metrics' turn. The next day's launch
+    /// sends them, and a crash delivered a moment later still goes then.
+    @Test func yesterdaysMetricsDoNotUseUpTodaysDrain() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 86_400, now: { clock.now }, metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202, 202])
+        let token = UUID()
+        try await seedMetrics(harness.metricsStore, token: token)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 0)
+
+        clock.advance(by: 86_400)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLs.map(\.absoluteString) == [Self.metrics])
+
+        try await seedDiagnostic(harness.diagnosticsStore, token: token)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLs.map(\.absoluteString)
+            == [Self.metrics, Self.reports])
+    }
+
+    /// Only the metrics endpoint is failing, and the token has rotated: the
+    /// new token's crash takes the next drain.
+    @Test func metricsThatKeepFailingDoNotHoldBackCrashes() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 0, now: { clock.now }, metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [503, 202], retryAfter: "240")
+        try await seedMetrics(harness.metricsStore, token: UUID())
+        await harness.coordinator.drainIfDue()
+        clock.advance(by: 151)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+
+        try await seedDiagnostic(harness.diagnosticsStore, token: UUID())
+        clock.advance(by: 241)
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.diagnosticsStore.count() == 0)
+        #expect(await harness.metricsStore.count() == 1)
+    }
+
+    /// Both MetricKit streams deliver at launch: a crash saved while the
+    /// drain is putting the metrics off goes in that drain.
+    @Test func aCrashSavedWhileMetricsArePutOffGoesAtOnce() async throws {
+        let token = UUID()
+        let harness = makeHarness(interval: 86_400, metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202, 202], gateFirstRequest: true)
+        try await seedDiagnostic(harness.diagnosticsStore, token: token)
+        try await seedMetrics(harness.metricsStore, token: token)
+        let drain = Task { await harness.coordinator.drainIfDue() }
+        let deadline = Date().addingTimeInterval(10)
+        while CoordinatorURLProtocolStub.receivedURLCount() == 0 {
+            try #require(Date() < deadline, "the drain never issued a request")
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        try await seedDiagnostic(harness.diagnosticsStore, token: token)
+        await harness.coordinator.drainIfDue()
+        CoordinatorURLProtocolStub.openGate()
+        await drain.value
+        #expect(await harness.diagnosticsStore.count() == 0)
+        #expect(await harness.metricsStore.count() == 1)
+    }
+
+    /// With nowhere to note the wait, every drain would pick a new one.
+    @Test func metricsGoAtOnceWhenTheWaitCannotBeSaved() async throws {
+        let harness = makeHarness(metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202])
+        try await seedMetrics(harness.metricsStore, token: UUID())
+        // A file where the status directory should be.
+        try Data().write(to: harness.directory.appending(component: "status"))
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.metricsStore.count() == 0)
+    }
+
+    /// The running app sends them itself when the wait is over.
+    @Test func aRunningAppSendsItsMetricsWithoutAnotherTrigger() async throws {
+        let harness = makeHarness(
+            interval: 86_400, now: { Date() }, metricsSpread: 300, spreadRoll: { 0 })
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202])
+        try await seedMetrics(harness.metricsStore, token: UUID())
+
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 0)
+        let deadline = Date().addingTimeInterval(10)
+        while await harness.metricsStore.count() > 0 {
+            try #require(Date() < deadline, "the metrics never went")
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        #expect(CoordinatorURLProtocolStub.receivedURLs.map(\.absoluteString) == [Self.metrics])
+    }
+
+    /// The one-epoch rule holds across the wait: until the old token's
+    /// metrics have gone, nothing carrying its successor does.
+    @Test func waitingMetricsKeepDrainsOnTheirEpoch() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 0, now: { clock.now }, metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202, 202, 202, 202])
+        let old = UUID(), new = UUID()
+        try await seedDiagnostic(harness.diagnosticsStore, token: old)
+        try await seedMetrics(harness.metricsStore, token: old)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+
+        try await seedDiagnostic(harness.diagnosticsStore, token: new)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+
+        clock.advance(by: 151)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLs.map(\.absoluteString)
+            == [Self.reports, Self.metrics])
+        #expect(await harness.diagnosticsStore.count() == 1)
+
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 3)
+        #expect(await harness.diagnosticsStore.count() == 0)
+    }
+
+    /// A full server gets them after the backoff, not a day later, and
+    /// spread out again.
+    @Test func metricsThatFailAreDueAgainAfterTheBackoff() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_752_000_000))
+        let harness = makeHarness(interval: 86_400, now: { clock.now }, metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [503, 202], retryAfter: "240")
+        try await seedMetrics(harness.metricsStore, token: UUID())
+        await harness.coordinator.drainIfDue()
+        clock.advance(by: 151)
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+        #expect(await harness.metricsStore.count() == 1)
+
+        clock.advance(by: 200)
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.status.deferredMetrics() == nil)
+
+        clock.advance(by: 41)
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.status.deferredMetrics() != nil)
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+        clock.advance(by: 151)
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.metricsStore.count() == 0)
+        #expect(await harness.status.deferredMetrics() == nil)
+    }
+
+    /// A clock set back leaves a date that may be years off.
+    @Test func aWaitLongerThanTheSpreadIsIgnored() async throws {
+        let start = Date(timeIntervalSince1970: 1_752_000_000)
+        let harness = makeHarness(interval: 86_400, now: { start }, metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202])
+        let token = UUID()
+        try await seedMetrics(harness.metricsStore, token: token)
+        await harness.status.setDeferredMetrics(
+            .init(drainDate: start, sendAfter: start.addingTimeInterval(86_400), token: token))
+        await harness.coordinator.drainIfDue()
+        #expect(CoordinatorURLProtocolStub.receivedURLCount() == 1)
+    }
+
+    /// Metrics purged while they waited must not hold anything else back.
+    @Test func aWaitForMetricsThatAreGoneEnds() async throws {
+        let start = Date(timeIntervalSince1970: 1_752_000_000)
+        let harness = makeHarness(interval: 0, now: { start }, metricsSpread: 300)
+        defer { harness.cleanUp() }
+        CoordinatorURLProtocolStub.reset(responseCodes: [202])
+        await harness.status.setDeferredMetrics(
+            .init(drainDate: start, sendAfter: start.addingTimeInterval(100), token: UUID()))
+        try await seedDiagnostic(harness.diagnosticsStore, token: UUID())
+        await harness.coordinator.drainIfDue()
+        #expect(await harness.diagnosticsStore.count() == 0)
+        #expect(await harness.status.deferredMetrics() == nil)
     }
 
     // MARK: - Redrain

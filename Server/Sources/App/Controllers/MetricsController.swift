@@ -20,9 +20,12 @@ struct MetricsController: RouteCollection {
     /// overflow SQL-side aggregation.
     static let maxCountValue = 100_000_000
 
+    let gate: IngestGate
+    var storedShare = IngestThinning.metricsRate()
+
     func boot(routes: RoutesBuilder) throws {
         let api = routes.grouped("api", "v1")
-        api.grouped(APIKeyAuthenticator()).post("metrics", use: ingest)
+        api.grouped(APIKeyAuthenticator(gate: gate)).post("metrics", use: ingest)
     }
 
     struct IngestResponse: Content {
@@ -32,6 +35,10 @@ struct MetricsController: RouteCollection {
 
     @Sendable
     func ingest(_ req: Request) async throws -> Response {
+        try await gate.run { try await store(req) }
+    }
+
+    private func store(_ req: Request) async throws -> Response {
         guard let app = req.authenticatedApp else {
             throw Abort(.unauthorized)
         }
@@ -141,7 +148,16 @@ struct MetricsController: RouteCollection {
             )
         }
 
-        let rows = try submission.reports.map {
+        let kept = submission.reports.compactMap { report -> MetricsReport? in
+            guard case .keep(let rate) = IngestThinning.verdict(
+                clientRate: report.sampleRate, token: report.installToken,
+                reportID: report.reportID, serverRate: storedShare
+            ) else { return nil }
+            var report = report
+            report.sampleRate = rate
+            return report
+        }
+        let rows = try kept.map {
             try Self.prepare(MetricsReportModel(report: $0, appID: app.id))
         }
         guard let sql = req.db as? SQLDatabase else {
@@ -198,11 +214,12 @@ struct MetricsController: RouteCollection {
             return inserted.count
         } }
         let duplicates = rows.count - accepted
+        let thinned = submission.reports.count - rows.count
 
         let response = Response(status: .accepted)
         try response.content.encode(
             IngestResponse(
-                accepted: accepted,
+                accepted: accepted + thinned,
                 duplicates: duplicates
             )
         )

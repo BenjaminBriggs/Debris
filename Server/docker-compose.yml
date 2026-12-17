@@ -86,8 +86,8 @@ services:
       timeout: 5s
       retries: 5
 
-  # Daily pg_dump into the backup_data volume, pruned on the retention
-  # window (dump archives are the retention leak — see deploy/backup.sh).
+  # Daily pg_dump into the backup_data volume, 7 daily and 4 weekly (dump
+  # archives are the retention leak — see deploy/backup.sh).
   # Restore rehearsal is documented in README ▸ Backups.
   backup:
     image: postgres:17

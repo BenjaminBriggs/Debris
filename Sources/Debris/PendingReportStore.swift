@@ -38,19 +38,24 @@ actor PendingStore<Report: Codable & Sendable> {
         self.maxBytes = maxBytes
     }
 
-    func save(_ report: Report) throws {
-        try ensureDirectory()
-        // Millisecond prefix makes FIFO order intrinsic to the name; mtime
-        // has coarse granularity and ties nondeterministically. Bumping past
-        // the previous stamp keeps prefixes strictly increasing when several
-        // reports land within one millisecond — otherwise the tie would fall
-        // to the UUID portion of the name and eviction could drop the wrong
-        // (newer) report.
+    /// The name of a file at the back of the queue.
+    ///
+    /// Millisecond prefix makes FIFO order intrinsic to the name; mtime has
+    /// coarse granularity and ties nondeterministically. Bumping past the
+    /// previous stamp keeps prefixes strictly increasing when several reports
+    /// land within one millisecond — otherwise the tie would fall to the UUID
+    /// portion of the name and eviction could drop the wrong (newer) report.
+    private func nextURL(for reportID: UUID) -> URL {
         let now = UInt64(max(0, Date().timeIntervalSince1970) * 1000)
         let milliseconds = max(now, lastTimestampMilliseconds + 1)
         lastTimestampMilliseconds = milliseconds
-        let name = String(format: "%013llu", milliseconds) + "-\(id(report).uuidString).json"
-        let url = directory.appending(component: name)
+        let name = String(format: "%013llu", milliseconds) + "-\(reportID.uuidString).json"
+        return directory.appending(component: name)
+    }
+
+    func save(_ report: Report) throws {
+        try ensureDirectory()
+        let url = nextURL(for: id(report))
         let data = try CrashReportCoding.encoder().encode(report)
         #if os(iOS)
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -91,6 +96,18 @@ actor PendingStore<Report: Codable & Sendable> {
         for url in pendingFilesOldestFirst()
         where names.contains(where: { url.lastPathComponent.contains($0) }) {
             try? fileManager.removeItem(at: url)
+        }
+    }
+
+    /// Puts reports behind everything else queued, so one that can't get past
+    /// a proxy doesn't hold up the rest. Best effort: a file that can't be
+    /// renamed keeps its place.
+    func moveToBack(reportIDs: [UUID]) {
+        for reportID in reportIDs {
+            guard let url = pendingFilesOldestFirst().first(where: {
+                $0.lastPathComponent.contains(reportID.uuidString)
+            }) else { continue }
+            try? fileManager.moveItem(at: url, to: nextURL(for: reportID))
         }
     }
 

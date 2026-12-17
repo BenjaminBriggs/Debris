@@ -45,7 +45,10 @@ final class IngestLimitsTests: DashboardTestCase {
     func storedQuota() async throws -> IngestQuota.Usage? {
         let sql = try XCTUnwrap(app.db as? SQLDatabase)
         return try await sql.raw(
-            "SELECT rows, bytes FROM ingest_quotas WHERE app_id = \(bind: registeredApp.id!)"
+            """
+            SELECT sum(rows)::bigint AS rows, sum(bytes)::bigint AS bytes
+            FROM ingest_quota_shards WHERE app_id = \(bind: registeredApp.id!) GROUP BY app_id
+            """
         ).first(decoding: IngestQuota.Usage.self)
     }
 

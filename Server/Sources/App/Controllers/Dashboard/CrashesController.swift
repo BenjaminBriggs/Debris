@@ -45,7 +45,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         // A single-app screen: the explicit ?app=, or the only registered
         // app; with several apps and no scope, back to the Overview (the app
         // switcher) — two apps at "1.2.0" must never interleave.
-        let navApps = try await navAppList(on: req.db)
+        let navApps = try await navAppList(on: req.dashboardDB)
         guard let appID = resolvedAppScope(req, navApps: navApps) else {
             return req.redirect(to: "/dashboard")
         }
@@ -69,6 +69,14 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         // not 500 the whole list.
         var conditions: [SQLQueryString] = ["cr.app_id = \(bind: appID)"]
         if search.isEmpty == false {
+            // The groups that match, then the reports within them that do:
+            // reading every report's text took minutes on a big app.
+            let signatures = try await StatsQueries.signatures(
+                matching: search, appID: appID, on: req.dashboardDB)
+            conditions.append(
+                signatures.contains("")
+                    ? "(cr.signature IS NULL OR cr.signature = ANY(\(bind: signatures)))"
+                    : "cr.signature = ANY(\(bind: signatures))")
             conditions.append(StatsQueries.searchClause(
                 pattern: StatsQueries.searchPattern(search), table: "cr"))
         }
@@ -94,7 +102,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         // an OFFSET.
         let page = try await CrashSummaryPage.fetch(
             where: conditions, after: after, before: before,
-            size: DashboardController.pageSize, on: req.db
+            size: DashboardController.pageSize, on: req.dashboardDB
         )
 
         // Values originate from client-submitted appVersion; percent-encode so
@@ -110,11 +118,9 @@ struct CrashesController: RouteCollection, DashboardHelpers {
 
         // Filter options and the by-kind chart follow the app scope, so a
         // scoped page never offers another app's versions.
-        let versions = try await StatsQueries.countsByColumn(
-            on: req.db, column: "app_version", appID: appID)
-        let devices = try await StatsQueries.countsByColumn(
-            on: req.db, column: "device_model", appID: appID)
-        let byKind = try await StatsQueries.countsByKind(on: req.db, appID: appID)
+        let versions = try await StatsQueries.countsByVersion(on: req.dashboardDB, appID: appID)
+        let devices = try await StatsQueries.countsByDevice(on: req.dashboardDB, appID: appID)
+        let byKind = try await StatsQueries.countsByKind(on: req.dashboardDB, appID: appID)
 
         let context = CrashListContext(
             crashes: page.rows.map(crashRow),
@@ -249,6 +255,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         /// generic "upload symbol maps" hint.
         let missingSymbols: [String]
         let buildLabel: String
+        let stackOmitted: Bool
         let rawJSON: String
         let activeTab: String
         let navApps: [NavApp]
@@ -261,7 +268,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
     func crashDetail(_ req: Request) async throws -> View {
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let model = try await CrashReportModel.find(id, on: req.db)
+            let model = try await CrashReportModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }
@@ -270,7 +277,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
         let rawJSON = String(data: try Self.diagnosticJSON(raw), encoding: .utf8) ?? "{}"
 
         let stacks = try await Self.symbolicatedStacks(
-            for: model, cache: req.application.symbolicationCache, on: req.db)
+            for: model, cache: req.application.symbolicationCache, on: req.dashboardDB)
 
         let context = CrashDetailContext(
             id: model.id?.uuidString ?? "",
@@ -305,9 +312,10 @@ struct CrashesController: RouteCollection, DashboardHelpers {
                 .map { ContextPair(key: $0.key, value: $0.value) },
             missingSymbols: stacks.missingSymbols,
             buildLabel: "\(model.appVersion) (\(model.buildNumber))",
+            stackOmitted: model.stackOmitted,
             rawJSON: rawJSON,
             activeTab: "crashes",
-            navApps: try await navAppList(on: req.db),
+            navApps: try await navAppList(on: req.dashboardDB),
             selectedAppID: model.$app.id.uuidString,
             email: req.dashboardEmail,
             csrfToken: req.csrfToken()
@@ -330,7 +338,7 @@ struct CrashesController: RouteCollection, DashboardHelpers {
     func crashDiagnosticJSON(_ req: Request) async throws -> Response {
         guard
             let id = req.parameters.get("id", as: UUID.self),
-            let model = try await CrashReportModel.find(id, on: req.db)
+            let model = try await CrashReportModel.find(id, on: req.dashboardDB)
         else {
             throw Abort(.notFound)
         }

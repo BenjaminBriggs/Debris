@@ -7,11 +7,13 @@ enum FlushOutcome: Sendable, Equatable {
     /// The queue was empty; no request was made.
     case nothingPending
     /// Every pending report left the queue — accepted by the server, or
-    /// deleted because it alone could never be accepted (400/422/413).
+    /// deleted because the server said it alone could never be accepted
+    /// (400/422/413).
     case allAccepted
-    /// The server refused the request itself (3xx, 401, 403, other 4xx) —
-    /// a configuration problem, not a bad report. Reports stay queued;
-    /// retrying before the next interval can't help.
+    /// The request itself was refused: 3xx, 401, 403, another 4xx, or a
+    /// 400/422/413 the server didn't send. A configuration problem, not a
+    /// bad report. Reports stay queued; retrying before the next interval
+    /// can't help.
     case refused
     /// A transient failure somewhere in the drain; undelivered reports stay
     /// queued for a later flush.
@@ -79,6 +81,11 @@ enum UploadHeaders {
 ///   is still too large is deleted.
 /// - 400/422: the batch is bisected so only the reports the server can never
 ///   accept are deleted, never their batch-mates.
+/// - 400/413/422 without the server's `{error, reason}` body: something in
+///   front of it (a proxy's body limit, a firewall) answered. The batch is
+///   still split, which may get reports through, but nothing is deleted: the
+///   single report it stops at moves to the back of the queue and the drain
+///   ends.
 /// - 408, 429, 5xx, network error: transient → keep, retry later.
 /// - 3xx, 401, 403, other 4xx: refused — a configuration problem → keep
 ///   (the queue cap bounds them), record the rejection, stop the drain.
@@ -181,6 +188,10 @@ actor BatchUploader<Report: Codable & Sendable> {
         await store.pendingEntries().first.map { UploadEpoch(token: token($0.report)) }
     }
 
+    func hasPending(epoch: UploadEpoch) async -> Bool {
+        await store.pendingEntries().contains { token($0.report) == epoch.token }
+    }
+
     private func flushOnce(epoch: UploadEpoch?) async -> FlushResult {
         let entries = await store.pendingEntries()
         guard entries.isEmpty == false else { return FlushResult(outcome: .nothingPending) }
@@ -246,8 +257,8 @@ actor BatchUploader<Report: Codable & Sendable> {
     }
 
     /// Sends `reports`, splitting on 413 and bisecting on 400/422, removing
-    /// what the server took and what it can never take. Returns false when
-    /// the drain must stop (transient failure, refusal, or opt-out).
+    /// what the server took and what it says it can never take. Returns false
+    /// when the drain must stop (transient failure, refusal, or opt-out).
     private func deliver(
         _ reports: [Report], session: URLSession, into result: inout FlushResult
     ) async -> Bool {
@@ -256,8 +267,21 @@ actor BatchUploader<Report: Codable & Sendable> {
             await store.remove(reportIDs: reports.map(id))
             result.outcome = FlushResult.combine(result.outcome, .allAccepted)
             return true
-        case .unacceptable(let statusCode):
+        case .unacceptable(let statusCode, let isFinal):
             guard reports.count > 1 else {
+                guard isFinal else {
+                    logger.error("""
+                        Something in front of the server refused a report with \
+                        HTTP \(statusCode ?? 0, privacy: .public); keeping it queued — \
+                        check the body limit and rules of any proxy, CDN or \
+                        firewall in front of endpoint_url
+                        """)
+                    await store.moveToBack(reportIDs: reports.map(id))
+                    result.outcome = FlushResult.combine(result.outcome, .refused)
+                    result.hadRejection = true
+                    result.rejectionStatusCode = statusCode
+                    return false
+                }
                 logger.error("""
                     Deleting a report the server can never accept \
                     (\(statusCode.map { "HTTP \($0)" } ?? "encode failure", privacy: .public))
@@ -301,9 +325,12 @@ actor BatchUploader<Report: Codable & Sendable> {
 
     private enum Outcome {
         case accepted
-        /// 400/422/413 or an encode failure: something in this batch can
-        /// never be accepted as sent.
-        case unacceptable(statusCode: Int?)
+        /// 400/422/413 or an encode failure: something in this batch can't
+        /// be accepted as sent. `isFinal` when the server itself said so (or
+        /// the report can't be encoded), so a report refused alone is
+        /// deleted. Otherwise the answer came from something in between,
+        /// which can't speak for the server.
+        case unacceptable(statusCode: Int?, isFinal: Bool)
         case refused(statusCode: Int)
         /// `retryAfter`: the server's Retry-After in seconds, when it sent one.
         case transientFailure(statusCode: Int?, retryAfter: TimeInterval? = nil)
@@ -316,9 +343,20 @@ actor BatchUploader<Report: Codable & Sendable> {
         let duplicates: Int
     }
 
+    /// The server's error body. Proxies answer 400 and 413 themselves, with
+    /// a page or a body of their own; nothing they say may delete a report.
+    private struct Refusal: Decodable {
+        let error: Bool
+        let reason: String
+    }
+
+    private static func isServerRefusal(_ body: Data) -> Bool {
+        (try? JSONDecoder().decode(Refusal.self, from: body))?.error == true
+    }
+
     private func post(_ reports: [Report], session: URLSession) async -> Outcome {
         guard let body = try? encodeBatch(reports) else {
-            return .unacceptable(statusCode: nil)
+            return .unacceptable(statusCode: nil, isFinal: true)
         }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -346,7 +384,8 @@ actor BatchUploader<Report: Codable & Sendable> {
                     }
                     return .accepted
                 case 400, 413, 422:
-                    return .unacceptable(statusCode: http.statusCode)
+                    return .unacceptable(
+                        statusCode: http.statusCode, isFinal: Self.isServerRefusal(data))
                 case 408, 429, 500...599:
                     lastStatusCode = http.statusCode
                     retryAfterSeconds = http.value(forHTTPHeaderField: "Retry-After")

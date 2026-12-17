@@ -9,7 +9,9 @@ import XCTVapor
 /// Every fixture in `Spec/fixtures/manifest.json` is posted with the app's
 /// key and must get the manifest's status; a valid one must get its
 /// `response`, then its `replay` when it comes again. A refused body must
-/// store no report, metrics or symbol row. Bodies go up uncompressed:
+/// store no report, metrics or symbol row, and its answer must carry the
+/// `Error` body, without which the SDK keeps the report. Bodies go up
+/// uncompressed:
 /// `debris-symbols` gzips its uploads, but the HTTP server inflates them
 /// before routing, which these in-memory requests don't pass through.
 /// The SDK's `ContractFixtureTests` prove the valid fixtures
@@ -72,7 +74,40 @@ final class ContractConformanceTests: XCTestCase {
         try await assertStoredRows(matchAcceptedIn: manifest)
     }
 
+    /// A body over the limit never reaches a controller, but its 413 must
+    /// still read as the server's own.
+    func testBodyOver5MBIsRefusedWithTheErrorBody() async throws {
+        // In-memory test requests arrive pre-collected, which skips the
+        // collect cap, so this one goes to a live server.
+        var body = ByteBuffer()
+        body.writeRepeatingByte(UInt8(ascii: "a"), count: 5 * 1024 * 1024 + 1)
+        let live = try app.testable(method: .running)
+        for path in ["/api/v1/reports", "/api/v1/metrics"] {
+            try await live.test(.POST, path, beforeRequest: { req in
+                req.headers.replaceOrAdd(name: "X-API-Key", value: registeredApp.apiKey)
+                req.headers.contentType = .json
+                req.body = body
+            }, afterResponse: { res async in
+                XCTAssertEqual(res.status, .payloadTooLarge, path)
+                Self.assertRefusal(res.body, path)
+            })
+        }
+    }
+
     // MARK: - Helpers
+
+    /// The SDK deletes a report on a 400, 413 or 422 only when the body is
+    /// the contract's `Error`; anything else could be a proxy's answer.
+    private static func assertRefusal(
+        _ body: ByteBuffer, _ what: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        struct Refusal: Decodable {
+            var error: Bool
+            var reason: String
+        }
+        let refusal = try? JSONDecoder().decode(Refusal.self, from: Data(body.string.utf8))
+        XCTAssertEqual(refusal?.error, true, "\(what) answered \(body.string)", file: file, line: line)
+    }
 
     private func send(
         _ entry: Manifest.Entry,
@@ -96,6 +131,9 @@ final class ContractConformanceTests: XCTestCase {
                 "\(entry.file) (\(entry.why)) answered \(res.body.string)",
                 file: file, line: line
             )
+            if !entry.succeeds {
+                Self.assertRefusal(res.body, entry.file, file: file, line: line)
+            }
             guard let answer else { return }
             let decoded = try? JSONDecoder().decode([String: Int].self, from: Data(res.body.string.utf8))
             XCTAssertEqual(decoded, answer, "\(entry.file) answered \(res.body.string)", file: file, line: line)

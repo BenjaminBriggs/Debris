@@ -79,6 +79,11 @@ debug screen, and seeing a first crash in minutes.
   crash's frames on your machine.
 - [DebrisServer](Server/README.md): run, deploy and back up the server and
   its dashboard.
+- [Running Debris at any size](docs/scale.md): what to run and change from one
+  small app to millions of devices a day, flood protection included, without
+  keeping an IP address anywhere.
+- [The database](docs/schema.md): what each table holds, for reading it
+  yourself.
 - For a backend of your own: the [wire contract](Spec/README.md) and
   [Your own backend](docs/backend.md).
 

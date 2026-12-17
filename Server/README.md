@@ -504,6 +504,21 @@ The app refuses to start in production (and in any environment other than
 `INGEST_DAILY_ROW_LIMIT`, and `RETENTION_MONTHS` (months of data to keep,
 1 month = 30 days; default 6, clamped to 1–24 — scheduled purges always run).
 
+Running the dashboard apart from the endpoint devices call:
+
+- `DEBRIS_ROLES` picks what a process serves: any of `ingest` (reports and
+  metrics from devices), `dashboard` (the pages and sign-in), `symbols` (dSYM
+  uploads from CI) and `jobs` (retention), comma-separated. Unset means all of
+  them, which is right for one small server.
+- A bigger deployment runs `DEBRIS_ROLES=ingest` facing the internet and
+  `DEBRIS_ROLES=dashboard,symbols,jobs` for the team, on the same database, so
+  a heavy page can't slow down or crash uploads. The ingest process needs no
+  sign-in settings. Some process must have `jobs`, or nothing is ever deleted.
+- `DASHBOARD_BASE_URL` is the dashboard's own https origin when it differs from
+  `PUBLIC_BASE_URL`; register the OIDC redirect URIs under it.
+- [`deploy/docker-compose.split.yml`](deploy/docker-compose.split.yml) and
+  [`deploy/Caddyfile.split`](deploy/Caddyfile.split) set this up on one host.
+
 Database connection:
 
 - Put `?sslmode=require` on `DATABASE_URL` for any database not on the

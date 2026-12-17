@@ -23,11 +23,11 @@ struct DashboardAuthController: RouteCollection, DashboardHelpers {
     }
 
     static func signedOutURI() -> String {
-        PublicBaseURL.current() + "/dashboard/signed-out"
+        DashboardBaseURL.current() + "/dashboard/signed-out"
     }
 
     static func redirectURI() -> String {
-        PublicBaseURL.current() + "/dashboard/auth/callback"
+        DashboardBaseURL.current() + "/dashboard/auth/callback"
     }
 
     /// Starts the OIDC flow: stores state/nonce/PKCE-verifier in the session and

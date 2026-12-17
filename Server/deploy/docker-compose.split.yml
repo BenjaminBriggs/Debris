@@ -1,0 +1,48 @@
+# The device endpoint and the dashboard as separate processes, on one host or
+# as the pattern for several. Layer it over the production stack:
+#
+#   docker compose -f docker-compose.prod.yml -f deploy/docker-compose.split.yml up -d
+#
+# `app` keeps only the routes devices call; `dashboard` serves the team, takes
+# symbol uploads from CI and runs retention. They share the database, so a
+# heavy dashboard page can run out of memory without touching an upload.
+# Put deploy/Caddyfile.split in front.
+services:
+  app:
+    environment:
+      DEBRIS_ROLES: ingest
+      # The process facing the internet holds no sign-in credentials.
+      OIDC_ISSUER: !reset null
+      OIDC_CLIENT_ID: !reset null
+      OIDC_CLIENT_SECRET: !reset null
+      DASHBOARD_ALLOWED_EMAILS: !reset null
+      DASHBOARD_BOOTSTRAP: !reset null
+
+  dashboard:
+    image: ghcr.io/benjaminbriggs/debris-server:${DEBRIS_IMAGE_TAG:?set DEBRIS_IMAGE_TAG to a sha-… or v… tag}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DEBRIS_ROLES: dashboard,symbols,jobs
+      DATABASE_URL: postgres://debris:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/debris
+      # Where apps upload (baked into generated plists), and where the team signs in.
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL (https)}
+      DASHBOARD_BASE_URL: ${DASHBOARD_BASE_URL:?set DASHBOARD_BASE_URL (https)}
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER (https)}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set OIDC_CLIENT_SECRET}
+      DASHBOARD_ALLOWED_EMAILS: ${DASHBOARD_ALLOWED_EMAILS:-}
+      DASHBOARD_BOOTSTRAP: ${DASHBOARD_BOOTSTRAP:-}
+      LOG_LEVEL: ${LOG_LEVEL:-notice}
+      RETENTION_MONTHS: ${RETENTION_MONTHS:-6}
+    ports:
+      - "127.0.0.1:8081:8080"
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

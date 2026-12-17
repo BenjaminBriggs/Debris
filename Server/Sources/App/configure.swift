@@ -10,6 +10,9 @@ func configure(_ app: Application) async throws {
         try ProductionConfig.validate()
     }
 
+    // Which routes and background work this process runs (DEBRIS_ROLES).
+    let roles = try ServerRole.current()
+
     // Privacy: no request/access logging anywhere in this app. Client IPs are
     // never read (`req.remoteAddress` is unused) and must not be logged —
     // NoIPLoggingTests fails if either regresses. A fronting proxy must keep
@@ -92,7 +95,9 @@ func configure(_ app: Application) async throws {
     app.middleware = Middlewares()
     app.middleware.use(SecurityHeadersMiddleware(production: app.environment.isHardened))
     app.middleware.use(PrivacyErrorMiddleware.make(environment: app.environment))
-    app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
+    if roles.contains(.dashboard) {
+        app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
+    }
 
     // Postgres-backed sessions so deploys keep users signed in and multiple
     // instances share session state.
@@ -125,7 +130,11 @@ func configure(_ app: Application) async throws {
     // not start background passes. Tests drive the purge directly, so the
     // scheduler stays off in the test environment.
     if LaunchCommand.runsBackgroundWork(in: app.environment) {
-        app.lifecycle.use(RetentionScheduler())
+        if roles.contains(.jobs) {
+            app.lifecycle.use(RetentionScheduler())
+        } else {
+            app.logger.notice("This process runs no retention: DEBRIS_ROLES leaves out jobs, so another must include it")
+        }
         // Opt-in demo data: seeds once on boot when DEMO_SEED is truthy and the
         // database has no apps yet. Explicit — never runs unless asked for.
         if DemoData.isEnabled() {
@@ -142,5 +151,5 @@ func configure(_ app: Application) async throws {
     app.asyncCommands.use(SeedDemoCommand(), as: "seed-demo")
     app.asyncCommands.use(DeleteAppCommand(), as: "delete-app")
 
-    try routes(app)
+    try routes(app, roles: roles)
 }

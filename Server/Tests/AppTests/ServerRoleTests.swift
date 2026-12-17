@@ -105,7 +105,7 @@ final class ServerRoleTests: XCTestCase {
                 AppRegistration.configPlist(apiKey: "dbr_x")
                     .contains("https://reports.example.com/api/v1/reports"))
         }
-        var config = ProductionConfigTests().valid
+        var config = ProductionConfigTests.valid
         config["DASHBOARD_BASE_URL"] = "http://debris.internal.example.com"
         XCTAssertEqual(ProductionConfig.problems(in: config).count, 1)
     }

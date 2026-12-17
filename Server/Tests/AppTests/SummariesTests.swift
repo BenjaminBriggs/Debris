@@ -439,7 +439,7 @@ final class SummariesTests: DashboardTestCase {
         let listed = try await TokenAudit.collect(token: target, on: app.db)
         XCTAssertEqual(listed.count(where: { $0.table == "install_tokens" }), 1)
 
-        try await TokenAudit.purge(token: target, on: app.db)
+        _ = try await TokenAudit.purge(token: target, on: app.db)
         let perDay = try await StatsQueries.crashesPerDay(on: app.db)
         XCTAssertEqual(perDay.map(\.count), [1])
         let terms = try await count("group_terms", where: "term = 'only on this phone'")

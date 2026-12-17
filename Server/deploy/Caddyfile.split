@@ -20,8 +20,10 @@
 
 # Devices: PUBLIC_BASE_URL. Open to the internet; nothing else is served here.
 reports.example.com {
+	# Above the app's own 5 MB, so a report that's too big gets the app's
+	# answer. The SDK keeps and resends what only a proxy refused.
 	request_body {
-		max_size 5MB
+		max_size 6MB
 	}
 	import to_debris 127.0.0.1:8080
 }

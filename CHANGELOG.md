@@ -54,6 +54,10 @@ Server (no wire change; schema 2):
 
 - Crash-free percentages no longer trap at the count cap and the 0.001
   sample rate.
+- `deploy/nginx.conf` no longer limits requests from private addresses.
+  Behind a load balancer every phone shares one, so the limit of 10 a
+  second applied to the whole fleet. `deploy/Caddyfile.split` lets the app
+  answer for a body over its 5 MB limit.
 - Ingest answers 422, not 500, for U+0000, control characters in identity
   fields and Postgres data errors, so one bad report can't stall a device's
   queue. Wire string caps count UTF-8 bytes as well as characters.

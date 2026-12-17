@@ -488,11 +488,19 @@ the first real deployment. Start from the shipped configs in
   the file's notes.
 - `nginx.conf` — `access_log off`, error log at `crit`, `limit_req` on
   `/dashboard/login` and `/api/` (keys held in memory only), and
-  `listen 443 ssl http2` so it loads on distro nginx (1.22/1.24).
+  `listen 443 ssl http2` so it loads on distro nginx (1.22/1.24). Requests
+  from private addresses skip the limits: behind a load balancer every phone
+  arrives from the same few, and would be throttled together. Set a limit on
+  the load balancer, and add its addresses to the file's `geo` block if they
+  are public.
 
 Both strip client-sent `X-Forwarded-For`/`X-Real-IP`/`Forwarded` (the app
 never reads client addresses, so strip rather than trust-and-ignore) and
 send HSTS.
+
+Give any other proxy in front a body limit above the app's 5 MB. The SDK
+deletes a report only when the app itself refuses it, so one that a proxy
+keeps refusing is sent again and again.
 
 The app refuses to start in production (and in any environment other than
 `development` and `testing`, such as `staging`) unless `DATABASE_URL`, an https

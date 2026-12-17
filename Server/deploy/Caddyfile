@@ -16,7 +16,8 @@
 # (per-app daily ingest quota); for request-flood control in front of
 # /dashboard/login and /api/, add the caddy-ratelimit module (keyed on
 # {remote_host} — kept in memory only, never logged) or use the nginx
-# config, which ships limits.
+# config, which ships limits. Behind a load balancer or CDN every phone
+# shares its few addresses, so limit there instead of here.
 
 {
 	log default {

@@ -1,6 +1,6 @@
 # Load tools
 
-What the scale plan's numbers were measured with. They run against a
+What the numbers in [docs/scale.md](../../docs/scale.md) were measured with. They run against a
 throwaway database only: the seeding script drops and recreates it.
 
 | File | What it does |
@@ -9,7 +9,6 @@ throwaway database only: the seeding script drops and recreates it.
 | `seed-fleet.sh` | Seeds one app's reports for a synthetic fleet: daily devices × days |
 | `ingest_load.py` | Uploads like the SDK does, flat out or at a fixed rate |
 | `dashboard_times.py` | Times each dashboard page |
-| `prototypes/` | Measured designs that are not part of the server (below) |
 
 ```sh
 docker network create debris-bench
@@ -27,16 +26,35 @@ docker exec -i debris-bench-pg psql -U debris -d debris < scripts/load/seed-pool
 scripts/load/seed-fleet.sh bench_s 10000 180 50
 ```
 
-Then run the server against `bench_s` with `INGEST_DAILY_ROW_LIMIT` and
-`INGEST_DAILY_BYTE_LIMIT` raised, and point the two Python scripts at it.
+Then run the server on that database, with the daily limits out of the way
+and as much CPU and memory as you want to test:
+
+```sh
+docker run -d --name debris-bench --network debris-bench --cpus 2 --memory 512m \
+  -p 127.0.0.1:18080:8080 \
+  -e DATABASE_URL=postgres://debris:bench@debris-bench-pg:5432/bench_s \
+  -e INGEST_DAILY_ROW_LIMIT=2000000000 -e INGEST_DAILY_BYTE_LIMIT=2000000000000 \
+  --entrypoint ./App debris-server:bench serve --env development --hostname 0.0.0.0 --port 8080
+```
+
+Its first job is to add up every seeded day; the log says when it is done.
+Raw metrics older than `METRICS_RAW_DAYS` are then deleted, as in real use.
+
+```sh
+scripts/load/dashboard_times.py --url http://127.0.0.1:18080 --session bench-session \
+  --app 00000000-0000-4000-8000-000000000000
+scripts/load/ingest_load.py --url http://127.0.0.1:18080 --key dbr_bench0 \
+  --bundle-id com.example.bench0 --connections 64 --duration 20
+```
+
 Seeded apps use the key `dbr_bench0` (bundle `com.example.bench0`) up to
 `dbr_bench39`, and the dashboard session cookie is `bench-session`.
 
-Prototypes:
+A laptop's disk commits faster than a cloud database with a standby. To add
+2 ms to every commit:
 
-- `rollup.sql`, `rollup-read.sql`: daily summaries rebuilt from a day's raw
-  rows, and the dashboard's questions asked of them.
-- `sharded-quota.diff`: the per-app quota counter spread over 16 rows. Needs a
-  `shard smallint NOT NULL DEFAULT 0` column and `UNIQUE (app_id, day, shard)`.
-- `mixed-rates.sql`: what one weight per device does to crash-free users when
-  metrics and crashes are sampled at different rates.
+```sql
+ALTER SYSTEM SET commit_delay = 2000;
+ALTER SYSTEM SET commit_siblings = 0;
+SELECT pg_reload_conf();
+```

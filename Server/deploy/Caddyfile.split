@@ -35,4 +35,11 @@ debris.example.com {
 		max_size 50MB
 	}
 	import to_debris 127.0.0.1:8081
+	# Dashboard sign-in through Dex (deploy/docker-compose.dex.yml), on the
+	# team's hostname. Without Dex running this only answers 502.
+	reverse_proxy /dex/* 127.0.0.1:5556 {
+		header_up -X-Forwarded-For
+		header_up -X-Real-IP
+		header_up -Forwarded
+	}
 }

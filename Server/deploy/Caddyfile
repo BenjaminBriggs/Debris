@@ -40,6 +40,15 @@ debris.example.com {
 		header_up -Forwarded
 	}
 
+	# Dashboard sign-in through Dex (deploy/docker-compose.dex.yml). Without
+	# Dex running this only answers 502. A path matcher sorts this ahead of
+	# the catch-all above.
+	reverse_proxy /dex/* 127.0.0.1:5556 {
+		header_up -X-Forwarded-For
+		header_up -X-Real-IP
+		header_up -Forwarded
+	}
+
 	# Body limit covering symbol uploads (the app enforces 50 MB there and
 	# 5 MB on ingest routes itself).
 	request_body {

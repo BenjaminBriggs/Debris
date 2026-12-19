@@ -174,6 +174,9 @@ Next:
   how a backend learns of a new one.
 - The dashboard optional: an ingest-only deployment.
 - An adopter guide, and a `PrivacyInfo.xcprivacy` for the SDK.
+  [docs/deploy.md](docs/deploy.md) covers one server, with GitHub sign-in
+  and off-site backups. Still to come: a local quickstart, managed
+  databases, other sign-in providers, and the App Store privacy answers.
 
 ## Decide before 1.0
 

@@ -1,0 +1,60 @@
+# Dashboard sign-in with GitHub accounts, through Dex. Used by
+# deploy/docker-compose.dex.yml; docs/deploy.md has the steps.
+#
+# The dashboard signs in with OpenID Connect, which GitHub doesn't offer for
+# people's accounts. Dex speaks OpenID Connect to Debris and signs people in
+# with GitHub behind it. Who may open the dashboard is still Debris's access
+# list (Dashboard ▸ Access): Dex only says who someone is. Dex reports the
+# email address the GitHub profile shows, or the primary one when it shows
+# none, and marks it verified: GitHub lets a profile show only an address the
+# account has verified.
+#
+# Dex's image runs this file through gomplate before starting, which fills
+# in the getenv values from the container's environment. (Gomplate reads
+# comments too: keep its double braces out of them.) Secrets stay out of the
+# rendered copy: Dex reads $GITHUB_CLIENT_SECRET and OIDC_CLIENT_SECRET from
+# its environment itself. Addresses lose a trailing slash, as Debris drops
+# it from them too.
+
+# The dashboard's address followed by /dex, served by the proxy in front
+# (deploy/Caddyfile).
+issuer: {{ getenv "OIDC_ISSUER" | strings.TrimSuffix "/" }}
+
+# Nothing needs keeping: Debris has its own sessions and uses no refresh
+# tokens, so a restart only fails a sign-in that was half done.
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+  # Leave clientRemoteIP unset. The proxy strips forwarded addresses, so
+  # Dex's sign-in log names the proxy, never a person's address.
+
+oauth2:
+  responseTypes: ["code"]
+  # One client, Debris: nothing to approve.
+  skipApprovalScreen: true
+
+enablePasswordDB: false
+
+connectors:
+  - type: github
+    id: github
+    name: GitHub
+    config:
+      clientID: $GITHUB_CLIENT_ID
+      clientSecret: $GITHUB_CLIENT_SECRET
+      # The GitHub OAuth app's callback URL.
+      redirectURI: {{ getenv "OIDC_ISSUER" | strings.TrimSuffix "/" }}/callback
+{{- if getenv "GITHUB_ORG" }}
+      # Only members of this organization get through to the access list.
+      orgs:
+        - name: {{ getenv "GITHUB_ORG" }}
+{{- end }}
+
+staticClients:
+  - idEnv: OIDC_CLIENT_ID
+    secretEnv: OIDC_CLIENT_SECRET
+    name: Debris
+    redirectURIs:
+      - {{ getenv "DASHBOARD_URL" | strings.TrimSuffix "/" }}/dashboard/auth/callback

@@ -3,3 +3,5 @@
 .swiftpm/
 DerivedData/
 .env
+# The public key off-site backups are encrypted to (docs/deploy.md).
+deploy/backup-recipient.asc

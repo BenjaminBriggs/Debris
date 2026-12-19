@@ -1,0 +1,74 @@
+# Off-site backups: the daily dumps, encrypted, copied to S3-compatible
+# storage (Cloudflare R2, Amazon S3, a provider's object storage), and
+# deleted there on the same schedule as on the host. Layer it over the
+# production stack:
+#
+#   docker compose -f docker-compose.prod.yml -f deploy/docker-compose.offsite.yml up -d
+#
+# or list it in COMPOSE_FILE in .env. It needs:
+#
+#   deploy/backup-recipient.asc   an armored GPG public key. Dumps are
+#                                 encrypted to it; keep the private key off
+#                                 this server (docs/deploy.md).
+#   OFFSITE_PATH                  bucket, or bucket/folder
+#   OFFSITE_S3_ENDPOINT           e.g. https://<account id>.r2.cloudflarestorage.com
+#   OFFSITE_S3_ACCESS_KEY_ID, OFFSITE_S3_SECRET_ACCESS_KEY
+#                                 a key that can read, write and delete
+#                                 objects in that bucket, and nothing else
+#   OFFSITE_S3_PROVIDER           rclone's name for it: Cloudflare, AWS, …
+#                                 (default Other)
+#   OFFSITE_S3_REGION             default auto, which R2 wants; Amazon S3
+#                                 wants the bucket's region
+#
+# The bucket must delete for real: versioning off, no rule that keeps
+# deleted objects (Backblaze B2 keeps them unless its lifecycle rule says
+# otherwise). Let it clear out unfinished multipart uploads after a few days;
+# R2 does after seven. deploy/offsite.sh says what is deleted when.
+services:
+  backup:
+    environment:
+      BACKUP_GPG_RECIPIENT_FILE: /run/secrets/backup-recipient.asc
+    volumes:
+      # Refuses to start without the key, rather than writing dumps nobody
+      # may copy.
+      - type: bind
+        source: ./deploy/backup-recipient.asc
+        target: /run/secrets/backup-recipient.asc
+        read_only: true
+        bind:
+          create_host_path: false
+
+  offsite:
+    image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+    restart: unless-stopped
+    depends_on:
+      - backup
+    entrypoint: ["sh", "/offsite.sh"]
+    # Time for rclone to abort an upload it's part way through.
+    stop_grace_period: 30s
+    environment:
+      OFFSITE_PATH: ${OFFSITE_PATH:?set OFFSITE_PATH to a bucket, or bucket/folder}
+      OFFSITE_INTERVAL_SECONDS: ${OFFSITE_INTERVAL_SECONDS:-3600}
+      # The same keep window as the backup container.
+      RETENTION_MONTHS: ${RETENTION_MONTHS:-6}
+      BACKUP_DAILY: ${BACKUP_DAILY:-7}
+      BACKUP_WEEKLY: ${BACKUP_WEEKLY:-4}
+      # rclone's remote "offsite", set up from the environment alone. The
+      # key needs no permission to list or create buckets.
+      RCLONE_CONFIG: ""
+      RCLONE_CONFIG_OFFSITE_TYPE: s3
+      RCLONE_CONFIG_OFFSITE_PROVIDER: ${OFFSITE_S3_PROVIDER:-Other}
+      RCLONE_CONFIG_OFFSITE_ENDPOINT: ${OFFSITE_S3_ENDPOINT:?set OFFSITE_S3_ENDPOINT}
+      RCLONE_CONFIG_OFFSITE_REGION: ${OFFSITE_S3_REGION:-auto}
+      RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: ${OFFSITE_S3_ACCESS_KEY_ID:?set OFFSITE_S3_ACCESS_KEY_ID}
+      RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: ${OFFSITE_S3_SECRET_ACCESS_KEY:?set OFFSITE_S3_SECRET_ACCESS_KEY}
+      RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET: "true"
+    volumes:
+      - backup_data:/backups:ro
+      - ./deploy/offsite.sh:/offsite.sh:ro
+    read_only: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

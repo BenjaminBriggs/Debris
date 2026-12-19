@@ -33,7 +33,11 @@ default) therefore stores several epochs of *unlinkable* slices, not a
   drops its `http.log.error` logger (which records the client IP and headers
   on every upstream error), and both strip client-sent forwarding headers.
   These configs are not machine-checked by the suite; they are validated
-  with `caddy validate` / `nginx -t` when changed.
+  with `caddy validate` / `nginx -t` when changed. `deploy/setup-host.sh`
+  turns the host firewall's log off, because it lists blocked packets with
+  their sender's address, and a phone's late packets after a connection
+  closes are among them. Dex (`deploy/docker-compose.dex.yml`) only ever
+  sees the proxy's address, since the proxy strips the forwarding headers.
 - No request details in logs: errors log status and route template only —
   no query string (OIDC `code`/`state` included) and no User-Agent (which
   names the app, build and OS) at any level from debug up (same test);
@@ -87,12 +91,24 @@ backup archives rotate within five weeks (`deploy/backup.sh`: 7 daily and 4
 weekly; if dumps fail the good ones stay, never longer than the retention
 window) because a dump taken before a purge is the retention leak. Dumps can
 be written encrypted to an off-host public key, so the off-host copy is
-unreadable to whoever holds the bucket.
+unreadable to whoever holds the bucket. `deploy/docker-compose.offsite.yml`
+copies only encrypted dumps off the host. It thins the copies by
+`backup.sh`'s rules, applied to the dumps on the host and the copies
+together, so no copy outlives the retention window. A copy is never
+replaced, and a server rebuilt or rolled back to an older snapshot doesn't
+delete copies for being newer than its own dumps. These rules are not
+machine-checked by the suite; when written, they were checked against
+`backup.sh`'s own prune of the same dumps, planted and random.
 
 ## Adversary: a stranger with an account at the identity provider
 
 On a public IdP anyone can complete OIDC; only the access list decides who
-gets in. An empty list is the dangerous state. In production the
+gets in. GitHub through Dex (`deploy/docker-compose.dex.yml`) is public in
+this sense unless `GITHUB_ORG` limits it to one organization's members. Dex
+marks every GitHub address verified, so an `@domain` entry admits any GitHub
+account that shows an address at that domain. GitHub lets an account show
+only an address it has verified, so that means anyone who can receive
+mail there. An empty list is the dangerous state. In production the
 first-login bootstrap needs an explicit `DASHBOARD_BOOTSTRAP=true`
 (`AdminSafetyTests.testProductionRefusesFirstLoginBootstrapWithoutTheFlag`,
 `testProductionBootstrapsWithTheFlagAndAuditsIt`), and admin removals are

@@ -1,0 +1,45 @@
+# Dashboard sign-in with GitHub accounts: Dex, between Debris and GitHub.
+# Layer it over the production stack (and the split one, if you use it):
+#
+#   docker compose -f docker-compose.prod.yml -f deploy/docker-compose.dex.yml up -d
+#
+# or list it in COMPOSE_FILE in .env. Dex listens on 127.0.0.1:5556 only; the
+# proxy in front serves it at /dex on the dashboard's hostname
+# (deploy/Caddyfile, nginx.conf). In .env:
+#
+#   OIDC_ISSUER=<PUBLIC_BASE_URL>/dex          with the split layout,
+#                                            <DASHBOARD_BASE_URL>/dex
+#   OIDC_CLIENT_ID=debris                    any name
+#   OIDC_CLIENT_SECRET=<openssl rand -hex 32> Dex and the app share it
+#   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET    a GitHub OAuth app whose
+#                                            callback URL is <OIDC_ISSUER>/callback
+#   GITHUB_ORG                               optional: members only
+#
+# With the split layout, serve /dex on the dashboard's hostname only, as
+# deploy/Caddyfile.split does.
+services:
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+    restart: unless-stopped
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    environment:
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER to the dashboard address followed by /dex}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set OIDC_CLIENT_SECRET}
+      DASHBOARD_URL: ${DASHBOARD_BASE_URL:-${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL (https)}}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET}
+      GITHUB_ORG: ${GITHUB_ORG:-}
+    volumes:
+      - ./deploy/dex.yaml:/etc/dex/config.yaml:ro
+    # The rendered config goes to /tmp; nothing else is written.
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:5556:5556"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

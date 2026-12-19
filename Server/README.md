@@ -160,6 +160,14 @@ The dashboard needs a browser with CSS `light-dark()`: Safari 17.5,
 Chrome 123, Firefox 120 or later. Every color is a `light-dark()` pair, so
 an older browser renders the pages without their colors.
 
+To sign in with GitHub accounts, which GitHub doesn't offer over OpenID
+Connect, run Dex between the two:
+[`deploy/docker-compose.dex.yml`](deploy/docker-compose.dex.yml) and
+[`deploy/dex.yaml`](deploy/dex.yaml), with the steps in
+[Deploy on one server](../docs/deploy.md#3-make-a-github-oauth-app). Dex
+reports the address a GitHub profile shows publicly, or the account's
+primary one when it shows none; both are verified.
+
 Local dev uses the bundled `dex` service (see `dex/config.yaml`): log in as
 `admin@debris.dev` / `password`. Note: `*.localhost` resolves to 127.0.0.1 in
 browsers, but not always in `curl` — pass `--resolve auth.localhost:5557:127.0.0.1`
@@ -476,9 +484,12 @@ failure in the sidecar's log. No dump is ever kept longer than
 `RETENTION_MONTHS`, whatever those two say and whether or not dumps succeed.
 
 **Copy dumps off the host.** A dump on the same disk as `postgres_data`
-dies with it. Sync `backup_data` to object storage or another machine
-(restic, rclone, or your provider's snapshots), and delete them there on the
-same schedule. To keep that copy unreadable to whoever holds the
+dies with it. [`deploy/docker-compose.offsite.yml`](deploy/docker-compose.offsite.yml)
+copies the encrypted dumps to S3-compatible storage every hour and deletes
+them there on the same schedule ([Deploy on one server](../docs/deploy.md)).
+Otherwise sync `backup_data` to object storage or another machine (restic,
+rclone, or your provider's snapshots), and delete them there on the same
+schedule. To keep that copy unreadable to whoever holds the
 bucket, set `BACKUP_GPG_RECIPIENT_FILE` to an armored GPG *public* key
 mounted into the sidecar (commented volume in `docker-compose.prod.yml`):
 dumps are then written as `debris-<day>.dump.gpg`, and the private key never
@@ -522,6 +533,11 @@ period, and a readiness healthcheck:
 cp deploy/prod.env.example .env && chmod 600 .env    # fill in; never commit
 docker compose -f docker-compose.prod.yml up -d
 ```
+
+[Deploy on one server](../docs/deploy.md) walks through it from a new Ubuntu
+server: `deploy/cloud-init.yaml` and `deploy/setup-host.sh` prepare the host,
+`deploy/docker-compose.dex.yml` adds GitHub sign-in, and
+`deploy/docker-compose.offsite.yml` adds off-site backups.
 
 Serve behind TLS — and behind a proxy that keeps the no-IP promise: a
 default nginx (or any proxy with access logs on) records client IP + path +

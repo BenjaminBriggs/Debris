@@ -106,6 +106,23 @@ running Debris from one small app to millions of devices a day:
   them directly.
 - `scripts/load` seeds a synthetic fleet, sends uploads and times pages.
 
+Deployment (no wire change; schema 2).
+[docs/deploy.md](docs/deploy.md) takes one new server to a working dashboard:
+
+- `Server/deploy/cloud-init.yaml` and `setup-host.sh` prepare an Ubuntu
+  server (24.04 LTS or later). They install Docker and Caddy, turn on a
+  firewall with its log off, turn off SSH passwords, and turn on automatic
+  security updates. They also write a starter `.env` with its secrets
+  generated.
+- `deploy/docker-compose.dex.yml` signs the team in with GitHub accounts,
+  through Dex. The Caddy and nginx configs serve it at `/dex`.
+- `deploy/docker-compose.offsite.yml` encrypts every dump and copies it to
+  S3-compatible storage. The copies are thinned on the dumps' schedule, over
+  the dumps and the copies together, and never replaced, so a rebuilt or
+  rolled-back server keeps the newer copies.
+- `prod.env.example` sets `COMPOSE_FILE`, so `docker compose` in `Server/`
+  needs no `-f`, and lists the new settings.
+
 Server (no wire change; schema 2):
 
 - Crash-free percentages no longer trap at the count cap and the 0.001

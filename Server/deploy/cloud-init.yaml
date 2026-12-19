@@ -1,0 +1,15 @@
+#cloud-config
+# Debris on a new Ubuntu server (24.04 LTS or later): give this file as the
+# server's "user data" (cloud-init) when you create it, with your SSH key.
+# It holds no secrets and needs nothing filled in. On first boot it checks
+# out Debris into /opt/debris and runs Server/deploy/setup-host.sh; the log
+# is /var/log/cloud-init-output.log. docs/deploy.md has the steps after it.
+#
+# Change `main` to a release tag (v1.0.0, …) to run a release. The starter
+# .env names the image built from the same commit.
+package_update: true
+packages:
+  - git
+runcmd:
+  - git clone --depth 1 --branch main https://github.com/BenjaminBriggs/Debris.git /opt/debris
+  - sh /opt/debris/Server/deploy/setup-host.sh

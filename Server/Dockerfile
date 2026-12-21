@@ -14,7 +14,7 @@
 # Base images are pinned by digest; Dependabot proposes updates.
 
 # Build stage — a release binary with a static Swift stdlib.
-FROM swift:6.4-noble@sha256:2bc2056cd84d930f86b8a292858f7696b0e469e95d06cd74f4a542666dd32222 AS build
+FROM swift:6.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64 AS build
 WORKDIR /workspace
 
 # Dependencies first: resolution only re-runs when a manifest or the

@@ -22,12 +22,13 @@ says when each would be.
 ## Up to 10,000 devices a day
 
 Use `Server/docker-compose.prod.yml` as it ships, behind the Caddy or nginx
-config in `Server/deploy`. [Server/README.md](../Server/README.md#deployment)
-has the steps.
+config in `Server/deploy`. [Deploy on one server](deploy.md) has the steps,
+from a new server to a signed-in dashboard.
 
 - **Server:** 2 CPUs, 4 GB of memory, 40 GB of disk.
 - **Settings:** the defaults. No sampling, six months of reports.
-- **Backups:** copy the dumps off the server, and practise one restore.
+- **Backups:** copy the dumps off the server
+  (`deploy/docker-compose.offsite.yml`), and practise one restore.
 - **Monitoring:** an outside check on `/api/v1/ready`, and an alert when the
   disk passes 80%.
 

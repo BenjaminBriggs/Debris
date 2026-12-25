@@ -79,6 +79,8 @@ debug screen, and seeing a first crash in minutes.
   crash's frames on your machine.
 - [DebrisServer](Server/README.md): run, deploy and back up the server and
   its dashboard.
+- [Deploy on one server](docs/deploy.md): from a new server to a signed-in
+  dashboard, with GitHub sign-in and encrypted off-site backups.
 - [Running Debris at any size](docs/scale.md): what to run and change from one
   small app to millions of devices a day, flood protection included, without
   keeping an IP address anywhere.
